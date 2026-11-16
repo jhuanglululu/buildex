@@ -53,7 +53,8 @@ def encode_section(states_by_cell):
 
 class FakePlugin:
     """world maps (x, y, z) to a state string; unset cells are air. `requests` records every
-    (op, params) received, in order; `commits` the accepted commit params."""
+    (op, params) received, in order; `commits` the accepted commit params. Checkpoint n is
+    stamped 2026-11-16 06:3n UTC."""
 
     def __init__(self, world_name="world", min_y=-64, max_y=319):
         self.world_name = world_name
@@ -62,6 +63,10 @@ class FakePlugin:
         self.requests = []
         self.commits = []
         self._checkpoints = 0
+        # Main's log, oldest first: (checkpoint, [(position, before, after), ...]).
+        self.history = []
+        # How many skipped cells undo lists; the rest only count toward the total.
+        self.skipped_items = 100
         self._server = serve(self._handle, "127.0.0.1", 0, max_size=None)
         self.url = f"ws://127.0.0.1:{self._server.socket.getsockname()[1]}/buildex"
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
@@ -135,7 +140,8 @@ class FakePlugin:
         # Like the plugin, count only cells whose state changes (the fake keeps no data).
         changed = [(x, y, z, states[index]) for x, y, z, index in params["cells"]
                    if self.world.get((x, y, z), AIR) != states[index]]
-        replaced = sum(self.world.get((x, y, z), AIR) != AIR for x, y, z, _ in changed)
+        before = {(x, y, z): self.world.get((x, y, z), AIR) for x, y, z, _ in changed}
+        replaced = sum(state != AIR for state in before.values())
         palette = {}
         for x, y, z, state in changed:
             self.world[(x, y, z)] = state
@@ -144,13 +150,55 @@ class FakePlugin:
         xs, ys, zs = zip(*((x, y, z) for x, y, z, _ in changed)) if changed else ((), (), ())
         self._checkpoints += 1
         self.commits.append(params)
-        return {"checkpoint": {
+        checkpoint = {
             "id": f"cp-{self._checkpoints}", "branch": params["branch"], "kind": params["kind"],
-            "label": params["label"], "origin": params["origin"], "time": "2026-11-16T00:00:00Z",
+            "label": params["label"], "origin": params["origin"],
+            "time": f"2026-11-16T06:{30 + self._checkpoints:02d}:00Z",
             "placed": len(changed), "replaced": replaced,
             "box": [min(xs), min(ys), min(zs), max(xs), max(ys), max(zs)] if changed else None,
             "palette": palette,
-            "request_id": params["request_id"]}}, []
+            "request_id": params["request_id"]}
+        self.history.append((checkpoint, [((x, y, z), before[(x, y, z)], state)
+                                          for x, y, z, state in changed]))
+        return {"checkpoint": checkpoint}, []
+
+    @staticmethod
+    def _page(items, params):
+        start = (params["page"] - 1) * params["limit"]
+        return items[start:start + params["limit"]]
+
+    def _log(self, params):
+        self._check_branch(params["branch"])
+        newest = [checkpoint for checkpoint, _ in reversed(self.history)]
+        return {"items": self._page(newest, params), "total": len(newest)}, []
+
+    def _diff(self, params):
+        self._check_branch(params["branch"])
+        wanted = params.get("checkpoint")
+        for checkpoint, changes in reversed(self.history):
+            if wanted is None or checkpoint["id"] == wanted:
+                items = [{"at": list(at), "before": before, "after": after}
+                         for at, before, after in changes]
+                return {"checkpoint": checkpoint, "items": self._page(items, params),
+                        "total": len(items)}, []
+        raise _Refused("checkpoint_not_found", f"main has no checkpoint {wanted}.")
+
+    def _undo(self, params):
+        self._check_branch(params["branch"])
+        undone, restored, skipped = [], 0, []
+        for _ in range(min(params["count"], len(self.history))):
+            checkpoint, changes = self.history.pop()
+            undone.append(checkpoint["id"])
+            for at, before, after in changes:
+                found = self.world.get(at, AIR)
+                if found == after:
+                    self.world[at] = before
+                    restored += 1
+                else:
+                    skipped.append({"at": list(at), "expected": after, "found": found})
+        return {"undone": undone, "restored": restored,
+                "skipped": {"items": skipped[:self.skipped_items], "total": len(skipped)},
+                "box": None}, []
 
 
 class _Refused(Exception):

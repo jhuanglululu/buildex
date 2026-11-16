@@ -31,7 +31,48 @@ def _parser():
                      help="absolute world position of the script's (0, 0, 0)")
     run.add_argument("--worktree", metavar="NAME", default="main",
                      help="branch to build on (default main)")
+
+    log = commands.add_parser("log", help="list a branch's checkpoints, newest first")
+    _paging(log)
+    _worktree(log)
+
+    diff = commands.add_parser("diff", help="list the changes of one checkpoint",
+                               description="List the changes of one checkpoint, the newest "
+                                           "when --checkpoint is not given.")
+    diff.add_argument("--checkpoint", metavar="ID", help="checkpoint id, for example cp-12")
+    _paging(diff)
+    _worktree(diff)
+
+    undo = commands.add_parser("undo", help="undo a branch's newest checkpoints",
+                               description="Undo the branch's newest checkpoints. On main, a "
+                                           "cell changed since the checkpoint is left alone and "
+                                           "listed as skipped.")
+    undo.add_argument("--count", type=_positive, default=1, metavar="N",
+                      help="number of checkpoints to undo (default 1)")
+    _worktree(undo)
     return parser
+
+
+def _positive(text):
+    try:
+        value = int(text)
+    except ValueError:
+        value = 0
+    if value < 1:
+        raise argparse.ArgumentTypeError(f"expected a whole number of at least 1, got {text!r}")
+    return value
+
+
+def _paging(command):
+    command.add_argument("--page", type=_positive, default=1, metavar="N",
+                         help="page to show, from 1 (default 1)")
+    command.add_argument("--limit", type=_positive, default=50, metavar="N",
+                         help="items per page (default 50)")
+
+
+def _worktree(command):
+    command.add_argument("--worktree", metavar="NAME", default="main",
+                         help="branch (default main)")
 
 
 def _connect(options):
@@ -68,6 +109,14 @@ def main(argv=None):
     try:
         if options.command == "connect":
             return _connect(options)
+        if options.command in ("log", "diff", "undo"):
+            from . import _history
+            if options.command == "log":
+                return _history.log(options.worktree, options.page, options.limit)
+            if options.command == "diff":
+                return _history.diff(options.worktree, options.checkpoint, options.page,
+                                     options.limit)
+            return _history.undo(options.worktree, options.count)
         from ._run import run
         return run(options.script, tuple(options.origin), options.worktree, script_args)
     except PluginError as error:

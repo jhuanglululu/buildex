@@ -24,6 +24,9 @@ The tests start an in-process fake plugin; no Minecraft server is needed.
 buildex connect --world world                          # ws://127.0.0.1:25570/buildex
 buildex connect --url ws://127.0.0.1:25571/buildex     # another port; keeps the saved world
 buildex run tower.py --origin 120 64 -30 -- --height 12
+buildex log                                            # checkpoints, newest first
+buildex diff --checkpoint cp-12                        # one checkpoint's changes
+buildex undo --count 2                                 # each takes --worktree NAME
 ```
 
 `connect` checks the connection and writes `.buildex/config.toml` in the current directory;

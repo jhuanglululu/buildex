@@ -21,9 +21,9 @@ def plugin(tmp_path, monkeypatch):
 
 @pytest.fixture
 def run(tmp_path):
-    """run(source, *cli_args) writes the script as build.py and runs `buildex run` on it."""
-    def run(source, *args):
-        script = tmp_path / "build.py"
+    """run(source, *cli_args, name="build.py") writes the script and runs `buildex run` on it."""
+    def run(source, *args, name="build.py"):
+        script = tmp_path / name
         script.write_text(textwrap.dedent(source))
         return main(["run", str(script), *args])
     return run

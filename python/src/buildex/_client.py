@@ -165,3 +165,20 @@ class Client:
             self._socket = self._open()
             self.hello(self._world)
             return self.request("commit", params)["checkpoint"]
+
+    def log(self, branch, page=1, limit=50):
+        """A page of the branch's checkpoints, newest first: {items, total}."""
+        return self.request("log", {"branch": branch, "page": page, "limit": limit})
+
+    def diff(self, branch, checkpoint=None, page=1, limit=50):
+        """A page of one checkpoint's changes, the newest checkpoint when none is named:
+        {checkpoint, items: [{at, before, after}], total}."""
+        params = {"branch": branch, "page": page, "limit": limit}
+        if checkpoint is not None:
+            params["checkpoint"] = checkpoint
+        return self.request("diff", params)
+
+    def undo(self, branch, count=1):
+        """Undo the branch's newest `count` checkpoints:
+        {undone, restored, skipped: {items, total}, box}."""
+        return self.request("undo", {"branch": branch, "count": count})
