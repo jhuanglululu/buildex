@@ -169,6 +169,9 @@ class ProtocolServerTest {
                 3, "worktree_not_found");
         assertError(client.call("{\"id\":4,\"op\":\"get_sections\",\"params\":{\"branch\":\"main\",\"at\":[[0,20,0]]}}"),
                 4, "outside_world");
+        // The smallest int has no positive counterpart, so its distance must not be taken as an int.
+        assertError(client.call("{\"id\":6,\"op\":\"get_sections\",\"params\":{\"branch\":\"main\",\"at\":[[-2147483648,0,0]]}}"),
+                6, "outside_world");
         String many = String.join(",", java.util.Collections.nCopies(4097, "[0,0,0]"));
         assertError(client.call("{\"id\":5,\"op\":\"get_sections\",\"params\":{\"branch\":\"main\",\"at\":[" + many + "]}}"),
                 5, "limit_exceeded");

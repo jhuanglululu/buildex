@@ -193,7 +193,7 @@ public final class ProtocolServer implements AutoCloseable {
                 throw new ProtocolError("outside_world", "Section " + position + " is outside the world height (sections "
                         + lowest + " to " + highest + ").");
             }
-            if (Math.abs(value[0]) > farthest || Math.abs(value[2]) > farthest) {
+            if (Math.abs((long) value[0]) > farthest || Math.abs((long) value[2]) > farthest) {
                 throw new ProtocolError("outside_world", "Section " + position + " is outside the world border.");
             }
             positions.add(position);
