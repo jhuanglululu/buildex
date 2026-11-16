@@ -1,0 +1,321 @@
+package com.jhuanglululu.buildex.protocol;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonNull;
+import com.google.gson.JsonObject;
+import com.jhuanglululu.buildex.history.Checkpoint;
+import com.jhuanglululu.buildex.history.CheckpointStore;
+import com.jhuanglululu.buildex.transport.BridgeAuth;
+import com.jhuanglululu.buildex.transport.BridgeSocket;
+import com.jhuanglululu.buildex.world.Backend;
+import com.jhuanglululu.buildex.world.Catalog;
+import com.jhuanglululu.buildex.world.SectionContent;
+import com.jhuanglululu.buildex.world.SectionPos;
+import com.jhuanglululu.buildex.world.WorldAccess;
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Function;
+import java.util.function.Supplier;
+import org.java_websocket.WebSocket;
+import org.java_websocket.exceptions.WebsocketNotConnectedException;
+
+/**
+ * The protocol over one WebSocket listener: JSON text requests {@code {"id", "op", "params"}},
+ * JSON text replies {@code {"id", "ok", "result" | "error"}}, and binary frames only for section
+ * data, right after the reply that announces them.
+ *
+ * <p>{@code hello} is answered on the listener's thread, so the world it selects holds for every
+ * later request of the connection. Commits join their world's queue as they arrive and run one at
+ * a time in that order; reads run on a small pool.
+ */
+public final class ProtocolServer implements AutoCloseable {
+    public static final int PROTOCOL = 1;
+    /** Largest request; a commit with 2,000,000 cells and 2,000,000 reads is about 100 MiB. */
+    static final int MAX_REQUEST_BYTES = 256 * 1024 * 1024;
+    static final int MAX_SECTIONS = 4096;
+    /** Commit frames held by queued commits together; past this a commit is refused as busy. */
+    static final long MAX_QUEUED_COMMIT_BYTES = 512L * 1024 * 1024;
+
+    /** Where the server reports what the console should show. */
+    public interface Log {
+        void refused(InetAddress peer, BridgeAuth.Verdict verdict);
+        void connectionError(Exception failure);
+        /** A request failed in a way the code did not expect; {@code what} names the step. */
+        void unexpected(String what, Throwable failure);
+    }
+
+    private final Backend backend;
+    private final Function<String, CheckpointStore> newStore;
+    private final Supplier<Instant> clock;
+    private final Log log;
+    private final BridgeSocket socket;
+    private final Map<WebSocket, Session> sessions = new ConcurrentHashMap<>();
+    private final Map<String, ExecutorService> worldQueues = new ConcurrentHashMap<>();
+    private final Map<String, CheckpointStore> stores = new ConcurrentHashMap<>();
+    private final ExecutorService reads = Executors.newFixedThreadPool(4,
+            Thread.ofPlatform().name("buildex-reads-", 0).daemon().factory());
+    private final AtomicLong queuedCommitBytes = new AtomicLong();
+    private volatile boolean closed;
+
+    /** One connection: the world {@code hello} selected, and the lock that keeps a reply and its frames together. */
+    private static final class Session {
+        final WebSocket connection;
+        volatile String world;
+        Session(WebSocket connection) { this.connection = connection; }
+    }
+
+    /** {@code remote} is null for a loopback listener: plain WebSocket, no token. */
+    public ProtocolServer(Backend backend, InetSocketAddress address, BridgeSocket.Remote remote,
+            Function<String, CheckpointStore> newStore, Supplier<Instant> clock, Log log) {
+        this.backend = backend;
+        this.newStore = newStore;
+        this.clock = clock;
+        this.log = log;
+        socket = new BridgeSocket(address, MAX_REQUEST_BYTES, remote, BridgeSocket.ADMISSION_DEADLINE, this::onText,
+                new BridgeSocket.Events() {
+                    @Override public void refused(InetAddress peer, BridgeAuth.Verdict verdict) { log.refused(peer, verdict); }
+                    @Override public void connectionError(Exception failure) { log.connectionError(failure); }
+                    @Override public void closed(WebSocket connection) { sessions.remove(connection); }
+                });
+    }
+
+    public void start() throws IOException {
+        socket.start();
+        socket.awaitStart(Duration.ofSeconds(5));
+    }
+
+    /** The bound port, also when the address asked for port 0. */
+    public int port() { return socket.getPort(); }
+
+    private void onText(WebSocket connection, List<ByteBuffer> message) {
+        Session session = sessions.computeIfAbsent(connection, Session::new);
+        Envelope envelope;
+        try {
+            envelope = Envelope.peek(message);
+        } catch (ProtocolError failure) {
+            reply(session, JsonNull.INSTANCE, null, failure, List.of());
+            return;
+        }
+        JsonElement id = envelope.id();
+        String op = envelope.op() == null ? "" : envelope.op();
+        if (closed) {
+            reply(session, id, null, stopping(), List.of());
+            return;
+        }
+        switch (op) {
+            case "hello" -> guarded(session, id, () -> reply(session, id, hello(session, Envelope.params(message)), null, List.of()));
+            case "catalog" -> onPool(session, id, () -> {
+                world(session);
+                reply(session, id, catalog(Envelope.params(message)), null, List.of());
+            });
+            case "get_sections" -> onPool(session, id, () -> sections(session, id, Envelope.params(message)));
+            case "commit" -> guarded(session, id, () -> commit(session, id, message));
+            case "" -> reply(session, id, null, new ProtocolError("invalid_request", "A request needs an \"op\" string."), List.of());
+            default -> reply(session, id, null, new ProtocolError("unknown_op",
+                    "Unknown op \"" + op + "\"; this plugin serves hello, catalog, get_sections and commit."), List.of());
+        }
+    }
+
+    private Map<String, Object> hello(Session session, JsonObject params) {
+        int protocol = Params.integer(params, "protocol");
+        if (protocol != PROTOCOL) {
+            throw new ProtocolError("protocol_mismatch", "The client speaks protocol " + protocol
+                    + " and this plugin speaks protocol " + PROTOCOL + "; update the older side.");
+        }
+        String name = Params.string(params, "world");
+        List<WorldAccess> worlds = backend.worlds();
+        WorldAccess world = worlds.stream().filter(each -> each.name().equals(name)).findFirst()
+                .orElseThrow(() -> worldNotFound(name, worlds));
+        session.world = world.name();
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("plugin_version", backend.pluginVersion());
+        result.put("minecraft_version", backend.minecraftVersion());
+        Map<String, Object> selected = new LinkedHashMap<>();
+        selected.put("name", world.name());
+        selected.put("min_y", world.minY());
+        selected.put("max_y", world.maxY());
+        result.put("world", selected);
+        result.put("worlds", worlds.stream().map(WorldAccess::name).toList());
+        Map<String, Object> limits = new LinkedHashMap<>();
+        limits.put("sections_per_request", MAX_SECTIONS);
+        limits.put("cells_per_commit", CommitReader.MAX_CELLS);
+        limits.put("reads_per_commit", CommitReader.MAX_READS);
+        limits.put("request_bytes", MAX_REQUEST_BYTES);
+        result.put("limits", limits);
+        return result;
+    }
+
+    private Object catalog(JsonObject params) {
+        Catalog catalog = backend.catalog();
+        if (catalog == null) {
+            throw new ProtocolError("catalog_unavailable", "The server's block list could not be read; see the server log.");
+        }
+        String have = Params.optionalString(params, "have");
+        if (catalog.hash().equals(have)) return Map.of("hash", catalog.hash(), "unchanged", true);
+        JsonObject result = new JsonObject();
+        result.addProperty("hash", catalog.hash());
+        catalog.content().entrySet().forEach(entry -> result.add(entry.getKey(), entry.getValue()));
+        return result;
+    }
+
+    private void sections(Session session, JsonElement id, JsonObject params) {
+        WorldAccess world = world(session);
+        Branches.requireMain(Params.string(params, "branch"));
+        JsonArray at = Params.array(params, "at");
+        if (at.size() > MAX_SECTIONS) {
+            throw new ProtocolError("limit_exceeded", "params.at has " + at.size() + " positions; ask for at most "
+                    + MAX_SECTIONS + " per request.");
+        }
+        int lowest = Math.floorDiv(world.minY(), 16), highest = Math.floorDiv(world.maxY(), 16);
+        int farthest = Math.floorDiv(Commits.MAX_COORDINATE, 16);
+        List<SectionPos> positions = new ArrayList<>(at.size());
+        for (int i = 0; i < at.size(); i++) {
+            int[] value = Params.triple(at.get(i));
+            if (value == null) throw ProtocolError.invalidParams("params.at[" + i + "] must be [sx, sy, sz] in whole numbers.");
+            SectionPos position = new SectionPos(value[0], value[1], value[2]);
+            if (value[1] < lowest || value[1] > highest) {
+                throw new ProtocolError("outside_world", "Section " + position + " is outside the world height (sections "
+                        + lowest + " to " + highest + ").");
+            }
+            if (Math.abs(value[0]) > farthest || Math.abs(value[2]) > farthest) {
+                throw new ProtocolError("outside_world", "Section " + position + " is outside the world border.");
+            }
+            positions.add(position);
+        }
+        List<SectionContent> contents = world.readSections(positions);
+        List<byte[]> frames = new ArrayList<>(contents.size());
+        for (SectionContent content : contents) {
+            SectionBytes.Encoded encoded = SectionBytes.encode(content);
+            byte[] frame = new byte[32 + encoded.bytes().length];
+            System.arraycopy(encoded.hash().getBytes(StandardCharsets.US_ASCII), 0, frame, 0, 32);
+            System.arraycopy(encoded.bytes(), 0, frame, 32, encoded.bytes().length);
+            frames.add(frame);
+        }
+        reply(session, id, Map.of("sent", frames.size()), null, frames);
+    }
+
+    private void commit(Session session, JsonElement id, List<ByteBuffer> message) {
+        WorldAccess world = world(session);
+        long bytes = message.stream().mapToLong(ByteBuffer::remaining).sum();
+        // One commit alone always fits: a request is at most half the budget.
+        if (queuedCommitBytes.addAndGet(bytes) > MAX_QUEUED_COMMIT_BYTES) {
+            queuedCommitBytes.addAndGet(-bytes);
+            throw new ProtocolError("busy", "Other commits are waiting with too much data; resend this one in a moment.");
+        }
+        Runnable work = () -> {
+            try {
+                guarded(session, id, () -> {
+                    if (closed) throw stopping();
+                    CommitRequest request = CommitReader.read(message);
+                    CheckpointStore store = stores.computeIfAbsent(world.name(), newStore);
+                    Checkpoint checkpoint = Commits.commit(world, store, request, clock);
+                    reply(session, id, Map.of("checkpoint", checkpoint), null, List.of());
+                });
+            } finally {
+                queuedCommitBytes.addAndGet(-bytes);
+            }
+        };
+        try {
+            worldQueues.computeIfAbsent(world.name(), name -> Executors.newSingleThreadExecutor(
+                    Thread.ofPlatform().name("buildex-commits-" + name).daemon().factory())).execute(work);
+        } catch (RejectedExecutionException stopping) {
+            queuedCommitBytes.addAndGet(-bytes);
+            throw stopping();
+        }
+    }
+
+    /** The world {@code hello} selected, as the backend has it now. */
+    private WorldAccess world(Session session) {
+        String name = session.world;
+        if (name == null) throw new ProtocolError("hello_required", "Send hello with the protocol and world first.");
+        List<WorldAccess> worlds = backend.worlds();
+        return worlds.stream().filter(each -> each.name().equals(name)).findFirst()
+                .orElseThrow(() -> worldNotFound(name, worlds));
+    }
+
+    private static ProtocolError worldNotFound(String name, List<WorldAccess> worlds) {
+        return new ProtocolError("world_not_found", "World \"" + name + "\" not found; this server has "
+                + String.join(", ", worlds.stream().map(WorldAccess::name).toList()) + ".");
+    }
+
+    private static ProtocolError stopping() {
+        return new ProtocolError("server_stopping", "The server is stopping; reconnect when it is back.");
+    }
+
+    private void onPool(Session session, JsonElement id, Runnable work) {
+        try {
+            reads.execute(() -> guarded(session, id, work));
+        } catch (RejectedExecutionException stopping) {
+            reply(session, id, null, stopping(), List.of());
+        }
+    }
+
+    private void guarded(Session session, JsonElement id, Runnable work) {
+        try {
+            work.run();
+        } catch (ProtocolError failure) {
+            reply(session, id, null, failure, List.of());
+        } catch (RuntimeException failure) {
+            log.unexpected("Request " + id, failure);
+            reply(session, id, null, new ProtocolError("internal_error",
+                    "The plugin failed on this request; see the server log."), List.of());
+        }
+    }
+
+    /** Sends the reply and then {@code frames}, with nothing else of this connection between them. */
+    private static void reply(Session session, JsonElement id, Object result, ProtocolError error, List<byte[]> frames) {
+        JsonObject reply = new JsonObject();
+        reply.add("id", id);
+        reply.addProperty("ok", error == null);
+        if (error == null) {
+            reply.add("result", Json.GSON.toJsonTree(result));
+        } else {
+            JsonObject body = new JsonObject();
+            body.addProperty("code", error.code());
+            body.addProperty("message", error.getMessage());
+            reply.add("error", body);
+        }
+        String text = Json.GSON.toJson(reply);
+        synchronized (session) {
+            if (!session.connection.isOpen()) return;
+            try {
+                session.connection.send(text);
+                for (byte[] frame : frames) session.connection.send(frame);
+            } catch (WebsocketNotConnectedException closedMeanwhile) {
+                // The client left; nothing waits for this reply.
+            }
+        }
+    }
+
+    @Override public void close() {
+        closed = true;
+        try { socket.stop(1000); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        reads.shutdownNow();
+        // A running commit sees the interrupt, undoes its edit and stops; queued ones never start.
+        worldQueues.values().forEach(ExecutorService::shutdownNow);
+        for (ExecutorService queue : worldQueues.values()) {
+            try {
+                if (!queue.awaitTermination(10, TimeUnit.SECONDS)) log.unexpected("Stopping", new IllegalStateException("A commit did not stop within 10 s"));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
+    }
+}

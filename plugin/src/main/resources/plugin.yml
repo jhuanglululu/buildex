@@ -1,0 +1,7 @@
+name: Buildex
+version: '${version}'
+main: com.jhuanglululu.buildex.BuildexPlugin
+description: Lets Claude Code read and build in this server's worlds
+api-version: '26.3'
+authors: [jhuanglululu]
+softdepend: [FastAsyncWorldEdit]

@@ -1,0 +1,216 @@
+package com.jhuanglululu.buildex.protocol;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.jhuanglululu.buildex.fake.FakeBackend;
+import com.jhuanglululu.buildex.fake.FakeServerMain;
+import java.net.URI;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.Arrays;
+import java.util.HexFormat;
+import java.util.Map;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import org.java_websocket.client.WebSocketClient;
+import org.java_websocket.drafts.Draft_6455;
+import org.java_websocket.extensions.permessage_deflate.PerMessageDeflateExtension;
+import org.java_websocket.handshake.ServerHandshake;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/** The protocol as a client sees it on a real WebSocket, over the in-memory world. */
+class ProtocolServerTest {
+    private final FakeBackend backend = new FakeBackend();
+    private ProtocolServer server;
+    private Client client;
+
+    /** Collects every frame: text as String, binary as byte[]. */
+    private static final class Client extends WebSocketClient {
+        final BlockingQueue<Object> frames = new LinkedBlockingQueue<>();
+        volatile String extensions;
+
+        Client(URI uri) { super(uri, new Draft_6455(new PerMessageDeflateExtension())); }
+
+        @Override public void onOpen(ServerHandshake handshake) { extensions = handshake.getFieldValue("Sec-WebSocket-Extensions"); }
+        @Override public void onMessage(String message) { frames.add(message); }
+        @Override public void onMessage(ByteBuffer bytes) {
+            byte[] copy = new byte[bytes.remaining()];
+            bytes.get(copy);
+            frames.add(copy);
+        }
+        @Override public void onClose(int code, String reason, boolean remote) { }
+        @Override public void onError(Exception failure) { }
+
+        Object next() throws InterruptedException {
+            Object frame = frames.poll(5, TimeUnit.SECONDS);
+            assertNotNull(frame, "a frame within 5 s");
+            return frame;
+        }
+
+        JsonObject reply() throws InterruptedException {
+            Object frame = next();
+            assertTrue(frame instanceof String, "a text reply");
+            return JsonParser.parseString((String) frame).getAsJsonObject();
+        }
+
+        JsonObject call(String text) throws InterruptedException {
+            send(text);
+            return reply();
+        }
+    }
+
+    @BeforeEach
+    void start() throws Exception {
+        server = FakeServerMain.start(backend, 0);
+        client = new Client(URI.create("ws://127.0.0.1:" + server.port() + "/buildex"));
+        assertTrue(client.connectBlocking(5, TimeUnit.SECONDS));
+    }
+
+    @AfterEach
+    void stop() throws Exception {
+        client.closeBlocking();
+        server.close();
+    }
+
+    private static void assertError(JsonObject reply, Object id, String code) {
+        assertEquals(JsonParser.parseString(String.valueOf(id)), reply.get("id"), reply.toString());
+        assertEquals(false, reply.get("ok").getAsBoolean(), reply.toString());
+        JsonObject error = reply.getAsJsonObject("error");
+        assertEquals(code, error.get("code").getAsString(), reply.toString());
+        assertTrue(error.get("message").getAsString().endsWith("."), reply.toString());
+        assertEquals(2, error.size(), reply.toString());
+        assertEquals(3, reply.size(), reply.toString());
+    }
+
+    private JsonObject hello() throws InterruptedException {
+        return client.call("{\"id\":1,\"op\":\"hello\",\"params\":{\"protocol\":1,\"world\":\"world\"}}");
+    }
+
+    @Test
+    void perMessageDeflateIsNegotiatedWhenTheClientOffersIt() throws Exception {
+        assertTrue(client.extensions != null && client.extensions.startsWith("permessage-deflate"), client.extensions);
+        // A reply large enough to be compressed arrives intact.
+        hello();
+        JsonObject catalog = client.call("{\"id\":2,\"op\":\"catalog\",\"params\":{}}");
+        assertEquals(3, catalog.getAsJsonObject("result").getAsJsonArray("blocks").size());
+    }
+
+    @Test
+    void helloSelectsTheWorldAndEveryOtherOpWaitsForIt() throws Exception {
+        assertError(client.call("{\"id\":\"a\",\"op\":\"catalog\"}"), "\"a\"", "hello_required");
+        assertError(client.call("{\"id\":2,\"op\":\"hello\",\"params\":{\"protocol\":2,\"world\":\"world\"}}"), 2, "protocol_mismatch");
+        assertError(client.call("{\"id\":3,\"op\":\"hello\",\"params\":{\"protocol\":1,\"world\":\"nether\"}}"), 3, "world_not_found");
+        assertError(client.call("{\"id\":4,\"op\":\"hello\",\"params\":{\"world\":\"world\"}}"), 4, "invalid_params");
+        JsonObject reply = hello();
+        assertEquals(1, reply.get("id").getAsInt());
+        assertTrue(reply.get("ok").getAsBoolean());
+        JsonObject result = reply.getAsJsonObject("result");
+        assertEquals("0.1.0-fake", result.get("plugin_version").getAsString());
+        assertEquals("26.3", result.get("minecraft_version").getAsString());
+        assertEquals(JsonParser.parseString("{\"name\":\"world\",\"min_y\":-64,\"max_y\":319}"), result.get("world"));
+        assertEquals(JsonParser.parseString("[\"world\"]"), result.get("worlds"));
+        assertEquals(4096, result.getAsJsonObject("limits").get("sections_per_request").getAsInt());
+    }
+
+    @Test
+    void aFrameThatIsNotARequestIsAnsweredWithAnError() throws Exception {
+        assertError(client.call("{\"id\":5,"), null, "invalid_json");
+        assertError(client.call("[1]"), null, "invalid_request");
+        assertError(client.call("{\"op\":\"hello\"}"), null, "invalid_request");
+        assertError(client.call("{\"id\":6}"), 6, "invalid_request");
+        assertError(client.call("{\"id\":7,\"op\":\"log\",\"params\":{}}"), 7, "unknown_op");
+        assertError(client.call("{\"id\":8,\"op\":\"hello\",\"params\":{},\"params\":{}}"), 8, "invalid_json");
+        // The connection stays usable.
+        assertTrue(hello().get("ok").getAsBoolean());
+    }
+
+    @Test
+    void theCatalogIsSentOnlyWhenTheClientsHashDiffers() throws Exception {
+        hello();
+        JsonObject full = client.call("{\"id\":2,\"op\":\"catalog\",\"params\":{\"have\":\"0000\"}}").getAsJsonObject("result");
+        String hash = full.get("hash").getAsString();
+        assertTrue(hash.matches("[0-9a-f]{32}"), hash);
+        assertEquals(JsonParser.parseString("[\"minecraft:base\",\"minecraft:stripe_top\"]"), full.get("banner_patterns"));
+        JsonObject same = client.call("{\"id\":3,\"op\":\"catalog\",\"params\":{\"have\":\"" + hash + "\"}}").getAsJsonObject("result");
+        assertEquals(JsonParser.parseString("{\"hash\":\"" + hash + "\",\"unchanged\":true}"), same);
+    }
+
+    @Test
+    void sectionsFollowTheirReplyOneFramePerPositionInOrder() throws Exception {
+        hello();
+        backend.world.set(17, 64, 1, "minecraft:dirt");
+        JsonObject reply = client.call("{\"id\":2,\"op\":\"get_sections\",\"params\":{\"branch\":\"main\","
+                + "\"at\":[[1,4,0],[0,4,0],[1,4,0],[0,-1,0]]}}");
+        assertEquals(JsonParser.parseString("{\"sent\":4}"), reply.get("result"), reply.toString());
+        byte[][] frames = new byte[4][];
+        for (int i = 0; i < 4; i++) frames[i] = (byte[]) client.next();
+        for (byte[] frame : frames) {
+            String hash = new String(frame, 0, 32, StandardCharsets.US_ASCII);
+            byte[] bytes = Arrays.copyOfRange(frame, 32, frame.length);
+            byte[] digest = Arrays.copyOf(MessageDigest.getInstance("SHA-256").digest(bytes), 16);
+            assertEquals(HexFormat.of().formatHex(digest), hash);
+            assertEquals("BXS1", new String(bytes, 0, 4, StandardCharsets.US_ASCII));
+        }
+        // Positions 0 and 2 are the same section; 1 is all air; 3 is all stone.
+        assertArrayEquals(frames[0], frames[2]);
+        assertTrue(new String(frames[0], StandardCharsets.UTF_8).contains("minecraft:dirt"));
+        assertTrue(new String(frames[1], StandardCharsets.UTF_8).contains("minecraft:air"));
+        assertTrue(new String(frames[3], StandardCharsets.UTF_8).contains("minecraft:stone"));
+        assertError(client.call("{\"id\":3,\"op\":\"get_sections\",\"params\":{\"branch\":\"feature\",\"at\":[[0,0,0]]}}"),
+                3, "worktree_not_found");
+        assertError(client.call("{\"id\":4,\"op\":\"get_sections\",\"params\":{\"branch\":\"main\",\"at\":[[0,20,0]]}}"),
+                4, "outside_world");
+        String many = String.join(",", java.util.Collections.nCopies(4097, "[0,0,0]"));
+        assertError(client.call("{\"id\":5,\"op\":\"get_sections\",\"params\":{\"branch\":\"main\",\"at\":[" + many + "]}}"),
+                5, "limit_exceeded");
+    }
+
+    @Test
+    void aCommitRepliesWithItsCheckpointAndAResendGetsTheSameOne() throws Exception {
+        hello();
+        String commit = "{\"id\":%d,\"op\":\"commit\",\"params\":{\"branch\":\"main\",\"request_id\":"
+                + "\"6f1c2a3b-0000-4000-8000-000000000001\",\"kind\":\"schematic\",\"label\":\"hut.schem\",\"origin\":[10,64,0],"
+                + "\"states\":[\"minecraft:stone\",\"minecraft:air\"],\"cells\":[[10,64,0,0],[10,-5,0,1]],\"reads\":[[11,64,0,1]]}}";
+        JsonObject first = client.call(commit.formatted(2));
+        assertTrue(first.get("ok").getAsBoolean(), first.toString());
+        JsonObject checkpoint = first.getAsJsonObject("result").getAsJsonObject("checkpoint");
+        assertEquals(JsonParser.parseString("{\"id\":\"cp-1\",\"branch\":\"main\",\"kind\":\"schematic\",\"label\":\"hut.schem\","
+                + "\"origin\":[10,64,0],\"time\":" + checkpoint.get("time") + ",\"placed\":2,\"replaced\":1,"
+                + "\"box\":[10,-5,0,10,64,0],\"palette\":{\"minecraft:air\":1,\"minecraft:stone\":1},"
+                + "\"request_id\":\"6f1c2a3b-0000-4000-8000-000000000001\"}"), checkpoint);
+        assertTrue(checkpoint.get("time").getAsString().matches("\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\dZ"), checkpoint.toString());
+        backend.world.set(10, 64, 0, "minecraft:dirt");
+        JsonObject again = client.call(commit.formatted(3));
+        assertEquals(checkpoint, again.getAsJsonObject("result").getAsJsonObject("checkpoint"));
+        assertEquals("minecraft:dirt", backend.world.stateAt(10, 64, 0));
+        assertError(client.call("{\"id\":4,\"op\":\"commit\",\"params\":{\"branch\":\"main\"}}"), 4, "invalid_params");
+    }
+
+    @Test
+    void commitsToOneWorldRunInArrivalOrder() throws Exception {
+        hello();
+        // Sent back to back without waiting: the last one sent is what the world holds.
+        String states = "[\"minecraft:stone\",\"minecraft:dirt\",\"minecraft:oak_planks\"]";
+        for (int i = 0; i < 30; i++) {
+            client.send("{\"id\":" + (10 + i) + ",\"op\":\"commit\",\"params\":{\"branch\":\"main\",\"request_id\":\""
+                    + java.util.UUID.randomUUID() + "\",\"kind\":\"run\",\"label\":\"a.py\",\"origin\":[0,0,0],\"states\":"
+                    + states + ",\"cells\":[[0,70,0," + (i % 3) + "]],\"reads\":[]}}");
+        }
+        Map<Integer, String> ids = new java.util.HashMap<>();
+        for (int i = 0; i < 30; i++) {
+            JsonObject reply = client.reply();
+            ids.put(reply.get("id").getAsInt(), reply.getAsJsonObject("result").getAsJsonObject("checkpoint").get("id").getAsString());
+        }
+        for (int i = 0; i < 30; i++) assertEquals("cp-" + (i + 1), ids.get(10 + i));
+        assertEquals("minecraft:oak_planks", backend.world.stateAt(0, 70, 0));
+    }
+}

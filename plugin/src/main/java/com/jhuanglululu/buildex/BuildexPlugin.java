@@ -1,0 +1,121 @@
+package com.jhuanglululu.buildex;
+
+import com.jhuanglululu.buildex.history.MemoryCheckpointStore;
+import com.jhuanglululu.buildex.message.LifecycleMessages;
+import com.jhuanglululu.buildex.paper.PaperBackend;
+import com.jhuanglululu.buildex.protocol.ProtocolServer;
+import com.jhuanglululu.buildex.transport.BridgeAuth;
+import com.jhuanglululu.buildex.transport.BridgeConfig;
+import com.jhuanglululu.buildex.transport.BridgeSocket;
+import com.jhuanglululu.buildex.transport.BridgeTls;
+import java.io.File;
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.nio.file.Path;
+import java.security.GeneralSecurityException;
+import java.time.Instant;
+import org.bukkit.plugin.java.JavaPlugin;
+
+public final class BuildexPlugin extends JavaPlugin {
+    private PaperBackend backend;
+    private ProtocolServer server;
+
+    @Override
+    public void onEnable() {
+        saveDefaultConfig();
+        // getInt falls back to the default for text, so check the type before the range.
+        Object configured = getConfig().get("bridge.port");
+        int port = configured instanceof Integer value ? value : 0;
+        if (port < 1 || port > 65535) {
+            LifecycleMessages.invalidPort(getComponentLogger(), configured);
+            getServer().getPluginManager().disablePlugin(this);
+            return;
+        }
+        Object configuredBind = getConfig().get("bridge.bind-address");
+        InetAddress bind = BridgeConfig.bindAddress(configuredBind);
+        if (bind == null) {
+            LifecycleMessages.invalidBindAddress(getComponentLogger(), configuredBind);
+            getServer().getPluginManager().disablePlugin(this);
+            return;
+        }
+        BridgeSocket.Remote remote = null;
+        if (BridgeConfig.remote(bind)) {
+            // Never plain WebSocket off this computer: without TLS and a token the plugin stops here.
+            remote = remoteAccess();
+            if (remote == null) {
+                getServer().getPluginManager().disablePlugin(this);
+                return;
+            }
+        }
+        boolean fawe = getServer().getPluginManager().isPluginEnabled("FastAsyncWorldEdit");
+        PaperBackend worlds = new PaperBackend(this, fawe,
+                (what, failure) -> LifecycleMessages.unexpected(getComponentLogger(), what, failure),
+                failure -> LifecycleMessages.blockListUnavailable(getComponentLogger(), failure));
+        ProtocolServer started = new ProtocolServer(worlds, new InetSocketAddress(bind, port), remote,
+                world -> new MemoryCheckpointStore(), Instant::now, new ProtocolServer.Log() {
+                    @Override public void refused(InetAddress peer, BridgeAuth.Verdict verdict) {
+                        LifecycleMessages.refused(getComponentLogger(), peer, verdict);
+                    }
+                    @Override public void connectionError(Exception failure) {
+                        LifecycleMessages.connectionError(getComponentLogger(), failure);
+                    }
+                    @Override public void unexpected(String what, Throwable failure) {
+                        LifecycleMessages.unexpected(getComponentLogger(), what, failure);
+                    }
+                });
+        try {
+            started.start();
+        } catch (IOException exception) {
+            started.close();
+            worlds.close();
+            LifecycleMessages.startFailed(getComponentLogger(), port, exception);
+            getServer().getPluginManager().disablePlugin(this);
+            return;
+        }
+        // Assigned only after a successful start, so a failed start prints no "Stopped" line.
+        backend = worlds;
+        server = started;
+        if (remote == null) LifecycleMessages.ready(getComponentLogger(), port);
+        else LifecycleMessages.readyRemote(getComponentLogger(), bind, port);
+        if (!fawe) LifecycleMessages.commitsNeedFawe(getComponentLogger());
+    }
+
+    /** The token (generated into config.yml when blank) and the TLS files, or null after logging why not. */
+    private BridgeSocket.Remote remoteAccess() {
+        File configFile = new File(getDataFolder(), "config.yml");
+        BridgeConfig.Token token;
+        try {
+            token = BridgeConfig.token(getConfig(), configFile);
+        } catch (IllegalArgumentException unusable) {
+            LifecycleMessages.invalidToken(getComponentLogger(), unusable.getMessage());
+            return null;
+        } catch (IOException failure) {
+            LifecycleMessages.remoteNotStarted(getComponentLogger(), failure);
+            return null;
+        }
+        if (token.generated()) LifecycleMessages.tokenGenerated(getComponentLogger(), configFile.toPath());
+        Path folder = getDataFolder().toPath().resolve("tls");
+        BridgeTls.Material tls;
+        try {
+            tls = BridgeTls.loadOrCreate(folder);
+        } catch (IOException | GeneralSecurityException failure) {
+            LifecycleMessages.remoteNotStarted(getComponentLogger(), failure);
+            return null;
+        }
+        if (tls.generated()) LifecycleMessages.certificateGenerated(getComponentLogger(), folder);
+        LifecycleMessages.certificateFingerprint(getComponentLogger(), tls.fingerprint());
+        return new BridgeSocket.Remote(tls.context(), new BridgeAuth(token.value()));
+    }
+
+    @Override
+    public void onDisable() {
+        if (server != null) {
+            server.close();
+            backend.close();
+            server = null;
+            backend = null;
+            LifecycleMessages.stopped(getComponentLogger());
+        }
+    }
+}

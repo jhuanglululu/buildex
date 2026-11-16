@@ -1,0 +1,81 @@
+plugins {
+    id 'java'
+    id 'xyz.jpenilla.run-paper' version '3.0.2'
+    id 'net.ltgt.errorprone' version '5.1.0'
+}
+
+group = 'com.jhuanglululu'
+version = '0.1.0'
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(25)
+    }
+}
+
+repositories {
+    mavenCentral()
+    maven {
+        name = 'papermc'
+        url = uri('https://repo.papermc.io/repository/maven-public/')
+    }
+}
+
+dependencies {
+    compileOnly 'io.papermc.paper:paper-api:26.3.build.194-stable'
+    compileOnly 'com.fastasyncworldedit:FastAsyncWorldEdit-Bukkit:2.16.1'
+    implementation('org.java-websocket:Java-WebSocket:1.6.0') { exclude group: 'org.slf4j' }
+    errorprone 'com.google.errorprone:error_prone_core:2.50.0'
+    testImplementation 'io.papermc.paper:paper-api:26.3.build.194-stable'
+    // The Paper classes link against FAWE; its unpublished runtime libraries are not needed by the tests.
+    testImplementation('com.fastasyncworldedit:FastAsyncWorldEdit-Bukkit:2.16.1') { transitive = false }
+    testImplementation('com.fastasyncworldedit:FastAsyncWorldEdit-Core:2.16.1') { transitive = false }
+    // Shaded lin-bus NBT tree, which VisualItemComponents converts JSON into.
+    testImplementation('com.fastasyncworldedit:FastAsyncWorldEdit-Libs-Core:2.16.1') { transitive = false }
+    testImplementation platform('org.junit:junit-bom:5.14.2')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
+}
+
+tasks.named('jar') {
+    from { configurations.runtimeClasspath.collect { it.isDirectory() ? it : zipTree(it) } }
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    exclude 'META-INF/*.SF', 'META-INF/*.RSA', 'META-INF/*.DSA', 'module-info.class'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.compilerArgs += ['-Xlint:deprecation', '-Werror']
+}
+
+processResources {
+    def props = [version: version]
+    inputs.properties(props)
+    filteringCharset = 'UTF-8'
+    filesMatching('plugin.yml') {
+        expand props
+    }
+}
+
+runServer {
+    minecraftVersion '26.3'
+    downloadPlugins {
+        modrinth 'axiom-paper-plugin', 'V2yAy4up' // 6.0.1+26.3
+        modrinth 'fastasyncworldedit', 'A1gBu4MM' // 2.16.1, Paper
+    }
+}
+
+// The protocol server over an in-memory world, for checking a client without Minecraft.
+// ./gradlew runFakeServer -Pport=25571 ; runs until stopped.
+tasks.register('runFakeServer', JavaExec) {
+    group = 'application'
+    description = 'Starts the protocol server on an in-memory world (-Pport=N, default 25571).'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.jhuanglululu.buildex.fake.FakeServerMain'
+    args = [project.findProperty('port') ?: '25571']
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+}

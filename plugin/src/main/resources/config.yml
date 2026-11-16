@@ -1,0 +1,14 @@
+# Connection to Buildex clients, separate from the Minecraft game port.
+bridge:
+  # The WebSocket port (1 to 65535). Clients connect to ws://<address>:<port>/buildex.
+  port: 25570
+  # The IP address the plugin listens on. "127.0.0.1" accepts only this computer, over plain
+  # WebSocket and without a token. Any other address, such as "0.0.0.0" for every network
+  # interface, makes the connection remote: it then always uses TLS (plugins/Buildex/tls) and
+  # requires the token below, and does not start without them.
+  bind-address: "127.0.0.1"
+  # The shared secret a remote client sends as "Authorization: Bearer <token>". Left empty, a
+  # remote connection writes a new random token here when it starts. A token you set yourself
+  # needs at least 32 printable ASCII characters without spaces, with at least 16 different ones.
+  # A remote connection makes this file readable by its owner only; keep it private.
+  token: ""
