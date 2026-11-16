@@ -28,6 +28,10 @@ def run(script, origin, branch="main", script_args=()):
     if checkpoint is None:
         return status
     sys.stdout.flush()
+    if not checkpoint.get("placed"):
+        # Every placement matched the world already; the checkpoint exists but changed nothing.
+        print(f"{checkpoint['branch']} {checkpoint['id']}  nothing changed")
+        return 0
     print(_checkpoint_line(checkpoint))
     print(_palette_line(checkpoint.get("palette") or {}))
     return 0
