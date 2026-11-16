@@ -1,0 +1,16 @@
+# Buildex working data: captures, section cache, pictures
+.buildex/
+.DS_Store
+
+# plugin
+plugin/.gradle/
+plugin/build/
+plugin/run/
+
+# python
+__pycache__/
+.venv/
+*.egg-info/
+
+# renderer
+renderer/.build/
