@@ -51,7 +51,12 @@ def write(config):
     # A JSON string literal is also a valid TOML basic string.
     lines = [f"{key} = {json.dumps(config[key], ensure_ascii=False)}\n" for key in ("url", "world", "token")
              if config.get(key)]
-    descriptor = os.open(file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    # Written beside the target and moved into place, so a symlink at the target is replaced
+    # rather than followed.
+    partial = file.with_name(file.name + ".partial")
+    partial.unlink(missing_ok=True)
+    descriptor = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+        os.fchmod(handle.fileno(), 0o600)
         handle.writelines(lines)
-    os.chmod(file, 0o600)
+    os.replace(partial, file)

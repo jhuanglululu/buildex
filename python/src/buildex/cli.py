@@ -35,6 +35,11 @@ def _parser():
 
 
 def _connect(options):
+    if options.token is not None and options.url is None:
+        # The saved URL comes from a file in the current directory, which the caller may not
+        # have written; a token is only ever sent to a URL given with it.
+        raise BuildexError("--token needs --url on the same command, so the token is sent "
+                           "only to a server you name.")
     config = _config.read()
     for key in ("url", "world", "token"):
         if getattr(options, key) is not None:
