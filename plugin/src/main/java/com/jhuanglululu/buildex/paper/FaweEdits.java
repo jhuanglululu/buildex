@@ -7,14 +7,19 @@ import com.jhuanglululu.buildex.protocol.Json;
 import com.jhuanglululu.buildex.protocol.ProtocolError;
 import com.jhuanglululu.buildex.world.CellList;
 import com.jhuanglululu.buildex.world.Change;
+import com.jhuanglululu.buildex.world.Restore;
 import com.jhuanglululu.buildex.world.Write;
 import com.jhuanglululu.buildex.world.WriteErrors;
 import com.sk89q.worldedit.EditSession;
 import com.sk89q.worldedit.WorldEdit;
 import com.sk89q.worldedit.bukkit.BukkitAdapter;
 import com.sk89q.worldedit.math.BlockVector3;
+import com.sk89q.worldedit.util.concurrency.LazyReference;
 import com.sk89q.worldedit.world.block.BaseBlock;
 import com.sk89q.worldedit.world.block.BlockState;
+import java.io.ByteArrayInputStream;
+import java.io.DataInputStream;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -22,6 +27,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.function.BiConsumer;
 import org.bukkit.World;
+import org.enginehub.linbus.stream.LinBinaryIO;
+import org.enginehub.linbus.tree.LinCompoundTag;
+import org.enginehub.linbus.tree.LinRootEntry;
 
 /**
  * Block reads and writes through FastAsyncWorldEdit. A write is checked, applied, read back
@@ -107,13 +115,15 @@ final class FaweEdits {
                     BlockVector3 at = BlockVector3.at(cells.x(i), cells.y(i), cells.z(i));
                     Placement placement = placements[i];
                     BlockState before = edit.getBlock(at);
+                    // The whole block entity is kept for undo, whatever the block; only tile blocks pay for the lookup.
+                    BaseBlock full = before.getBlockType().getMaterial().isTile() ? edit.getFullBlock(at) : null;
                     BlockEntityData.Kind kind = BlockEntityData.kind(before);
                     BlockEntityData.Data beforeData = kind == BlockEntityData.Kind.NONE ? null
-                            : BlockEntityData.read(kind, edit.getFullBlock(at));
+                            : BlockEntityData.read(kind, full != null ? full : edit.getFullBlock(at));
                     if (before.equals(placement.state) && Objects.equals(beforeData, placement.data)) continue;
                     if (edit.setBlock(at.x(), at.y(), at.z(), placement.block)) {
                         changes.add(new Change(at.x(), at.y(), at.z(), names.of(before), names.of(placement.state),
-                                json(beforeData), json(placement.data)));
+                                full == null ? null : nbt(full.getNbt()), nbt(placement.block.getNbt())));
                     }
                 }
             }
@@ -129,23 +139,97 @@ final class FaweEdits {
                 }
             }
         } catch (Exception failure) {
-            try {
-                try (EditSession target = builder(world, false)) { edit.undo(target); }
-                verifyRestored(world, changes);
-            } catch (Exception rollback) {
-                rollback.addSuppressed(failure);
-                log.accept("Undo after a failed write", rollback);
-                throw new ProtocolError("rollback_failed",
-                        "Undoing a failed write also failed; the world may hold part of the edit. See the server log.");
-            }
-            if (failure instanceof WriteCheckFailed check) {
-                throw new ProtocolError("write_failed", "The block at " + check.at + " did not read back as written; the edit was undone.");
-            }
-            if (failure instanceof ProtocolError error) throw error;
-            log.accept("Write", failure);
-            throw new ProtocolError("write_failed", "The write failed and was undone; see the server log.");
+            throw rolledBack(world, edit, changes.stream().map(change -> new Expected(change.x(), change.y(), change.z(),
+                    change.before())).toList(), failure);
         }
         return changes;
+    }
+
+    /** A cell and the state it must hold once a failed edit is undone. */
+    private record Expected(int x, int y, int z, String state) {}
+
+    /** Undoes {@code edit} after {@code failure} and returns the error to throw. */
+    private ProtocolError rolledBack(World world, EditSession edit, List<Expected> restored, Exception failure) {
+        try {
+            try (EditSession target = builder(world, false)) { edit.undo(target); }
+            try (EditSession reader = builder(world, false)) {
+                for (Expected cell : restored) {
+                    if (!reader.getBlock(BlockVector3.at(cell.x(), cell.y(), cell.z())).equals(BlockState.get(cell.state()))) {
+                        throw new IllegalStateException("Undo check failed at " + cell.x() + " " + cell.y() + " " + cell.z());
+                    }
+                }
+            }
+        } catch (Exception rollback) {
+            rollback.addSuppressed(failure);
+            log.accept("Undo after a failed write", rollback);
+            return new ProtocolError("rollback_failed",
+                    "Undoing a failed write also failed; the world may hold part of the edit. See the server log.");
+        }
+        if (failure instanceof WriteCheckFailed check) {
+            return new ProtocolError("write_failed", "The block at " + check.at + " did not read back as written; the edit was undone.");
+        }
+        if (failure instanceof ProtocolError error) return error;
+        log.accept("Write", failure);
+        return new ProtocolError("write_failed", "The write failed and was undone; see the server log.");
+    }
+
+    /**
+     * Puts back each change's {@code before} block with its whole block entity where the cell
+     * still holds the {@code after} state, then reads the cells back. Off the server thread.
+     */
+    Restore restore(World world, List<Change> changes, int keepSkipped) {
+        Names names = new Names();
+        Map<String, BlockState> states = new HashMap<>();
+        CellList restored = new CellList();
+        List<Change> written = new ArrayList<>();
+        List<Restore.Skipped> skipped = new ArrayList<>();
+        int skippedTotal = 0;
+        EditSession edit = builder(world, true);
+        try {
+            try (edit) {
+                for (int i = 0; i < changes.size(); i++) {
+                    if ((i & 4095) == 0) stopIfStopping();
+                    Change change = changes.get(i);
+                    BlockVector3 at = BlockVector3.at(change.x(), change.y(), change.z());
+                    BlockState current = edit.getBlock(at);
+                    if (!current.equals(states.computeIfAbsent(change.after(), BlockState::get))) {
+                        skippedTotal++;
+                        if (skipped.size() < keepSkipped) {
+                            skipped.add(new Restore.Skipped(change.x(), change.y(), change.z(), change.after(), names.of(current)));
+                        }
+                        continue;
+                    }
+                    BlockState before = states.computeIfAbsent(change.before(), BlockState::get);
+                    BaseBlock block = change.beforeEntity() == null ? before.toBaseBlock()
+                            : before.toBaseBlock(LazyReference.computed(tag(change.beforeEntity())));
+                    if (edit.setBlock(change.x(), change.y(), change.z(), block)) {
+                        restored.add(change.x(), change.y(), change.z(), 0);
+                        written.add(change);
+                    }
+                }
+            }
+            stopIfStopping();
+            try (EditSession reader = builder(world, false)) {
+                for (Change change : written) {
+                    if (!reader.getBlock(BlockVector3.at(change.x(), change.y(), change.z())).equals(states.get(change.before()))) {
+                        throw new WriteCheckFailed(CellList.position(change.x(), change.y(), change.z()));
+                    }
+                }
+            }
+        } catch (Exception failure) {
+            throw rolledBack(world, edit, written.stream().map(change -> new Expected(change.x(), change.y(), change.z(),
+                    change.after())).toList(), failure);
+        }
+        return new Restore(restored, skipped, skippedTotal);
+    }
+
+    /** The NBT of a block entity as bytes, or null for none. */
+    private static byte[] nbt(LinCompoundTag tag) {
+        return tag == null ? null : new LinRootEntry("", tag).writeToArray();
+    }
+
+    private static LinCompoundTag tag(byte[] bytes) throws IOException {
+        return LinBinaryIO.readUsing(new DataInputStream(new ByteArrayInputStream(bytes)), LinRootEntry::readFrom).value();
     }
 
     /**
@@ -167,20 +251,10 @@ final class FaweEdits {
         return builder.build();
     }
 
-    private static void verifyRestored(World world, List<Change> changes) {
-        try (EditSession reader = builder(world, false)) {
-            for (Change change : changes) {
-                if (!reader.getBlock(BlockVector3.at(change.x(), change.y(), change.z())).equals(BlockState.get(change.before()))) {
-                    throw new IllegalStateException("Undo check failed at " + change.x() + " " + change.y() + " " + change.z());
-                }
-            }
-        }
-    }
-
     /** Plugin disable interrupts the commit thread; the edit is then undone. */
     private static void stopIfStopping() {
         if (Thread.currentThread().isInterrupted()) {
-            throw new ProtocolError("server_stopping", "The server is stopping; nothing of this commit was kept.");
+            throw new ProtocolError("server_stopping", "The server is stopping; nothing of this change was kept.");
         }
     }
 

@@ -30,13 +30,13 @@ final class Commits {
     private Commits() {}
 
     /**
-     * Returns the checkpoint already recorded with the request's {@code request_id} without
-     * touching the world; otherwise checks the request, writes it and records a new checkpoint.
+     * Returns the checkpoint in the branch's log recorded with the request's {@code request_id}
+     * without touching the world; otherwise checks the request, writes it and records a new checkpoint.
      */
     static Checkpoint commit(WorldAccess world, CheckpointStore store, CommitRequest request, Supplier<Instant> clock) {
+        Branches.requireMain(request.branch());
         Checkpoint existing = store.find(request.request_id());
         if (existing != null) return existing;
-        Branches.requireMain(request.branch());
         checkStates(request.states().size(), request.cells(), "cells");
         checkStates(request.states().size(), request.reads(), "reads");
         checkPositions(world, request.cells());

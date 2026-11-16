@@ -1,6 +1,6 @@
 package com.jhuanglululu.buildex.fake;
 
-import com.jhuanglululu.buildex.history.MemoryCheckpointStore;
+import com.jhuanglululu.buildex.history.MemoryHistory;
 import com.jhuanglululu.buildex.protocol.ProtocolServer;
 import com.jhuanglululu.buildex.transport.BridgeAuth;
 import java.net.InetAddress;
@@ -25,7 +25,7 @@ public final class FakeServerMain {
     /** A loopback server on {@code port} (0 for any free port), started. */
     public static ProtocolServer start(FakeBackend backend, int port) throws Exception {
         ProtocolServer server = new ProtocolServer(backend, new InetSocketAddress(InetAddress.getLoopbackAddress(), port), null,
-                world -> new MemoryCheckpointStore(), Instant::now, new ProtocolServer.Log() {
+                new MemoryHistory(200), Instant::now, new ProtocolServer.Log() {
                     @Override public void refused(InetAddress peer, BridgeAuth.Verdict verdict) { System.err.println("Refused " + peer + ": " + verdict); }
                     @Override public void connectionError(Exception failure) { System.err.println("Connection error: " + failure); }
                     @Override public void unexpected(String what, Throwable failure) {

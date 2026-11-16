@@ -3,6 +3,7 @@ package com.jhuanglululu.buildex.paper;
 import com.google.gson.JsonElement;
 import com.jhuanglululu.buildex.protocol.ProtocolError;
 import com.jhuanglululu.buildex.world.Change;
+import com.jhuanglululu.buildex.world.Restore;
 import com.jhuanglululu.buildex.world.SectionContent;
 import com.jhuanglululu.buildex.world.SectionPos;
 import com.jhuanglululu.buildex.world.WorldAccess;
@@ -138,6 +139,11 @@ final class PaperWorld implements WorldAccess {
     @Override public List<Change> write(Write write) {
         if (edits == null) throw new ProtocolError("fawe_required", "Commits need FastAsyncWorldEdit on the server.");
         return edits.write(world(), write);
+    }
+
+    @Override public Restore restore(List<Change> changes, int keepSkipped) {
+        if (edits == null) throw new ProtocolError("fawe_required", "Undo needs FastAsyncWorldEdit on the server.");
+        return edits.restore(world(), changes, keepSkipped);
     }
 
     /** The Bukkit world, looked up on the server thread. */

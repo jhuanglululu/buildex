@@ -2,13 +2,16 @@ package com.jhuanglululu.buildex.fake;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.jhuanglululu.buildex.world.CellList;
 import com.jhuanglululu.buildex.world.Change;
+import com.jhuanglululu.buildex.world.Restore;
 import com.jhuanglululu.buildex.world.SectionContent;
 import com.jhuanglululu.buildex.world.SectionPos;
 import com.jhuanglululu.buildex.world.WorldAccess;
 import com.jhuanglululu.buildex.world.Write;
 import com.jhuanglululu.buildex.world.WriteErrors;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -100,10 +103,36 @@ public final class FakeWorld implements WorldAccess {
             Cell after = new Cell(write.states().get(list.state(i)), write.data().get(i));
             if (before.equals(after)) continue;
             cells.put(key(x, y, z), after);
-            changes.add(new Change(x, y, z, before.state, after.state, before.data, after.data));
+            changes.add(new Change(x, y, z, before.state, after.state, bytes(before.data), bytes(after.data)));
         }
         return changes;
     }
+
+    @Override public synchronized Restore restore(List<Change> changes, int keepSkipped) {
+        CellList restored = new CellList();
+        List<Restore.Skipped> skipped = new ArrayList<>();
+        int skippedTotal = 0;
+        for (Change change : changes) {
+            String current = stateAt(change.x(), change.y(), change.z());
+            if (!current.equals(change.after())) {
+                skippedTotal++;
+                if (skipped.size() < keepSkipped) {
+                    skipped.add(new Restore.Skipped(change.x(), change.y(), change.z(), change.after(), current));
+                }
+                continue;
+            }
+            JsonObject data = change.beforeEntity() == null ? null
+                    : JsonParser.parseString(new String(change.beforeEntity(), StandardCharsets.UTF_8)).getAsJsonObject();
+            cells.put(key(change.x(), change.y(), change.z()), new Cell(change.before(), data));
+            restored.add(change.x(), change.y(), change.z(), 0);
+        }
+        return new Restore(restored, skipped, skippedTotal);
+    }
+
+    /** The data of the cell, or null; the world's whole block entity in a real world. */
+    public synchronized JsonObject dataAt(int x, int y, int z) { return cell(x, y, z).data; }
+
+    private static byte[] bytes(JsonObject data) { return data == null ? null : data.toString().getBytes(StandardCharsets.UTF_8); }
 
     @Override public String toString() { return "FakeWorld " + Objects.requireNonNull(name); }
 }

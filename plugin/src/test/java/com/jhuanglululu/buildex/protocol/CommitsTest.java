@@ -9,7 +9,8 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.jhuanglululu.buildex.fake.FakeWorld;
 import com.jhuanglululu.buildex.history.Checkpoint;
-import com.jhuanglululu.buildex.history.MemoryCheckpointStore;
+import com.jhuanglululu.buildex.history.CheckpointStore;
+import com.jhuanglululu.buildex.history.MemoryHistory;
 import com.jhuanglululu.buildex.world.CellList;
 import java.time.Instant;
 import java.util.List;
@@ -24,7 +25,7 @@ import org.junit.jupiter.api.Test;
  */
 class CommitsTest {
     private final FakeWorld world = new FakeWorld("world");
-    private final MemoryCheckpointStore store = new MemoryCheckpointStore();
+    private final CheckpointStore store = new MemoryHistory(200).store("world", "main");
 
     /** Cells and reads as {@code {x, y, z, state_index}}. */
     private static CommitRequest request(String requestId, List<String> states, int[][] cells, int[][] reads,
@@ -98,7 +99,7 @@ class CommitsTest {
         assertEquals(2, checkpoint.placed());
         assertEquals("minecraft:stone", world.stateAt(0, 70, 0));
         assertEquals(banner, world.stateAt(1, 70, 0));
-        assertEquals(patterns, store.changes("cp-1").stream().filter(c -> c.x() == 1).findFirst().orElseThrow().afterData());
+        assertEquals(patterns, world.dataAt(1, 70, 0));
     }
 
     @Test

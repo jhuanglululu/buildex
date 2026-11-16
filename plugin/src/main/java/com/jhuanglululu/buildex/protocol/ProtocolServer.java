@@ -5,7 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.jhuanglululu.buildex.history.Checkpoint;
-import com.jhuanglululu.buildex.history.CheckpointStore;
+import com.jhuanglululu.buildex.history.History;
 import com.jhuanglululu.buildex.transport.BridgeAuth;
 import com.jhuanglululu.buildex.transport.BridgeSocket;
 import com.jhuanglululu.buildex.world.Backend;
@@ -30,7 +30,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.function.Function;
 import java.util.function.Supplier;
 import org.java_websocket.WebSocket;
 import org.java_websocket.exceptions.WebsocketNotConnectedException;
@@ -61,13 +60,12 @@ public final class ProtocolServer implements AutoCloseable {
     }
 
     private final Backend backend;
-    private final Function<String, CheckpointStore> newStore;
+    private final History history;
     private final Supplier<Instant> clock;
     private final Log log;
     private final BridgeSocket socket;
     private final Map<WebSocket, Session> sessions = new ConcurrentHashMap<>();
     private final Map<String, ExecutorService> worldQueues = new ConcurrentHashMap<>();
-    private final Map<String, CheckpointStore> stores = new ConcurrentHashMap<>();
     private final ExecutorService reads = Executors.newFixedThreadPool(4,
             Thread.ofPlatform().name("buildex-reads-", 0).daemon().factory());
     private final AtomicLong queuedCommitBytes = new AtomicLong();
@@ -82,9 +80,9 @@ public final class ProtocolServer implements AutoCloseable {
 
     /** {@code remote} is null for a loopback listener: plain WebSocket, no token. */
     public ProtocolServer(Backend backend, InetSocketAddress address, BridgeSocket.Remote remote,
-            Function<String, CheckpointStore> newStore, Supplier<Instant> clock, Log log) {
+            History history, Supplier<Instant> clock, Log log) {
         this.backend = backend;
-        this.newStore = newStore;
+        this.history = history;
         this.clock = clock;
         this.log = log;
         socket = new BridgeSocket(address, MAX_REQUEST_BYTES, remote, BridgeSocket.ADMISSION_DEADLINE, this::onText,
@@ -126,9 +124,22 @@ public final class ProtocolServer implements AutoCloseable {
             });
             case "get_sections" -> onPool(session, id, () -> sections(session, id, Envelope.params(message)));
             case "commit" -> guarded(session, id, () -> commit(session, id, message));
+            case "log" -> onPool(session, id, () -> {
+                WorldAccess world = world(session);
+                JsonObject params = Envelope.params(message);
+                String branch = branch(params);
+                reply(session, id, HistoryOps.log(history.store(world.name(), branch), params), null, List.of());
+            });
+            case "diff" -> onPool(session, id, () -> {
+                WorldAccess world = world(session);
+                JsonObject params = Envelope.params(message);
+                String branch = branch(params);
+                reply(session, id, HistoryOps.diff(history.store(world.name(), branch), branch, params), null, List.of());
+            });
+            case "undo" -> guarded(session, id, () -> undo(session, id, message));
             case "" -> reply(session, id, null, new ProtocolError("invalid_request", "A request needs an \"op\" string."), List.of());
             default -> reply(session, id, null, new ProtocolError("unknown_op",
-                    "Unknown op \"" + op + "\"; this plugin serves hello, catalog, get_sections and commit."), List.of());
+                    "Unknown op \"" + op + "\"; this plugin serves hello, catalog, get_sections, commit, log, diff and undo."), List.of());
         }
     }
 
@@ -223,8 +234,8 @@ public final class ProtocolServer implements AutoCloseable {
                 guarded(session, id, () -> {
                     if (closed) throw stopping();
                     CommitRequest request = CommitReader.read(message);
-                    CheckpointStore store = stores.computeIfAbsent(world.name(), newStore);
-                    Checkpoint checkpoint = Commits.commit(world, store, request, clock);
+                    Branches.requireMain(request.branch());
+                    Checkpoint checkpoint = Commits.commit(world, history.store(world.name(), request.branch()), request, clock);
                     reply(session, id, Map.of("checkpoint", checkpoint), null, List.of());
                 });
             } finally {
@@ -232,12 +243,38 @@ public final class ProtocolServer implements AutoCloseable {
             }
         };
         try {
-            worldQueues.computeIfAbsent(world.name(), name -> Executors.newSingleThreadExecutor(
-                    Thread.ofPlatform().name("buildex-commits-" + name).daemon().factory())).execute(work);
+            queue(world).execute(work);
         } catch (RejectedExecutionException stopping) {
             queuedCommitBytes.addAndGet(-bytes);
             throw stopping();
         }
+    }
+
+    /** Undo changes the world, so it waits its turn on the world's queue like a commit. */
+    private void undo(Session session, JsonElement id, List<ByteBuffer> message) {
+        WorldAccess world = world(session);
+        JsonObject params = Envelope.params(message);
+        String branch = branch(params);
+        try {
+            queue(world).execute(() -> guarded(session, id, () -> {
+                if (closed) throw stopping();
+                reply(session, id, HistoryOps.undo(world, history.store(world.name(), branch), branch, params), null, List.of());
+            }));
+        } catch (RejectedExecutionException stopping) {
+            throw stopping();
+        }
+    }
+
+    /** The queue that applies the world's changes one at a time, in arrival order. */
+    private ExecutorService queue(WorldAccess world) {
+        return worldQueues.computeIfAbsent(world.name(), name -> Executors.newSingleThreadExecutor(
+                Thread.ofPlatform().name("buildex-commits-" + name).daemon().factory()));
+    }
+
+    private static String branch(JsonObject params) {
+        String branch = Params.string(params, "branch");
+        Branches.requireMain(branch);
+        return branch;
     }
 
     /** The world {@code hello} selected, as the backend has it now. */

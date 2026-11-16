@@ -1,6 +1,6 @@
 package com.jhuanglululu.buildex;
 
-import com.jhuanglululu.buildex.history.MemoryCheckpointStore;
+import com.jhuanglululu.buildex.history.DiskHistory;
 import com.jhuanglululu.buildex.message.LifecycleMessages;
 import com.jhuanglululu.buildex.paper.PaperBackend;
 import com.jhuanglululu.buildex.protocol.ProtocolServer;
@@ -18,6 +18,8 @@ import java.time.Instant;
 import org.bukkit.plugin.java.JavaPlugin;
 
 public final class BuildexPlugin extends JavaPlugin {
+    /** The most checkpoints a branch may keep. */
+    private static final int MAX_CHECKPOINTS = 100_000;
     private PaperBackend backend;
     private ProtocolServer server;
 
@@ -39,6 +41,13 @@ public final class BuildexPlugin extends JavaPlugin {
             getServer().getPluginManager().disablePlugin(this);
             return;
         }
+        Object configuredKeep = getConfig().get("history.checkpoints-per-branch");
+        int keep = configuredKeep instanceof Integer value ? value : 0;
+        if (keep < 1 || keep > MAX_CHECKPOINTS) {
+            LifecycleMessages.invalidCheckpointCount(getComponentLogger(), configuredKeep, MAX_CHECKPOINTS);
+            getServer().getPluginManager().disablePlugin(this);
+            return;
+        }
         BridgeSocket.Remote remote = null;
         if (BridgeConfig.remote(bind)) {
             // Never plain WebSocket off this computer: without TLS and a token the plugin stops here.
@@ -53,7 +62,9 @@ public final class BuildexPlugin extends JavaPlugin {
                 (what, failure) -> LifecycleMessages.unexpected(getComponentLogger(), what, failure),
                 failure -> LifecycleMessages.blockListUnavailable(getComponentLogger(), failure));
         ProtocolServer started = new ProtocolServer(worlds, new InetSocketAddress(bind, port), remote,
-                world -> new MemoryCheckpointStore(), Instant::now, new ProtocolServer.Log() {
+                new DiskHistory(getDataFolder().toPath().resolve("history"), keep,
+                        (problem, cause) -> LifecycleMessages.historyProblem(getComponentLogger(), problem, cause)),
+                Instant::now, new ProtocolServer.Log() {
                     @Override public void refused(InetAddress peer, BridgeAuth.Verdict verdict) {
                         LifecycleMessages.refused(getComponentLogger(), peer, verdict);
                     }

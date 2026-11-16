@@ -12,3 +12,7 @@ bridge:
   # needs at least 32 printable ASCII characters without spaces, with at least 16 different ones.
   # A remote connection makes this file readable by its owner only; keep it private.
   token: ""
+# Checkpoint history, kept in plugins/Buildex/history, outside the world save.
+history:
+  # How many of the newest checkpoints each branch keeps for log, diff and undo (1 to 100000).
+  checkpoints-per-branch: 200

@@ -67,6 +67,18 @@ public final class LifecycleMessages {
     }
 
     /** {@code found} is the raw config value, or null when the key is missing. */
+    public static void invalidCheckpointCount(ComponentLogger log, Object found, int max) {
+        String shown = found instanceof String text ? "\"" + text + "\"" : String.valueOf(found);
+        log.error(Component.text("history.checkpoints-per-branch must be a whole number from 1 to " + max + "; found ")
+                .append(Component.text(shown, NamedTextColor.WHITE)));
+    }
+
+    /** A history file that was set aside or could not be written; {@code cause} may be null. */
+    public static void historyProblem(ComponentLogger log, String problem, Throwable cause) {
+        log.warn(Component.text(cause == null ? problem : problem + ": " + describe(cause)));
+    }
+
+    /** {@code found} is the raw config value, or null when the key is missing. */
     public static void invalidBindAddress(ComponentLogger log, Object found) {
         String shown = found instanceof String text ? "\"" + text + "\"" : String.valueOf(found);
         log.error(Component.text("bridge.bind-address must be an IP address; found ")
