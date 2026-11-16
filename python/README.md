@@ -1,0 +1,32 @@
+# buildex (Python)
+
+The `buildex` Python package and the `buildex` command. Scripts import `buildex` and run with
+`buildex run`; the command talks to the Buildex Paper plugin over a WebSocket.
+
+## Install
+
+```sh
+uv sync                     # in this folder, for development
+uv tool install ./python    # from the repository root, to put `buildex` on PATH
+```
+
+## Test
+
+```sh
+uv run pytest
+```
+
+The tests start an in-process fake plugin; no Minecraft server is needed.
+
+## Run
+
+```sh
+buildex connect --world world                          # ws://127.0.0.1:25570/buildex
+buildex connect --url ws://127.0.0.1:25571/buildex     # another port; keeps the saved world
+buildex run tower.py --origin 120 64 -30 -- --height 12
+```
+
+`connect` checks the connection and writes `.buildex/config.toml` in the current directory;
+`run` reads it. Script coordinates are relative to `--origin`. Everything after `--` is the
+script's `sys.argv[1:]`. The script's placements are committed as one checkpoint when it
+finishes without an exception; when it raises, nothing is committed.

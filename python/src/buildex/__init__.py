@@ -1,0 +1,22 @@
+"""Buildex scripting API. Coordinates are integers in the current frame (run origin plus offsets).
+
+Scripts run with `buildex run SCRIPT --origin X Y Z`; their placements are committed as one
+checkpoint when the script finishes without an exception."""
+from .api import get_block, get_blocks, place_block, place_blocks
+from .blocks import Block, Banner, Head, Shelf, Bookshelf
+from ._region import Region
+from .contexts import offset, region, mask, batch, mirror, symmetry, repeat
+from ._update import update
+from .transform import shifted, rotated, mirrored
+from .errors import (BuildexError, BlockError, RegionError, MaskError, LimitError, FileError,
+                     PluginError)
+from . import catalog
+
+__all__ = [
+    "get_block", "get_blocks", "place_block", "place_blocks",
+    "Block", "Banner", "Head", "Shelf", "Bookshelf", "Region", "catalog",
+    "offset", "region", "mask", "batch", "mirror", "symmetry", "repeat", "update",
+    "shifted", "rotated", "mirrored",
+    "BuildexError", "BlockError", "RegionError", "MaskError", "LimitError", "FileError",
+    "PluginError",
+]

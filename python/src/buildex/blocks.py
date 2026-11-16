@@ -1,0 +1,478 @@
+"""Block states as validated canonical strings, plus Banner and Head factories."""
+from . import _core
+from .errors import BlockError
+
+_FACINGS = ["north", "east", "south", "west"]
+_MIRROR_FACING = {"x": {"east": "west", "west": "east"}, "z": {"north": "south", "south": "north"}}
+_SIDE_PROPS = ("north", "east", "south", "west")
+_RAIL_ROTATE = {
+    "north_south": "east_west", "east_west": "north_south",
+    "ascending_north": "ascending_east", "ascending_east": "ascending_south",
+    "ascending_south": "ascending_west", "ascending_west": "ascending_north",
+    "south_east": "south_west", "south_west": "north_west",
+    "north_west": "north_east", "north_east": "south_east",
+}
+_RAIL_MIRROR = {
+    "x": {"ascending_east": "ascending_west", "ascending_west": "ascending_east",
+          "south_east": "south_west", "south_west": "south_east",
+          "north_east": "north_west", "north_west": "north_east"},
+    "z": {"ascending_north": "ascending_south", "ascending_south": "ascending_north",
+          "south_east": "north_east", "north_east": "south_east",
+          "south_west": "north_west", "north_west": "south_west"},
+}
+_STAIR_MIRROR = {"inner_left": "inner_right", "inner_right": "inner_left",
+                 "outer_left": "outer_right", "outer_right": "outer_left"}
+_HEAD_KINDS = {
+    "player": "player_head", "zombie": "zombie_head", "skeleton": "skeleton_skull",
+    "wither_skeleton": "wither_skeleton_skull", "creeper": "creeper_head",
+    "dragon": "dragon_head", "piglin": "piglin_head",
+}
+_HEAD_IDS = {}
+for _kind, _id in _HEAD_KINDS.items():
+    _HEAD_IDS["minecraft:" + _id] = (_kind, False)
+    _HEAD_IDS["minecraft:" + _id.replace("_head", "_wall_head").replace("_skull", "_wall_skull")] = (_kind, True)
+_AIR = {"minecraft:air", "minecraft:cave_air", "minecraft:void_air"}
+
+
+def _namespaced(name, what="block id"):
+    if not isinstance(name, str) or not name:
+        raise BlockError(f"{what} must be a non-empty string")
+    if ":" in name:
+        namespace, _, rest = name.partition(":")
+        if namespace != "minecraft" or not rest:
+            raise BlockError(f"Only minecraft: {what}s are supported: {name}")
+        return name
+    return "minecraft:" + name
+
+
+def _canonical_props(entry, props):
+    """Fill defaults from the catalog entry and validate names and values."""
+    values = {}
+    default = entry["default_state"]
+    if "[" in default:
+        for pair in default[default.index("[") + 1:-1].split(","):
+            key, _, value = pair.partition("=")
+            values[key] = value
+    for key, value in props.items():
+        if key not in entry["properties"]:
+            names = ", ".join(sorted(entry["properties"])) or "none"
+            raise BlockError(f"{entry['id'].removeprefix('minecraft:')} has no property {key}; "
+                             f"properties: {names}")
+        text = _value_text(value)
+        if text not in entry["properties"][key]:
+            raise BlockError(
+                f"{entry['id'].removeprefix('minecraft:')} has no {key}={text}; "
+                f"valid: {', '.join(entry['properties'][key])}")
+        values[key] = text
+    return values
+
+
+def _value_text(value):
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return str(value)
+
+
+def _parse_state(state):
+    if not isinstance(state, str) or len(state) > 512:
+        raise BlockError("Block state must be a string of at most 512 characters")
+    body, _, rest = state.partition("[")
+    props = {}
+    if rest:
+        if not rest.endswith("]"):
+            raise BlockError(f"Malformed block state: {state}")
+        for pair in rest[:-1].split(","):
+            if not pair:
+                continue
+            key, sep, value = pair.partition("=")
+            if not sep or not key or not value:
+                raise BlockError(f"Malformed block state: {state}")
+            props[key.strip()] = value.strip()
+    return _namespaced(body.strip()), props
+
+
+class Block(str):
+    """A canonical block state string with structured access.
+
+    Block("oak_log", axis="y") == "minecraft:oak_log[axis=y]". Missing properties take their
+    defaults; unknown ids, properties and values raise BlockError naming the valid choices.
+    """
+    def __new__(cls, id, **props):
+        return cls._build(_namespaced(id), props, None, True)
+
+    @classmethod
+    def _build(cls, id, props, data, validate):
+        entry = _core.catalog["blocks"].get(id) if _core.catalog["present"] else None
+        if validate and _core.catalog["present"] and entry is None:
+            raise BlockError(f"Unknown block id: {id}")
+        if entry is not None:
+            values = _canonical_props(entry, props)
+        else:
+            values = {k: _value_text(v) for k, v in props.items()}
+        target = cls
+        if cls is Block:
+            if id.endswith("_banner"):
+                target = Banner
+            elif id in _HEAD_IDS:
+                target = Head
+            elif id == "minecraft:chiseled_bookshelf":
+                target = Bookshelf
+            elif id.endswith("_shelf"):
+                target = Shelf
+        if target is Bookshelf and data is None:
+            data = {"items": ["book" if values.get(f"slot_{i}_occupied") == "true" else None for i in range(6)]}
+        data = target._normalize_data(id, data, validate)
+        if target is Bookshelf and validate:
+            values.update({f"slot_{i}_occupied": _value_text(item is not None) for i, item in enumerate(data["items"])})
+        text = id
+        if values:
+            text += "[" + ",".join(f"{k}={values[k]}" for k in sorted(values)) + "]"
+        self = str.__new__(target, text)
+        object.__setattr__(self, "_id", id)
+        object.__setattr__(self, "_props", values)
+        object.__setattr__(self, "_data", data)
+        return self
+
+    @staticmethod
+    def _normalize_data(id, data, validate):
+        return None
+
+    @classmethod
+    def parse(cls, state, data=None, validate=True):
+        """Parse "oak_stairs[facing=north]" (namespace optional) into a Block, filling defaults."""
+        if isinstance(state, Block) and data is None:
+            return state
+        id, props = _parse_state(state)
+        return Block._build(id, props, data, validate)
+
+    @property
+    def id(self):
+        return self._id
+
+    @property
+    def name(self):
+        return self._id.removeprefix("minecraft:")
+
+    @property
+    def props(self):
+        return dict(self._props)
+
+    @property
+    def data(self):
+        return None if self._data is None else _copy_json(self._data)
+
+    @property
+    def tags(self):
+        entry = _core.catalog["blocks"].get(self._id)
+        return frozenset(entry["tags"]) if entry else frozenset()
+
+    @property
+    def is_air(self):
+        return self._id in _AIR
+
+    def is_(self, id):
+        return self._id == _namespaced(id)
+
+    def set(self, **props):
+        merged = dict(self._props)
+        merged.update(props)
+        return Block._build(self._id, merged, self._data, True)
+
+    def record(self, x, y, z):
+        cell = dict(x=x, y=y, z=z, state=str(self))
+        if self._data is not None:
+            cell["data"] = self.data
+        return cell
+
+    def rotated(self, turns):
+        """Rotate directional properties by 90-degree clockwise steps around the vertical axis."""
+        turns = _core.check_int(turns, "turns") % 4
+        props = dict(self._props)
+        for _ in range(turns):
+            props = _rotate_once(props)
+        return Block._build(self._id, props, self._data, False)
+
+    def mirrored(self, axis):
+        """Mirror directional properties across the plane perpendicular to axis ("x" or "z")."""
+        if axis not in ("x", "z"):
+            raise ValueError("axis must be 'x' or 'z'")
+        props = dict(self._props)
+        if "facing" in props:
+            props["facing"] = _MIRROR_FACING[axis].get(props["facing"], props["facing"])
+        if "rotation" in props:
+            r = int(props["rotation"])
+            props["rotation"] = str((16 - r) % 16 if axis == "x" else (8 - r) % 16)
+        if "shape" in props:
+            if props["shape"] in _RAIL_MIRROR[axis]:
+                props["shape"] = _RAIL_MIRROR[axis][props["shape"]]
+            elif props["shape"] in _STAIR_MIRROR:
+                props["shape"] = _STAIR_MIRROR[props["shape"]]
+        if "hinge" in props:
+            props["hinge"] = {"left": "right", "right": "left"}[props["hinge"]]
+        if "type" in props and props["type"] in ("left", "right"):
+            props["type"] = {"left": "right", "right": "left"}[props["type"]]
+        a, b = ("east", "west") if axis == "x" else ("north", "south")
+        if a in props and b in props:
+            props[a], props[b] = props[b], props[a]
+        data = self.data
+        if isinstance(self, Shelf):
+            order = [2, 1, 0, 5, 4, 3] if isinstance(self, Bookshelf) else [2, 1, 0]
+            data["items"] = [data["items"][i] for i in order]
+            if isinstance(self, Bookshelf):
+                for i, item in enumerate(data["items"]):
+                    props[f"slot_{i}_occupied"] = _value_text(item is not None)
+                last = data["last_interacted_slot"]
+                data["last_interacted_slot"] = order.index(last) if last >= 0 else -1
+        return Block._build(self._id, props, data, False)
+
+    def __repr__(self):
+        return f"Block({str(self)!r})"
+
+    def __reduce__(self):
+        return (Block.parse, (str(self), self.data, False))
+
+
+def _rotate_once(props):
+    props = dict(props)
+    if "facing" in props and props["facing"] in _FACINGS:
+        props["facing"] = _FACINGS[(_FACINGS.index(props["facing"]) + 1) % 4]
+    if "axis" in props and props["axis"] in ("x", "z"):
+        props["axis"] = "z" if props["axis"] == "x" else "x"
+    if "rotation" in props:
+        props["rotation"] = str((int(props["rotation"]) + 4) % 16)
+    if "shape" in props and props["shape"] in _RAIL_ROTATE:
+        props["shape"] = _RAIL_ROTATE[props["shape"]]
+    if all(side in props for side in _SIDE_PROPS):
+        n, e, s, w = (props[side] for side in _SIDE_PROPS)
+        props["east"], props["south"], props["west"], props["north"] = n, e, s, w
+    return props
+
+
+def _copy_json(value):
+    import json
+    return json.loads(json.dumps(value))
+
+
+class Banner(Block):
+    """A standing or wall banner with dyed patterns. The only block kind besides heads that carries data."""
+
+    def __new__(cls, color, patterns=(), wall=False, facing="north", rotation=0):
+        color = _dye(color, "banner color")
+        id = f"minecraft:{color}_wall_banner" if wall else f"minecraft:{color}_banner"
+        props = {"facing": facing} if wall else {"rotation": rotation}
+        return Block._build(id, props, {"patterns": _patterns(patterns)}, True)
+
+    @staticmethod
+    def _normalize_data(id, data, validate):
+        if data is None:
+            return {"patterns": []}
+        if not isinstance(data, dict) or "patterns" not in data:
+            raise BlockError("Banner data must be {'patterns': [[pattern, color], ...]}")
+        return {"patterns": _patterns(data["patterns"], validate)}
+
+    @property
+    def color(self):
+        return self.name.replace("_wall_banner", "").replace("_banner", "")
+
+    @property
+    def patterns(self):
+        return [tuple(p) for p in self._data["patterns"]]
+
+    @property
+    def wall(self):
+        return self._id.endswith("_wall_banner")
+
+
+class Head(Block):
+    """A player or mob head. Player heads carry a profile texture or player name."""
+
+    def __new__(cls, kind="player", texture=None, player=None, wall=False, facing="north", rotation=0):
+        if kind not in _HEAD_KINDS:
+            raise BlockError(f"Unknown head kind {kind!r}; valid: {', '.join(_HEAD_KINDS)}")
+        base = _HEAD_KINDS[kind]
+        id = "minecraft:" + (base.replace("_head", "_wall_head").replace("_skull", "_wall_skull") if wall else base)
+        props = {"facing": facing} if wall else {"rotation": rotation}
+        data = {"texture": texture, "player": player} if kind == "player" else None
+        if kind != "player" and (texture is not None or player is not None):
+            raise BlockError("Only player heads take a texture or player")
+        return Block._build(id, props, data, True)
+
+    @staticmethod
+    def _normalize_data(id, data, validate):
+        kind = _HEAD_IDS[id][0]
+        if kind != "player":
+            return {"texture": None, "player": None} if data is None else _head_data(data)
+        return _head_data(data or {})
+
+    @property
+    def kind(self):
+        return _HEAD_IDS[self._id][0]
+
+    @property
+    def texture(self):
+        return self._data.get("texture")
+
+    @property
+    def player(self):
+        return self._data.get("player")
+
+    @property
+    def wall(self):
+        return _HEAD_IDS[self._id][1]
+
+
+class Shelf(Block):
+    """Three display slots, each an id, {id, count, components?}, or None. Visual components only."""
+
+    def __new__(cls, wood="oak", items=(), align_items_to_bottom=False, **props):
+        return Block._build(_namespaced(wood if wood.endswith("_shelf") else wood + "_shelf"),
+                            props, {"items": list(items), "align_items_to_bottom": align_items_to_bottom}, True)
+
+    @staticmethod
+    def _normalize_data(id, data, validate):
+        return _storage_data(data, 3)
+
+    @property
+    def items(self):
+        return self.data["items"]
+
+
+class Bookshelf(Shelf):
+    """Six chiseled bookshelf slots; occupancy properties follow supplied items."""
+
+    def __new__(cls, items=(), last_interacted_slot=-1, **props):
+        data = _storage_data({"items": list(items), "last_interacted_slot": last_interacted_slot}, 6)
+        props.update({f"slot_{i}_occupied": item is not None for i, item in enumerate(data["items"])})
+        return Block._build("minecraft:chiseled_bookshelf", props, data, True)
+
+    @staticmethod
+    def _normalize_data(id, data, validate):
+        return _storage_data(data, 6)
+
+
+def _storage_data(data, size):
+    data = {} if data is None else data
+    allowed = {"items", "align_items_to_bottom" if size == 3 else "last_interacted_slot"}
+    if not isinstance(data, dict) or set(data) - allowed:
+        raise BlockError("Shelf data contains unsupported fields")
+    items = data.get("items", [])
+    if not isinstance(items, (list, tuple)) or len(items) > size:
+        raise BlockError(f"Shelf holds at most {size} slots")
+    result = []
+    for item in items:
+        if item is None:
+            result.append(None)
+            continue
+        item = {"id": item} if isinstance(item, str) else item
+        if not isinstance(item, dict) or set(item) - {"id", "count", "components"}:
+            raise BlockError("Shelf items take id, count and visual components only")
+        id = _namespaced(item.get("id"), "item id")
+        count = item.get("count", 1)
+        if type(count) is not int or not 1 <= count <= (1 if size == 6 else 99):
+            raise BlockError("Invalid shelf item count")
+        if size == 6 and id not in {"minecraft:book", "minecraft:written_book", "minecraft:writable_book", "minecraft:enchanted_book", "minecraft:knowledge_book"}:
+            raise BlockError("Chiseled bookshelf slots require books")
+        normalized = {"id": id, "count": count}
+        components = _visual_components(item.get("components", {}))
+        if components:
+            normalized["components"] = components
+        result.append(normalized)
+    result += [None] * (size - len(result))
+    if size == 3:
+        align = data.get("align_items_to_bottom", False)
+        if type(align) is not bool:
+            raise BlockError("align_items_to_bottom must be boolean")
+        return {"items": result, "align_items_to_bottom": align}
+    slot = data.get("last_interacted_slot", -1)
+    if type(slot) is not int or not -1 <= slot <= 5:
+        raise BlockError("last_interacted_slot must be -1..5")
+    return {"items": result, "last_interacted_slot": slot}
+
+
+def _visual_components(components):
+    import json
+    allowed = {"profile", "dyed_color", "enchantment_glint_override", "item_model",
+               "banner_patterns", "base_color", "pot_decorations"}
+    if not isinstance(components, dict):
+        raise BlockError("Visual item components must be a dict")
+    result = {}
+    for key, value in components.items():
+        key = _namespaced(key, "component")
+        if key.removeprefix("minecraft:") not in allowed:
+            raise BlockError(f"Unsupported visual item component: {key}")
+        result[key] = _pot_decorations(value) if key == "minecraft:pot_decorations" else value
+    try:
+        encoded = json.dumps(result, allow_nan=False)
+    except (TypeError, ValueError):
+        raise BlockError("Visual item components must be finite JSON values") from None
+    if len(encoded) > 16384:
+        raise BlockError("Visual item components exceed 16384 characters")
+    def bounded(value, depth=0):
+        if depth > 8 or value is None or type(value) not in (dict, list, str, int, bool):
+            raise BlockError("Invalid visual item component value")
+        if isinstance(value, dict):
+            for key, child in value.items():
+                if not isinstance(key, str):
+                    raise BlockError("Visual component keys must be strings")
+                bounded(child, depth + 1)
+        elif isinstance(value, list):
+            for child in value:
+                bounded(child, depth + 1)
+    bounded(result)
+    return json.loads(encoded)
+
+
+def _pot_decorations(value):
+    # Vanilla 26.3 shape: optional back/left/right/front, each an item id or {id, count}.
+    if not isinstance(value, dict) or set(value) - {"back", "left", "right", "front"}:
+        raise BlockError("pot_decorations is a dict of back, left, right and front items")
+    result = {}
+    for side, item in value.items():
+        if isinstance(item, str):
+            result[side] = _namespaced(item, "pot decoration item")
+            continue
+        if not isinstance(item, dict) or "id" not in item or set(item) - {"id", "count"}:
+            raise BlockError("A pot side is an item id or {'id', 'count'}")
+        count = item.get("count", 1)
+        if type(count) is not int or not 1 <= count <= 99:
+            raise BlockError("Invalid pot decoration item count")
+        result[side] = dict(item, id=_namespaced(item["id"], "pot decoration item"))
+    return result
+
+
+def _head_data(data):
+    if not isinstance(data, dict):
+        raise BlockError("Head data must be {'texture': ..., 'player': ...}")
+    texture, player = data.get("texture"), data.get("player")
+    if texture is not None and (not isinstance(texture, str) or len(texture) > 4096):
+        raise BlockError("Head texture must be a base64 string of at most 4096 characters")
+    if player is not None and (not isinstance(player, str) or not 1 <= len(player) <= 16):
+        raise BlockError("Head player must be a name of 1-16 characters")
+    return {"texture": texture, "player": player}
+
+
+def _dye(color, what):
+    if not isinstance(color, str):
+        raise BlockError(f"{what} must be a string")
+    color = color.lower()
+    colors = _core.catalog["dye_colors"]
+    if colors is not None and color not in colors:
+        raise BlockError(f"Unknown {what} {color!r}; valid: {', '.join(colors)}")
+    return color
+
+
+def _patterns(patterns, validate=True):
+    result = []
+    known = _core.catalog["banner_patterns"]
+    for item in patterns:
+        try:
+            pattern, color = item
+        except (TypeError, ValueError):
+            raise BlockError("Each banner pattern is a (pattern, color) pair") from None
+        pattern = _namespaced(pattern, "banner pattern")
+        if validate and known is not None and pattern not in known:
+            raise BlockError(f"Unknown banner pattern {pattern}; valid: {', '.join(known)}")
+        result.append([pattern, _dye(color, "pattern color") if validate else color])
+    if len(result) > 16:
+        raise BlockError("A banner takes at most 16 patterns")
+    return result

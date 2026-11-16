@@ -1,0 +1,167 @@
+"""Synchronous client for the Buildex plugin's WebSocket protocol."""
+import json
+import os
+import re
+import uuid
+from pathlib import Path
+
+from websockets.exceptions import ConnectionClosed, InvalidHandshake, InvalidURI
+from websockets.sync.client import connect
+
+from . import _section
+from .errors import BuildexError, PluginError
+
+PROTOCOL = 1
+DEFAULT_URL = "ws://127.0.0.1:25570/buildex"
+_HASH = re.compile(r"[0-9a-f]{1,128}")
+
+
+class ConnectionLost(BuildexError):
+    """The connection closed before the plugin replied."""
+
+
+class Client:
+    """One connection to the plugin. `hello` must be the first request."""
+
+    MAX_SECTIONS_PER_REQUEST = 4096
+
+    def __init__(self, url=DEFAULT_URL, token=None, open_timeout=10):
+        self.url = url
+        self._token = token
+        self._open_timeout = open_timeout
+        self._next_id = 1
+        self._world = None
+        self._socket = self._open()
+
+    def _open(self):
+        headers = {"Authorization": f"Bearer {self._token}"} if self._token else None
+        try:
+            socket = connect(self.url, additional_headers=headers, max_size=None,
+                             open_timeout=self._open_timeout)
+        except InvalidURI:
+            raise BuildexError(f"Invalid plugin URL {self.url!r}; expected "
+                               f"ws://HOST:PORT/buildex or wss://HOST:PORT/buildex") from None
+        except (OSError, TimeoutError, InvalidHandshake) as error:
+            raise BuildexError(f"Cannot connect to the plugin at {self.url}: {error}. Check that "
+                               f"the server is running and that the URL (set with "
+                               f"`buildex connect --url URL`) is right.") from None
+        # The connection outlives this call; entering it tells websockets that is intended.
+        return socket.__enter__()
+
+    def close(self):
+        self._socket.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+
+    # Requests ------------------------------------------------------------------------------
+
+    def request(self, op, params=None):
+        """Send one request and return its result; a plugin error raises PluginError."""
+        id = self._next_id
+        self._next_id += 1
+        message = json.dumps({"id": id, "op": op, "params": params or {}}, separators=(",", ":"))
+        try:
+            self._socket.send(message)
+            reply = self._socket.recv()
+        except ConnectionClosed as error:
+            raise ConnectionLost(f"The plugin at {self.url} closed the connection during "
+                                 f"{op}: {error}") from None
+        if not isinstance(reply, str):
+            raise BuildexError(f"The plugin replied to {op} with a binary frame; "
+                               f"expected a JSON text frame")
+        reply = json.loads(reply)
+        if reply.get("id") != id:
+            raise BuildexError(f"The plugin replied with id {reply.get('id')!r} to request {id} ({op})")
+        if not reply.get("ok"):
+            error = reply.get("error") or {}
+            raise PluginError(error.get("code", "unknown"), error.get("message", f"{op} failed"))
+        return reply.get("result", {})
+
+    def _binary(self, op):
+        try:
+            frame = self._socket.recv()
+        except ConnectionClosed as error:
+            raise ConnectionLost(f"The plugin at {self.url} closed the connection during "
+                                 f"{op}: {error}") from None
+        if isinstance(frame, str):
+            raise BuildexError(f"The plugin sent a text frame where {op} announced a section frame")
+        return frame
+
+    def hello(self, world):
+        """Select the world for this connection; returns plugin and world facts."""
+        result = self.request("hello", {"protocol": PROTOCOL, "world": world})
+        self._world = world
+        return result
+
+    def catalog(self, store):
+        """The block catalog, kept on disk as `<store>/catalog/<hash>.json` and fetched only
+        when the plugin's hash differs from the stored one."""
+        folder = Path(store) / "catalog"
+        stored = sorted(folder.glob("*.json"), key=lambda path: path.stat().st_mtime) if folder.is_dir() else []
+        have = stored[-1].stem if stored else None
+        result = self.request("catalog", {"have": have} if have else {})
+        if result.get("unchanged"):
+            if result.get("hash") != have:
+                raise BuildexError(f"The plugin reported catalog {result.get('hash')!r} unchanged, "
+                                   f"but the stored catalog is {have!r}")
+            with open(stored[-1], encoding="utf-8") as file:
+                return json.load(file)
+        hash = result.get("hash")
+        if not isinstance(hash, str) or not _HASH.fullmatch(hash):
+            raise BuildexError(f"The plugin sent catalog hash {hash!r}; expected lowercase hex digits")
+        folder.mkdir(parents=True, exist_ok=True)
+        partial = folder / f"{hash}.json.partial"
+        with open(partial, "w", encoding="utf-8") as file:
+            json.dump(result, file, separators=(",", ":"))
+        os.replace(partial, folder / f"{hash}.json")
+        for path in stored:
+            if path.stem != hash:
+                path.unlink(missing_ok=True)
+        return result
+
+    def get_sections(self, branch, at):
+        """Sections at these section positions of a branch, as Section objects in `at` order.
+
+        The binary frames follow the reply in the order of `at`, one per position."""
+        at = [list(position) for position in at]
+        if len(at) > self.MAX_SECTIONS_PER_REQUEST:
+            raise BuildexError(f"get_sections takes at most {self.MAX_SECTIONS_PER_REQUEST} "
+                               f"positions, got {len(at)}")
+        result = self.request("get_sections", {"branch": branch, "at": at})
+        sent = result.get("sent")
+        frames = [self._binary("get_sections") for _ in range(sent if type(sent) is int else 0)]
+        if sent != len(at):
+            raise BuildexError(f"The plugin sent {sent!r} sections for {len(at)} requested positions")
+        sections = []
+        for position, frame in zip(at, frames):
+            if len(frame) < 32:
+                raise BuildexError(f"Section frame for {position} has only {len(frame)} bytes")
+            hash, data = frame[:32].decode("ascii", "replace"), frame[32:]
+            if _section.section_hash(data) != hash:
+                raise BuildexError(f"Section {position} has hash {hash} in its frame, but its "
+                                   f"bytes hash to {_section.section_hash(data)}")
+            sections.append(_section.decode(data))
+        return sections
+
+    def commit(self, branch, kind, label, origin, states, cells, reads, data=None, request_id=None):
+        """Commit staged cells as one checkpoint and return it.
+
+        If the connection drops before the reply, the same request_id is sent once more on a
+        new connection; the plugin returns the existing checkpoint if the first one landed."""
+        params = {"branch": branch, "request_id": request_id or str(uuid.uuid4()), "kind": kind,
+                  "label": label, "origin": list(origin), "states": states, "cells": cells,
+                  "reads": reads}
+        if data:
+            params["data"] = data
+        try:
+            return self.request("commit", params)["checkpoint"]
+        except ConnectionLost:
+            if self._world is None:
+                raise
+            self._socket = self._open()
+            self.hello(self._world)
+            return self.request("commit", params)["checkpoint"]

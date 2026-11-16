@@ -1,0 +1,114 @@
+"""`buildex run` end to end against the fake plugin."""
+import uuid
+
+ORIGIN = ["--origin", "100", "64", "-20"]
+
+
+def test_run_commits_placements_once_with_absolute_coordinates(plugin, run, capsys):
+    plugin.world[(103, 64, -20)] = "minecraft:stone"
+    # Already stone bricks: committed, but the plugin does not count it as placed.
+    plugin.world[(100, 64, -20)] = "minecraft:stone_bricks"
+    status = run("""
+        from buildex import place_block, get_block, offset, batch, Block
+
+        assert get_block(3, 0, 0).is_("stone")
+        place_block(0, 0, 0, "stone_bricks")
+        with offset(1, 2, 3):
+            place_block(0, 0, 0, Block("oak_fence", north=True))
+        assert get_block(0, 0, 0).is_("stone_bricks")
+        with batch():
+            place_block(0, 1, 0, "glass")
+            assert get_block(0, 1, 0).is_air
+        assert get_block(0, 1, 0).is_("glass")
+        print("hello from the script")
+    """, *ORIGIN)
+    out = capsys.readouterr().out
+    assert status == 0
+    assert len(plugin.ops("commit")) == 1
+    commit = plugin.commits[0]
+    states = commit["states"]
+    cells = {(x, y, z): states[i] for x, y, z, i in commit["cells"]}
+    assert cells == {
+        (100, 64, -20): "minecraft:stone_bricks",
+        (101, 66, -17): "minecraft:oak_fence[east=false,north=true,south=false,waterlogged=false,west=false]",
+        (100, 65, -20): "minecraft:glass",
+    }
+    reads = {(x, y, z): states[i] for x, y, z, i in commit["reads"]}
+    # The batch read saw the world, not the staged glass; staged reads are not dependencies.
+    assert reads == {(103, 64, -20): "minecraft:stone", (100, 65, -20): "minecraft:air"}
+    assert (commit["branch"], commit["kind"], commit["label"], commit["origin"]) == (
+        "main", "run", "build.py", [100, 64, -20])
+    uuid.UUID(commit["request_id"])
+    assert out.splitlines() == [
+        "hello from the script",
+        "main cp-1  placed 2  replaced 0  box 100 65 -20 .. 101 66 -17",
+        "palette  glass 1  oak_fence 1",
+    ]
+
+
+def test_raising_script_commits_nothing(plugin, run, capsys):
+    status = run("""
+        from buildex import place_block
+        place_block(0, 0, 0, "stone")
+        raise RuntimeError("roof does not fit")
+    """, *ORIGIN)
+    err = capsys.readouterr().err
+    assert status != 0
+    assert plugin.ops("commit") == []
+    assert "Traceback" in err and "RuntimeError: roof does not fit" in err and "build.py" in err
+
+
+def test_arguments_after_double_dash_become_script_argv(plugin, run, capsys):
+    status = run("""
+        import sys
+        print(sys.argv[1:])
+    """, *ORIGIN, "--", "--height", "5", "tower")
+    assert status == 0
+    assert capsys.readouterr().out.splitlines()[0] == "['--height', '5', 'tower']"
+
+
+def test_update_defaults_and_named_families(plugin, run):
+    plugin.world[(101, 64, -20)] = "minecraft:stone"
+    plugin.world[(101, 64, -10)] = "minecraft:stone"
+    status = run("""
+        from buildex import place_block, update
+        with update():
+            place_block(0, 0, 0, "oak_fence")
+        with update(*update.DEFAULT):
+            place_block(0, 0, 3, "oak_fence")
+            place_block(0, 0, 4, "oak_fence")
+        # Naming families replaces the defaults, so fences are left alone.
+        with update("stairs"):
+            place_block(0, 0, 10, "oak_fence")
+    """, *ORIGIN)
+    assert status == 0
+    commit = plugin.commits[0]
+    cells = {(x, y, z): commit["states"][i] for x, y, z, i in commit["cells"]}
+    fence = "minecraft:oak_fence[east={},north={},south={},waterlogged=false,west=false]"
+    assert cells[(100, 64, -20)] == fence.format("true", "false", "false")
+    assert cells[(100, 64, -17)] == fence.format("false", "false", "true")
+    assert cells[(100, 64, -16)] == fence.format("false", "true", "false")
+    assert cells[(100, 64, -10)] == fence.format("false", "false", "false")
+
+
+def test_plugin_error_surfaces_code_and_message(plugin, run, capsys):
+    status = run("""
+        from buildex import place_block
+        place_block(0, 0, 0, "stone")
+    """, *ORIGIN, "--worktree", "roof")
+    err = capsys.readouterr().err
+    assert status == 1
+    assert plugin.ops("commit")[0]["branch"] == "roof"
+    assert "error worktree_not_found: No worktree is named 'roof'" in err
+
+
+def test_second_run_reuses_the_stored_catalog(plugin, run, capsys):
+    source = """
+        from buildex import place_block
+        place_block(0, 0, 0, "stone")
+    """
+    assert run(source, *ORIGIN) == 0
+    assert run(source, *ORIGIN) == 0
+    haves = [params.get("have") for params in plugin.ops("catalog")]
+    assert haves == [None, "0123456789abcdef0123456789abcdef"]
+    assert len(plugin.commits) == 2
