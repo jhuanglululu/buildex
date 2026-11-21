@@ -264,4 +264,26 @@ class ProtocolServerTest {
         assertEquals(JsonParser.parseString("{}"), removed.get("result"), removed.toString());
         assertError(client.call("{\"id\":8,\"op\":\"log\",\"params\":{\"branch\":\"wall\"}}"), 8, "worktree_not_found");
     }
+
+    @Test
+    void aMergeWithConflictsAnswersWithThemInTheErrorObject() throws Exception {
+        hello();
+        client.send("{\"id\":2,\"op\":\"worktree_create\",\"params\":{\"name\":\"wall\"}}");
+        client.send("{\"id\":3,\"op\":\"commit\",\"params\":{\"branch\":\"wall\",\"request_id\":\"" + java.util.UUID.randomUUID()
+                + "\",\"kind\":\"run\",\"label\":\"a.py\",\"origin\":[0,0,0],\"states\":[\"minecraft:stone\"],"
+                + "\"cells\":[[0,70,0,0]],\"reads\":[]}}");
+        client.send("{\"id\":4,\"op\":\"fake_set\",\"params\":{\"at\":[0,70,0],\"state\":\"minecraft:dirt\"}}");
+        for (int i = 0; i < 3; i++) assertTrue(client.reply().get("ok").getAsBoolean());
+        JsonObject merge = client.call("{\"id\":5,\"op\":\"worktree_merge\",\"params\":{\"name\":\"wall\",\"request_id\":\""
+                + java.util.UUID.randomUUID() + "\"}}");
+        JsonObject error = merge.getAsJsonObject("error");
+        assertEquals("conflicts", error.get("code").getAsString(), merge.toString());
+        assertEquals(1, error.get("total").getAsInt());
+        assertEquals(JsonParser.parseString("[0,70,0,0,70,0]"), error.get("box"));
+        assertEquals(JsonParser.parseString("[{\"at\":[0,70,0],\"a\":\"minecraft:stone\",\"b\":\"minecraft:dirt\",\"base\":\"minecraft:air\"}]"),
+                error.get("items"));
+        JsonObject conflicts = client.call("{\"id\":6,\"op\":\"worktree_conflicts\",\"params\":{\"a\":\"wall\",\"b\":\"main\"}}");
+        assertEquals(error.get("items"), conflicts.getAsJsonObject("result").get("items"), conflicts.toString());
+        assertEquals("minecraft:dirt", backend.world.stateAt(0, 70, 0));
+    }
 }

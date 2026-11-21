@@ -20,10 +20,8 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.TreeMap;
 
 /**
@@ -32,8 +30,6 @@ import java.util.TreeMap;
  * none), so undo and redo put entries back with their bases.
  */
 final class WorktreeWorld implements WorldAccess {
-    /** Sections of {@code main} read at once while looking up bases. */
-    private static final int SECTIONS_PER_READ = 256;
     private final WorldAccess main;
     private final Worktree worktree;
 
@@ -102,8 +98,7 @@ final class WorktreeWorld implements WorldAccess {
             Entry old = overlay.get(x, y, z);
             Block shown = old != null ? old.block() : fromMain.get(key(x, y, z));
             Block next = prepared.cells().get(i);
-            // As on main, data counts only for blocks that take written data.
-            if (shown.state().equals(next.state()) && (next.data() == null || Objects.equals(shown.data(), next.data()))) continue;
+            if (MainBlocks.matches(shown, next)) continue;
             Entry entry = new Entry(next, old != null ? old.base() : shown);
             edits.add(new Overlay.Edit(x, y, z, entry));
             changes.add(new Change(x, y, z, shown.state(), next.state(), side(old), side(entry)));
@@ -135,42 +130,16 @@ final class WorktreeWorld implements WorldAccess {
         return entry != null ? entry.block() : fromMain.get(key(x, y, z));
     }
 
-    /** The {@code main} block of every listed cell that has no entry, reading its sections a batch at a time. */
+    /** The {@code main} block of every listed cell that has no entry. */
     private Map<Long, Block> mainBlocks(List<CellList> lists) {
         Overlay overlay = worktree.overlay();
-        Map<SectionPos, List<Long>> wanted = new LinkedHashMap<>();
+        MainBlocks wanted = new MainBlocks();
         for (CellList list : lists) {
             for (int i = 0; i < list.size(); i++) {
-                int x = list.x(i), y = list.y(i), z = list.z(i);
-                if (overlay.get(x, y, z) != null) continue;
-                wanted.computeIfAbsent(new SectionPos(x >> 4, y >> 4, z >> 4), k -> new ArrayList<>()).add(key(x, y, z));
+                if (overlay.get(list.x(i), list.y(i), list.z(i)) == null) wanted.add(list.x(i), list.y(i), list.z(i));
             }
         }
-        Map<Long, Block> blocks = new HashMap<>();
-        List<SectionPos> batch = new ArrayList<>(SECTIONS_PER_READ);
-        for (SectionPos position : wanted.keySet()) {
-            batch.add(position);
-            if (batch.size() == SECTIONS_PER_READ) read(batch, wanted, blocks);
-        }
-        if (!batch.isEmpty()) read(batch, wanted, blocks);
-        return blocks;
-    }
-
-    private void read(List<SectionPos> batch, Map<SectionPos, List<Long>> wanted, Map<Long, Block> blocks) {
-        if (Thread.currentThread().isInterrupted()) {
-            throw new ProtocolError("server_stopping", "The server is stopping; nothing of this change was kept.");
-        }
-        List<SectionContent> sections = main.readSections(batch);
-        for (int s = 0; s < batch.size(); s++) {
-            SectionContent section = sections.get(s);
-            for (long key : wanted.get(batch.get(s))) {
-                int index = SectionContent.cellIndex(x(key), y(key), z(key));
-                JsonElement data = section.data().get(index);
-                blocks.put(key, new Block(section.states().get(section.cell(index)),
-                        data != null && data.isJsonObject() ? data.getAsJsonObject() : null));
-            }
-        }
-        batch.clear();
+        return wanted.read(main);
     }
 
     /** The overlay side of a change: {@code 0} for no entry, or {@code 1} and the entry. */
@@ -201,12 +170,5 @@ final class WorktreeWorld implements WorldAccess {
         }
     }
 
-    /** x and z within ±2^25 in 26 bits each, y within ±2048 in 12 bits. */
-    private static long key(int x, int y, int z) {
-        return ((long) (x + (1 << 25)) << 38) | ((long) (z + (1 << 25)) << 12) | (y + 2048L);
-    }
-
-    private static int x(long key) { return (int) (key >>> 38) - (1 << 25); }
-    private static int z(long key) { return (int) ((key >>> 12) & ((1 << 26) - 1)) - (1 << 25); }
-    private static int y(long key) { return (int) (key & 4095) - 2048; }
+    private static long key(int x, int y, int z) { return MainBlocks.key(x, y, z); }
 }

@@ -26,7 +26,7 @@ final class HistoryOps {
     private HistoryOps() {}
 
     /** {@code page} from 1 and {@code limit}, both optional. */
-    private record Page(int page, int limit) {
+    record Page(int page, int limit) {
         static Page of(JsonObject params) {
             int page = params.has("page") && !params.get("page").isJsonNull() ? Params.integer(params, "page") : 1;
             int limit = params.has("limit") && !params.get("limit").isJsonNull() ? Params.integer(params, "limit") : DEFAULT_LIMIT;
@@ -84,12 +84,34 @@ final class HistoryOps {
         return result;
     }
 
+    /** What else must change when a checkpoint is undone or redone, such as a worktree's {@code merged_at}. */
+    interface Hooks {
+        Hooks NONE = new Hooks() {};
+
+        /** Before the checkpoint's cells are written back. */
+        default void beforeUndo(Checkpoint checkpoint) {}
+
+        /** Before the checkpoint's cells are written again. */
+        default void beforeRedo(Checkpoint checkpoint) {}
+
+        /** After the checkpoint is back in the log. */
+        default void afterRedo(Checkpoint checkpoint) {}
+    }
+
+    static Map<String, Object> undo(WorldAccess world, CheckpointStore store, String branch, JsonObject params) {
+        return undo(world, store, branch, params, Hooks.NONE);
+    }
+
+    static Map<String, Object> redo(WorldAccess world, CheckpointStore store, String branch, JsonObject params) {
+        return redo(world, store, branch, params, Hooks.NONE);
+    }
+
     /**
      * Undoes the newest {@code count} checkpoints, newest first, each as its own verified write
      * that returns every cell to its {@code before} block. A checkpoint moves to the undone list,
      * with the blocks the undo found, once its write succeeded. Runs on the world's queue.
      */
-    static Map<String, Object> undo(WorldAccess world, CheckpointStore store, String branch, JsonObject params) {
+    static Map<String, Object> undo(WorldAccess world, CheckpointStore store, String branch, JsonObject params, Hooks hooks) {
         int count = count(params);
         boolean keep = keep(params);
         List<Checkpoint> all = store.checkpoints();
@@ -128,6 +150,7 @@ final class HistoryOps {
             for (Change change : list) {
                 moves.add(new Restore.Move(change.x(), change.y(), change.z(), change.after(), change.before(), change.beforeEntity()));
             }
+            hooks.beforeUndo(all.get(i));
             List<Restore.Result> results = tally.restore(world, moves, keep, newest.get(i), "undoing");
             List<Found> found = new ArrayList<>(results.size());
             for (Restore.Result result : results) {
@@ -146,7 +169,7 @@ final class HistoryOps {
      * or finds another block than the undo left, that block becomes the cell's {@code before}, so
      * a later undo puts it back. Runs on the world's queue.
      */
-    static Map<String, Object> redo(WorldAccess world, CheckpointStore store, String branch, JsonObject params) {
+    static Map<String, Object> redo(WorldAccess world, CheckpointStore store, String branch, JsonObject params, Hooks hooks) {
         int count = count(params);
         boolean keep = keep(params);
         List<Checkpoint> all = store.undone();
@@ -175,6 +198,7 @@ final class HistoryOps {
                 moves.add(new Restore.Move(change.x(), change.y(), change.z(), change.before(), block.state(), block.entity()));
                 moved.add(c);
             }
+            hooks.beforeRedo(all.get(i));
             List<Restore.Result> results = tally.restore(world, moves, keep, ids.get(i), "redoing");
             List<Change> updated = new ArrayList<>(changes);
             for (int m = 0; m < results.size(); m++) {
@@ -185,6 +209,7 @@ final class HistoryOps {
                         result.foundEntity(), change.afterEntity()));
             }
             store.markRedone(ids.get(i), updated);
+            hooks.afterRedo(all.get(i));
             tally.done(ids.get(i));
         }
         return tally.result();

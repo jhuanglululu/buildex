@@ -154,11 +154,13 @@ public final class ProtocolServer implements AutoCloseable {
             });
             case "undo" -> guarded(session, id, () -> onQueue(session, id, message, (world, params) -> {
                 String branch = branch(world, params);
-                return HistoryOps.undo(Branches.view(worktrees, world, branch), history.store(world.name(), branch), branch, params);
+                return HistoryOps.undo(Branches.view(worktrees, world, branch), history.store(world.name(), branch), branch, params,
+                        hooks(world, branch));
             }));
             case "redo" -> guarded(session, id, () -> onQueue(session, id, message, (world, params) -> {
                 String branch = branch(world, params);
-                return HistoryOps.redo(Branches.view(worktrees, world, branch), history.store(world.name(), branch), branch, params);
+                return HistoryOps.redo(Branches.view(worktrees, world, branch), history.store(world.name(), branch), branch, params,
+                        hooks(world, branch));
             }));
             case "worktree_create" -> guarded(session, id, () -> onQueue(session, id, message, (world, params) ->
                     WorktreeOps.create(worktrees, history, world, params)));
@@ -166,6 +168,14 @@ public final class ProtocolServer implements AutoCloseable {
                     WorktreeOps.list(worktrees, history, world)));
             case "worktree_remove" -> guarded(session, id, () -> onQueue(session, id, message, (world, params) ->
                     WorktreeOps.remove(worktrees, world, params)));
+            case "worktree_conflicts" -> guarded(session, id, () -> onQueue(session, id, message, (world, params) ->
+                    WorktreeOps.conflicts(worktrees, world, params)));
+            case "worktree_take" -> guarded(session, id, () -> onQueue(session, id, message, (world, params) ->
+                    WorktreeOps.take(worktrees, history, world, params, clock)));
+            case "worktree_sync" -> guarded(session, id, () -> onQueue(session, id, message, (world, params) ->
+                    WorktreeOps.sync(worktrees, world, params)));
+            case "worktree_merge" -> guarded(session, id, () -> onQueue(session, id, message, (world, params) ->
+                    WorktreeOps.merge(worktrees, history, world, params, clock)));
             case "" -> reply(session, id, null, new ProtocolError("invalid_request", "A request needs an \"op\" string."), List.of());
             default -> {
                 WorldOp extra = worldOps.get(op);
@@ -174,7 +184,7 @@ public final class ProtocolServer implements AutoCloseable {
                 } else {
                     reply(session, id, null, new ProtocolError("unknown_op", "Unknown op \"" + op
                             + "\"; this plugin serves hello, catalog, get_sections, commit, log, diff, undo, redo, worktree_create,"
-                            + " worktree_list and worktree_remove."), List.of());
+                            + " worktree_list, worktree_remove, worktree_conflicts, worktree_take, worktree_sync and worktree_merge."), List.of());
                 }
             }
         }
@@ -271,8 +281,7 @@ public final class ProtocolServer implements AutoCloseable {
                 guarded(session, id, () -> {
                     if (closed) throw stopping();
                     CommitRequest request = CommitReader.read(message);
-                    WorldAccess view = Branches.view(worktrees, world, request.branch());
-                    Checkpoint checkpoint = Commits.commit(view, history.store(world.name(), request.branch()), request, clock);
+                    Checkpoint checkpoint = WorktreeOps.commit(worktrees, history, world, request, clock);
                     reply(session, id, Map.of("checkpoint", checkpoint), null, List.of());
                 });
             } finally {
@@ -305,6 +314,12 @@ public final class ProtocolServer implements AutoCloseable {
     private ExecutorService queue(WorldAccess world) {
         return worldQueues.computeIfAbsent(world.name(), name -> Executors.newSingleThreadExecutor(
                 Thread.ofPlatform().name("buildex-commits-" + name).daemon().factory()));
+    }
+
+    /** How undo and redo on {@code branch} keep worktrees' {@code merged_at} true. */
+    private HistoryOps.Hooks hooks(WorldAccess world, String branch) {
+        return Branches.MAIN.equals(branch) ? WorktreeOps.mainHooks(worktrees, world)
+                : WorktreeOps.worktreeHooks(Branches.worktree(worktrees, world, branch));
     }
 
     /** {@code params.branch}, checked to be {@code main} or a worktree of {@code world}. */
@@ -363,6 +378,7 @@ public final class ProtocolServer implements AutoCloseable {
             JsonObject body = new JsonObject();
             body.addProperty("code", error.code());
             body.addProperty("message", error.getMessage());
+            error.details().forEach((key, value) -> body.add(key, Json.GSON.toJsonTree(value)));
             reply.add("error", body);
         }
         String text = Json.GSON.toJson(reply);

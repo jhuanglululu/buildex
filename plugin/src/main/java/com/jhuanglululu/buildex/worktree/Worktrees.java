@@ -24,7 +24,7 @@ import java.util.regex.Pattern;
  * The worktrees of every world, on disk under {@code root} or only in memory:
  *
  * <pre>
- * &lt;world&gt;/&lt;name&gt;/worktree.json   {"name": ..., "merged_at": ...}, written last when created
+ * &lt;world&gt;/&lt;name&gt;/worktree.json   {"name", "merged_at", "undone_merge"}, written last when created
  * &lt;world&gt;/&lt;name&gt;/overlay.bxo     the overlay snapshot
  * &lt;world&gt;/&lt;name&gt;/overlay.log     the overlay journal
  * </pre>
@@ -75,7 +75,7 @@ public final class Worktrees {
         Worktree worktree;
         if (root == null) {
             history.delete(world, name);
-            worktree = new Worktree(world, name, new Overlay(null, List.of(), warn), null, null);
+            worktree = new Worktree(world, name, new Overlay(null, List.of(), warn), null, null, null);
         } else {
             Path folder = worldFolder(world).resolve(name);
             if (Files.exists(folder.resolve("worktree.json"))) {
@@ -87,12 +87,12 @@ public final class Worktrees {
             try {
                 DiskHistory.deleteTree(folder);
                 Files.createDirectories(folder);
-                Worktree.saveRecord(folder.resolve("worktree.json"), name, null);
+                Worktree.saveRecord(folder.resolve("worktree.json"), name, null, null);
             } catch (IOException failure) {
                 warn.accept("Could not create the worktree folder " + folder, failure);
                 throw new ProtocolError("write_failed", "Worktree \"" + name + "\" could not be saved; see the server log.");
             }
-            worktree = new Worktree(world, name, new Overlay(new OverlayFiles(folder), List.of(), warn), folder.resolve("worktree.json"), null);
+            worktree = new Worktree(world, name, new Overlay(new OverlayFiles(folder), List.of(), warn), folder.resolve("worktree.json"), null, null);
         }
         worktrees.put(name, worktree);
         return worktree;
@@ -158,7 +158,7 @@ public final class Worktrees {
     private Worktree load(String world, Path folder) {
         String name = folder.getFileName().toString();
         Path record = folder.resolve("worktree.json");
-        String mergedAt;
+        String mergedAt, undoneMerge;
         if (!Files.exists(record)) {
             // Created but never confirmed: worktree.json is the last thing a create writes.
             try {
@@ -173,13 +173,15 @@ public final class Worktrees {
             if (!name.equals(json.get("name").getAsString()) || !NAME.matcher(name).matches()) throw new IOException("the name does not match");
             JsonElement merged = json.get("merged_at");
             mergedAt = merged == null || merged.isJsonNull() ? null : merged.getAsString();
+            JsonElement undone = json.get("undone_merge");
+            undoneMerge = undone == null || undone.isJsonNull() ? null : undone.getAsString();
         } catch (IOException | RuntimeException damaged) {
             warn.accept("Worktree \"" + name + "\" of world " + world + " cannot be read and is left out; its files are in " + folder, damaged);
             return null;
         }
         OverlayFiles files = new OverlayFiles(folder);
         try {
-            return new Worktree(world, name, new Overlay(files, files.load(), warn), record, mergedAt);
+            return new Worktree(world, name, new Overlay(files, files.load(), warn), record, mergedAt, undoneMerge);
         } catch (IOException | RuntimeException damaged) {
             warn.accept("Worktree \"" + name + "\" of world " + world + " cannot be read and is left out; its files are in " + folder, damaged);
             return null;
