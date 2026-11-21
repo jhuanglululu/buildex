@@ -78,7 +78,8 @@ class Client:
             raise BuildexError(f"The plugin replied with id {reply.get('id')!r} to request {id} ({op})")
         if not reply.get("ok"):
             error = reply.get("error") or {}
-            raise PluginError(error.get("code", "unknown"), error.get("message", f"{op} failed"))
+            raise PluginError(error.get("code", "unknown"), error.get("message", f"{op} failed"),
+                              error)
         return reply.get("result", {})
 
     def _binary(self, op):
@@ -157,14 +158,20 @@ class Client:
                   "reads": reads}
         if data:
             params["data"] = data
+        return self._resendable("commit", params)["checkpoint"]
+
+    def _resendable(self, op, params):
+        """Send a request carrying a request_id. If the connection drops before the reply, send
+        it once more on a new connection; the plugin answers a repeated request_id with the
+        checkpoint it already made."""
         try:
-            return self.request("commit", params)["checkpoint"]
+            return self.request(op, params)
         except ConnectionLost:
             if self._world is None:
                 raise
             self._socket = self._open()
             self.hello(self._world)
-            return self.request("commit", params)["checkpoint"]
+            return self.request(op, params)
 
     def log(self, branch, page=1, limit=50):
         """A page of the branch's checkpoints, newest first: {items, total}."""
@@ -194,3 +201,33 @@ class Client:
         if keep:
             params["keep"] = True
         return params
+
+    # Worktrees -----------------------------------------------------------------------------
+
+    def worktree_create(self, name):
+        return self.request("worktree_create", {"name": name})["worktree"]
+
+    def worktree_list(self):
+        return self.request("worktree_list")["items"]
+
+    def worktree_remove(self, name, force=False):
+        params = {"name": name}
+        if force:
+            params["force"] = True
+        return self.request("worktree_remove", params)
+
+    def worktree_conflicts(self, a, b, page=1, limit=50):
+        """{items: [{at, a, b, base?}], total, box}."""
+        return self.request("worktree_conflicts", {"a": a, "b": b, "page": page, "limit": limit})
+
+    def worktree_take(self, name, source, box):
+        """{dropped, checkpoint?}; `source` is sent as `from`."""
+        return self.request("worktree_take", {"name": name, "from": source, "box": list(box)})
+
+    def worktree_sync(self, name):
+        return self.request("worktree_sync", {"name": name})
+
+    def worktree_merge(self, name, request_id=None):
+        """The merge checkpoint on main; resent once on a lost reply, like commit."""
+        params = {"name": name, "request_id": request_id or str(uuid.uuid4())}
+        return self._resendable("worktree_merge", params)["checkpoint"]

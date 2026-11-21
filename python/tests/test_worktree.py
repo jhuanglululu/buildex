@@ -1,0 +1,108 @@
+"""`buildex worktree` commands: the params they send and the lines they print, against canned
+plugin replies (the plugin's own tests own worktree semantics)."""
+import uuid
+
+import pytest
+
+from buildex.cli import main
+
+STAIRS = "minecraft:spruce_stairs[facing=north,half=bottom,shape=straight,waterlogged=false]"
+
+
+@pytest.mark.parametrize("argv, op, result, params, out", [
+    (["create", "tower"], "worktree_create",
+     {"worktree": {"name": "tower", "checkpoints": 0, "cells": 0, "box": None, "merged_at": None}},
+     {"name": "tower"}, ["tower created"]),
+    (["list"], "worktree_list", {"items": []}, {}, ["no worktrees"]),
+    (["remove", "roof"], "worktree_remove", {}, {"name": "roof"}, ["roof removed"]),
+    (["remove", "roof", "--force"], "worktree_remove", {}, {"name": "roof", "force": True},
+     ["roof removed"]),
+    (["take", "roof", "--from", "main", "--box", "128", "90", "-22", "120", "88", "-30"],
+     "worktree_take", {"dropped": 14, "checkpoint": {"id": "cp-20", "branch": "roof"}},
+     {"name": "roof", "from": "main", "box": [120, 88, -30, 128, 90, -22]},
+     ["roof cp-20  dropped 14 cells"]),
+    (["take", "roof", "--from", "tower", "--box", "0", "0", "0", "1", "1", "1"],
+     "worktree_take", {"dropped": 0},
+     {"name": "roof", "from": "tower", "box": [0, 0, 0, 1, 1, 1]}, ["roof  dropped 0 cells"]),
+    (["sync", "roof"], "worktree_sync", {"updated": 3}, {"name": "roof"}, ["roof synced 3 cells"]),
+    (["conflicts", "tower", "roof"], "worktree_conflicts", {"items": [], "total": 0, "box": None},
+     {"a": "tower", "b": "roof", "page": 1, "limit": 50}, ["tower roof  no conflicts"]),
+])
+def test_command_sends_params_and_prints_result(plugin, capsys, argv, op, result, params, out):
+    plugin.script(op, result)
+    assert main(["worktree", *argv]) == 0
+    assert plugin.ops(op) == [params]
+    assert capsys.readouterr().out.splitlines() == out
+
+
+def test_list_aligns_columns(plugin, capsys):
+    plugin.script("worktree_list", {"items": [
+        {"name": "tower", "checkpoints": 1, "cells": 449, "box": [120, 64, -30, 128, 90, -22],
+         "merged_at": None},
+        {"name": "roof", "checkpoints": 2, "cells": 130, "box": [118, 88, -32, 130, 95, -20],
+         "merged_at": "cp-14"},
+        {"name": "empty", "checkpoints": 0, "cells": 0, "box": None, "merged_at": None},
+    ]})
+    assert main(["worktree", "list"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "tower  1 checkpoint   449 cells  box 120 64 -30 .. 128 90 -22",
+        "roof   2 checkpoints  130 cells  box 118 88 -32 .. 130 95 -20  merged at main cp-14",
+        "empty  0 checkpoints  0 cells",
+    ]
+
+
+def test_conflicts_between_two_worktrees(plugin, capsys):
+    plugin.script("worktree_conflicts", {"total": 14, "box": [120, 88, -30, 128, 90, -22], "items": [
+        {"at": [120, 88, -30], "a": "minecraft:stone_bricks", "b": STAIRS},
+        {"at": [121, 90, -22], "a": "minecraft:glass", "b": "minecraft:air"},
+    ]})
+    assert main(["worktree", "conflicts", "tower", "roof", "--limit", "2"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "14 cells in box 120 88 -30 .. 128 90 -22",
+        "x    y   z    tower         roof",
+        "120  88  -30  stone_bricks  spruce_stairs[facing=north,half=bottom,shape=straight,waterlogged=false]",
+        "121  90  -22  glass         air",
+        "page 1/7  (2 of 14)",
+    ]
+
+
+def test_conflicts_with_main_named_first_show_base_main_worktree(plugin, capsys):
+    plugin.script("worktree_conflicts", {"total": 1, "box": [5, -60, 7, 5, -60, 7], "items": [
+        {"at": [5, -60, 7], "a": "minecraft:dirt", "b": "minecraft:stone",
+         "base": "minecraft:grass_block[snowy=false]"},
+    ]})
+    assert main(["worktree", "conflicts", "main", "tower"]) == 0
+    assert plugin.ops("worktree_conflicts")[0]["a"] == "main"
+    assert capsys.readouterr().out.splitlines() == [
+        "1 cell in box 5 -60 7 .. 5 -60 7",
+        "x  y    z  base                      main  tower",
+        "5  -60  7  grass_block[snowy=false]  dirt  stone",
+    ]
+
+
+def test_merge_prints_the_checkpoint_and_sends_a_request_id(plugin, capsys):
+    plugin.script("worktree_merge", {"checkpoint": {
+        "id": "cp-13", "branch": "main", "kind": "merge", "label": "tower", "placed": 449}})
+    assert main(["worktree", "merge", "tower"]) == 0
+    params = plugin.ops("worktree_merge")[0]
+    assert params["name"] == "tower"
+    uuid.UUID(params["request_id"])
+    assert capsys.readouterr().out.splitlines() == ["main cp-13  merged tower  placed 449"]
+
+
+def test_merge_conflict_lists_cells_and_applies_nothing(plugin, capsys):
+    plugin.script("worktree_merge", error={
+        "code": "conflicts", "message": "tower conflicts with main at 3 cells.",
+        "total": 3, "box": [1, 2, 3, 4, 2, 3], "items": [
+            {"at": [1, 2, 3], "a": "minecraft:stone", "b": "minecraft:dirt", "base": "minecraft:air"},
+        ]})
+    assert main(["worktree", "merge", "tower"]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err.splitlines() == [
+        "conflict with main: 3 cells",
+        "x  y  z  base  main  tower",
+        "1  2  3  air   dirt  stone",
+        "+2 more",
+        "nothing applied",
+    ]

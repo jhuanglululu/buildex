@@ -60,6 +60,42 @@ def _parser():
         command.add_argument("--keep", action="store_true",
                              help="leave cells changed since alone instead of overriding them")
         _worktree(command)
+
+    worktree = commands.add_parser("worktree", help="create, list, compare and merge worktrees")
+    actions = worktree.add_subparsers(dest="action", required=True, metavar="ACTION")
+    actions.add_parser("create", help="create an empty worktree").add_argument("name", metavar="NAME")
+    actions.add_parser("list", help="list the world's worktrees")
+    remove = actions.add_parser("remove", help="delete a worktree and its history",
+                                description="Delete a worktree and its history. A worktree with "
+                                            "cells that was never merged needs --force.")
+    remove.add_argument("name", metavar="NAME")
+    remove.add_argument("--force", action="store_true", help="remove even if unmerged")
+    conflicts = actions.add_parser(
+        "conflicts", help="list conflicts between two branches",
+        description="List cells in conflict between two branches; either may be main.")
+    conflicts.add_argument("a", metavar="A")
+    conflicts.add_argument("b", metavar="B")
+    _paging(conflicts)
+    take = actions.add_parser(
+        "take", help="drop a worktree's changes where they conflict with another branch",
+        description="Drop NAME's changes at every cell in the box that conflicts with OTHER, "
+                    "so OTHER wins there. One checkpoint on NAME, which can be undone.")
+    take.add_argument("name", metavar="NAME")
+    take.add_argument("--from", dest="source", required=True, metavar="OTHER",
+                      help="the branch that wins (a worktree or main)")
+    take.add_argument("--box", type=int, nargs=6, required=True,
+                      metavar=("X1", "Y1", "Z1", "X2", "Y2", "Z2"),
+                      help="two inclusive corners in absolute world coordinates")
+    actions.add_parser(
+        "sync", help="accept current main as the base of every conflicting cell",
+        description="Set the recorded base to the current main block for every cell in "
+                    "conflict with main. Not a checkpoint; cannot be undone.",
+    ).add_argument("name", metavar="NAME")
+    actions.add_parser(
+        "merge", help="write a worktree to main as one checkpoint",
+        description="Write NAME's blocks to main as one checkpoint. With any conflict against "
+                    "main, nothing is applied and the conflicts are listed.",
+    ).add_argument("name", metavar="NAME")
     return parser
 
 
@@ -129,6 +165,21 @@ def main(argv=None):
             if options.command == "undo":
                 return _history.undo(options.worktree, options.count, options.keep)
             return _history.redo(options.worktree, options.count, options.keep)
+        if options.command == "worktree":
+            from . import _worktree
+            if options.action == "create":
+                return _worktree.create(options.name)
+            if options.action == "list":
+                return _worktree.list_()
+            if options.action == "remove":
+                return _worktree.remove(options.name, options.force)
+            if options.action == "conflicts":
+                return _worktree.conflicts(options.a, options.b, options.page, options.limit)
+            if options.action == "take":
+                return _worktree.take(options.name, options.source, options.box)
+            if options.action == "sync":
+                return _worktree.sync(options.name)
+            return _worktree.merge(options.name)
         from ._run import run
         return run(options.script, tuple(options.origin), options.worktree, script_args)
     except PluginError as error:

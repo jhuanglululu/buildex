@@ -27,9 +27,11 @@ class FileError(BuildexError, ValueError):
 
 class PluginError(BuildexError):
     """The plugin answered a request with an error. `code` is the plugin's snake_case error code
-    for branching on; `message` is its sentence for showing."""
+    for branching on; `message` is its sentence for showing; `error` is the whole error object,
+    including fields some errors add (for example `total`, `box` and `items` of `conflicts`)."""
 
-    def __init__(self, code, message):
+    def __init__(self, code, message, error=None):
         super().__init__(f"{message} ({code})")
         self.code = code
         self.message = message
+        self.error = dict(error) if error else {"code": code, "message": message}

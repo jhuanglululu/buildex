@@ -70,6 +70,9 @@ class FakePlugin:
         self.undone = []
         # How many overridden or skipped cells undo and redo list; the rest only count.
         self.listed_items = 100
+        # op -> ("result", value) or ("error", error object): canned replies for operations
+        # whose semantics the fake does not model (worktrees).
+        self._scripted = {}
         self._server = serve(self._handle, "127.0.0.1", 0, max_size=None)
         self.url = f"ws://127.0.0.1:{self._server.socket.getsockname()[1]}/buildex"
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
@@ -78,6 +81,10 @@ class FakePlugin:
     def close(self):
         self._server.shutdown()
         self._thread.join()
+
+    def script(self, op, result=None, error=None):
+        """Answer every later `op` request with this result, or with this error object."""
+        self._scripted[op] = ("error", error) if error is not None else ("result", result)
 
     def ops(self, op):
         return [params for name, params in self.requests if name == op]
@@ -91,6 +98,12 @@ class FakePlugin:
             op, params = request["op"], request["params"]
             self.requests.append((op, params))
             frames = []
+            if op in self._scripted:
+                kind, value = self._scripted[op]
+                reply = ({"id": request["id"], "ok": False, "error": value} if kind == "error"
+                         else {"id": request["id"], "ok": True, "result": value})
+                connection.send(json.dumps(reply))
+                continue
             try:
                 result, frames = getattr(self, "_" + op)(params)
                 reply = {"id": request["id"], "ok": True, "result": result}
