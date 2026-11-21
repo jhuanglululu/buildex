@@ -19,8 +19,8 @@ import java.util.TreeMap;
 import java.util.function.Supplier;
 
 /**
- * A commit to {@code main}: the checks every world shares, the write, and the checkpoint. Called
- * for one commit of a world at a time.
+ * A commit to a branch, {@code main} or a worktree's view: the checks every branch shares, the
+ * write, and the checkpoint. Called for one commit of a world at a time.
  */
 final class Commits {
     /** The farthest x or z a block can have. */
@@ -34,7 +34,6 @@ final class Commits {
      * without touching the world; otherwise checks the request, writes it and records a new checkpoint.
      */
     static Checkpoint commit(WorldAccess world, CheckpointStore store, CommitRequest request, Supplier<Instant> clock) {
-        Branches.requireMain(request.branch());
         Checkpoint existing = store.find(request.request_id());
         if (existing != null) return existing;
         checkStates(request.states().size(), request.cells(), "cells");
@@ -66,7 +65,7 @@ final class Commits {
             maxX = Math.max(maxX, change.x()); maxY = Math.max(maxY, change.y()); maxZ = Math.max(maxZ, change.z());
         }
         List<Integer> box = changes.isEmpty() ? null : List.of(minX, minY, minZ, maxX, maxY, maxZ);
-        return new Checkpoint(id, Branches.MAIN, request.kind(), request.label(), request.origin(), time,
+        return new Checkpoint(id, request.branch(), request.kind(), request.label(), request.origin(), time,
                 changes.size(), replaced, box, palette, request.request_id());
     }
 

@@ -13,6 +13,7 @@ import com.jhuanglululu.buildex.world.Catalog;
 import com.jhuanglululu.buildex.world.SectionContent;
 import com.jhuanglululu.buildex.world.SectionPos;
 import com.jhuanglululu.buildex.world.WorldAccess;
+import com.jhuanglululu.buildex.worktree.Worktrees;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -66,6 +67,7 @@ public final class ProtocolServer implements AutoCloseable {
 
     private final Backend backend;
     private final History history;
+    private final Worktrees worktrees;
     private final Map<String, WorldOp> worldOps;
     private final Supplier<Instant> clock;
     private final Log log;
@@ -86,13 +88,14 @@ public final class ProtocolServer implements AutoCloseable {
 
     /** {@code remote} is null for a loopback listener: plain WebSocket, no token. */
     public ProtocolServer(Backend backend, InetSocketAddress address, BridgeSocket.Remote remote,
-            History history, Supplier<Instant> clock, Log log) {
-        this(backend, address, remote, history, clock, log, Map.of());
+            History history, Worktrees worktrees, Supplier<Instant> clock, Log log) {
+        this(backend, address, remote, history, worktrees, clock, log, Map.of());
     }
 
     /** As above, also serving {@code worldOps}, which the in-memory server uses to change its world. */
     public ProtocolServer(Backend backend, InetSocketAddress address, BridgeSocket.Remote remote,
-            History history, Supplier<Instant> clock, Log log, Map<String, WorldOp> worldOps) {
+            History history, Worktrees worktrees, Supplier<Instant> clock, Log log, Map<String, WorldOp> worldOps) {
+        this.worktrees = worktrees;
         this.worldOps = Map.copyOf(worldOps);
         this.backend = backend;
         this.history = history;
@@ -140,19 +143,29 @@ public final class ProtocolServer implements AutoCloseable {
             case "log" -> onPool(session, id, () -> {
                 WorldAccess world = world(session);
                 JsonObject params = Envelope.params(message);
-                String branch = branch(params);
+                String branch = branch(world, params);
                 reply(session, id, HistoryOps.log(history.store(world.name(), branch), params), null, List.of());
             });
             case "diff" -> onPool(session, id, () -> {
                 WorldAccess world = world(session);
                 JsonObject params = Envelope.params(message);
-                String branch = branch(params);
+                String branch = branch(world, params);
                 reply(session, id, HistoryOps.diff(history.store(world.name(), branch), branch, params), null, List.of());
             });
-            case "undo" -> guarded(session, id, () -> onQueue(session, id, message, (world, params) ->
-                    HistoryOps.undo(world, history.store(world.name(), branch(params)), branch(params), params)));
-            case "redo" -> guarded(session, id, () -> onQueue(session, id, message, (world, params) ->
-                    HistoryOps.redo(world, history.store(world.name(), branch(params)), branch(params), params)));
+            case "undo" -> guarded(session, id, () -> onQueue(session, id, message, (world, params) -> {
+                String branch = branch(world, params);
+                return HistoryOps.undo(Branches.view(worktrees, world, branch), history.store(world.name(), branch), branch, params);
+            }));
+            case "redo" -> guarded(session, id, () -> onQueue(session, id, message, (world, params) -> {
+                String branch = branch(world, params);
+                return HistoryOps.redo(Branches.view(worktrees, world, branch), history.store(world.name(), branch), branch, params);
+            }));
+            case "worktree_create" -> guarded(session, id, () -> onQueue(session, id, message, (world, params) ->
+                    WorktreeOps.create(worktrees, history, world, params)));
+            case "worktree_list" -> guarded(session, id, () -> onQueue(session, id, message, (world, params) ->
+                    WorktreeOps.list(worktrees, history, world)));
+            case "worktree_remove" -> guarded(session, id, () -> onQueue(session, id, message, (world, params) ->
+                    WorktreeOps.remove(worktrees, world, params)));
             case "" -> reply(session, id, null, new ProtocolError("invalid_request", "A request needs an \"op\" string."), List.of());
             default -> {
                 WorldOp extra = worldOps.get(op);
@@ -160,7 +173,8 @@ public final class ProtocolServer implements AutoCloseable {
                     guarded(session, id, () -> onQueue(session, id, message, extra));
                 } else {
                     reply(session, id, null, new ProtocolError("unknown_op", "Unknown op \"" + op
-                            + "\"; this plugin serves hello, catalog, get_sections, commit, log, diff, undo and redo."), List.of());
+                            + "\"; this plugin serves hello, catalog, get_sections, commit, log, diff, undo, redo, worktree_create,"
+                            + " worktree_list and worktree_remove."), List.of());
                 }
             }
         }
@@ -210,7 +224,7 @@ public final class ProtocolServer implements AutoCloseable {
 
     private void sections(Session session, JsonElement id, JsonObject params) {
         WorldAccess world = world(session);
-        Branches.requireMain(Params.string(params, "branch"));
+        world = Branches.view(worktrees, world, branch(world, params));
         JsonArray at = Params.array(params, "at");
         if (at.size() > MAX_SECTIONS) {
             throw new ProtocolError("limit_exceeded", "params.at has " + at.size() + " positions; ask for at most "
@@ -257,8 +271,8 @@ public final class ProtocolServer implements AutoCloseable {
                 guarded(session, id, () -> {
                     if (closed) throw stopping();
                     CommitRequest request = CommitReader.read(message);
-                    Branches.requireMain(request.branch());
-                    Checkpoint checkpoint = Commits.commit(world, history.store(world.name(), request.branch()), request, clock);
+                    WorldAccess view = Branches.view(worktrees, world, request.branch());
+                    Checkpoint checkpoint = Commits.commit(view, history.store(world.name(), request.branch()), request, clock);
                     reply(session, id, Map.of("checkpoint", checkpoint), null, List.of());
                 });
             } finally {
@@ -273,7 +287,7 @@ public final class ProtocolServer implements AutoCloseable {
         }
     }
 
-    /** Undo and redo change the world, so they wait their turn on the world's queue like a commit. */
+    /** Undo, redo and worktree changes wait their turn on the world's queue like a commit. */
     private void onQueue(Session session, JsonElement id, List<ByteBuffer> message, WorldOp work) {
         WorldAccess world = world(session);
         JsonObject params = Envelope.params(message);
@@ -293,9 +307,10 @@ public final class ProtocolServer implements AutoCloseable {
                 Thread.ofPlatform().name("buildex-commits-" + name).daemon().factory()));
     }
 
-    private static String branch(JsonObject params) {
+    /** {@code params.branch}, checked to be {@code main} or a worktree of {@code world}. */
+    private String branch(WorldAccess world, JsonObject params) {
         String branch = Params.string(params, "branch");
-        Branches.requireMain(branch);
+        if (!Branches.MAIN.equals(branch)) Branches.worktree(worktrees, world, branch);
         return branch;
     }
 

@@ -10,6 +10,7 @@ import com.jhuanglululu.buildex.transport.BridgeAuth;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import com.jhuanglululu.buildex.world.WorldAccess;
+import com.jhuanglululu.buildex.worktree.Worktrees;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -53,8 +54,9 @@ public final class FakeServerMain {
 
     /** A loopback server on {@code port} (0 for any free port), started. */
     public static ProtocolServer start(FakeBackend backend, int port) throws Exception {
+        MemoryHistory history = new MemoryHistory(200);
         ProtocolServer server = new ProtocolServer(backend, new InetSocketAddress(InetAddress.getLoopbackAddress(), port), null,
-                new MemoryHistory(200), Instant::now, new ProtocolServer.Log() {
+                history, new Worktrees(null, history, (problem, cause) -> System.err.println(problem + ": " + cause)), Instant::now, new ProtocolServer.Log() {
                     @Override public void refused(InetAddress peer, BridgeAuth.Verdict verdict) { System.err.println("Refused " + peer + ": " + verdict); }
                     @Override public void connectionError(Exception failure) { System.err.println("Connection error: " + failure); }
                     @Override public void unexpected(String what, Throwable failure) {

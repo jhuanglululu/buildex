@@ -1,6 +1,7 @@
 package com.jhuanglululu.buildex;
 
 import com.jhuanglululu.buildex.history.DiskHistory;
+import com.jhuanglululu.buildex.worktree.Worktrees;
 import com.jhuanglululu.buildex.message.LifecycleMessages;
 import com.jhuanglululu.buildex.paper.PaperBackend;
 import com.jhuanglululu.buildex.protocol.ProtocolServer;
@@ -15,6 +16,7 @@ import java.net.InetSocketAddress;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.time.Instant;
+import java.util.function.BiConsumer;
 import org.bukkit.plugin.java.JavaPlugin;
 
 public final class BuildexPlugin extends JavaPlugin {
@@ -61,9 +63,10 @@ public final class BuildexPlugin extends JavaPlugin {
         PaperBackend worlds = new PaperBackend(this, fawe,
                 (what, failure) -> LifecycleMessages.unexpected(getComponentLogger(), what, failure),
                 failure -> LifecycleMessages.blockListUnavailable(getComponentLogger(), failure));
-        ProtocolServer started = new ProtocolServer(worlds, new InetSocketAddress(bind, port), remote,
-                new DiskHistory(getDataFolder().toPath().resolve("history"), keep,
-                        (problem, cause) -> LifecycleMessages.historyProblem(getComponentLogger(), problem, cause)),
+        BiConsumer<String, Throwable> historyProblem = (problem, cause) -> LifecycleMessages.historyProblem(getComponentLogger(), problem, cause);
+        DiskHistory history = new DiskHistory(getDataFolder().toPath().resolve("history"), keep, historyProblem);
+        ProtocolServer started = new ProtocolServer(worlds, new InetSocketAddress(bind, port), remote, history,
+                new Worktrees(getDataFolder().toPath().resolve("worktrees"), history, historyProblem),
                 Instant::now, new ProtocolServer.Log() {
                     @Override public void refused(InetAddress peer, BridgeAuth.Verdict verdict) {
                         LifecycleMessages.refused(getComponentLogger(), peer, verdict);

@@ -28,6 +28,13 @@ public interface WorldAccess {
     List<Change> write(Write write) throws ProtocolError;
 
     /**
+     * Checks {@code write}'s states and data as {@link #write} does and returns what it would
+     * store, without reading or changing the world. Worktrees use it to store what {@code main}
+     * would.
+     */
+    Prepared prepare(Write write) throws ProtocolError;
+
+    /**
      * Returns each move's cell to its target block. A cell holding the target state, unless that
      * is also {@code expect}, is not written. A cell holding neither is written over, or with
      * {@code keep} left alone. States are compared, not data. The writes are verified; on a

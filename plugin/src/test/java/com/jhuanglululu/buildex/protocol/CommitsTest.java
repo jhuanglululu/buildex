@@ -138,10 +138,7 @@ class CommitsTest {
                                 + " shelves and chiseled bookshelves."),
                 new Case(request(UUID.randomUUID().toString(), List.of("minecraft:stone"), new int[][] {{0, 70, 0, 0}},
                         new int[0][], Map.of(1, new JsonObject())),
-                        "invalid_params", "params.data names cell 1, but cells has 1 entries."),
-                new Case(new CommitRequest("feature", UUID.randomUUID().toString(), "run", "a.py", List.of(0, 0, 0),
-                        List.of("minecraft:stone"), list(new int[][] {{0, 70, 0, 0}}), Map.of(), list(new int[0][])),
-                        "worktree_not_found", "Worktree \"feature\" not found; use the branch \"main\"."))) {
+                        "invalid_params", "params.data names cell 1, but cells has 1 entries."))) {
             ProtocolError failure = refused(each.request());
             assertEquals(each.code(), failure.code(), each.message());
             assertEquals(each.message(), failure.getMessage());

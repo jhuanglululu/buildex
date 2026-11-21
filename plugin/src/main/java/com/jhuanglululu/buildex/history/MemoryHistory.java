@@ -24,6 +24,8 @@ public final class MemoryHistory implements History {
         return stores.computeIfAbsent(List.of(world, branch), key -> new Store(counter));
     }
 
+    @Override public void delete(String world, String branch) { stores.remove(List.of(world, branch)); }
+
     private final class Store implements CheckpointStore {
         private final AtomicLong counter;
         /** By cp number. Undone ones are all newer than the log, the most recently undone lowest. */

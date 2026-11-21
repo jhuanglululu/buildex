@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -48,6 +49,25 @@ public final class DiskHistory implements History {
         this.warn = warn;
     }
 
+    @Override public void delete(String world, String branch) {
+        stores.remove(List.of(world, branch));
+        Path folder = root.resolve(folderName(world)).resolve("branches").resolve(folderName(branch));
+        try {
+            deleteTree(folder);
+        } catch (IOException failure) {
+            warn.accept("Could not delete the history folder " + folder, failure);
+        }
+    }
+
+    /** Deletes {@code folder} and everything in it; nothing when it does not exist. */
+    public static void deleteTree(Path folder) throws IOException {
+        if (!Files.exists(folder)) return;
+        try (Stream<Path> paths = Files.walk(folder)) {
+            for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) Files.deleteIfExists(path);
+        }
+        syncFolder(folder.getParent());
+    }
+
     @Override public CheckpointStore store(String world, String branch) {
         Path folder = root.resolve(folderName(world));
         Counter counter = counters.computeIfAbsent(world, key -> new Counter(folder));
@@ -55,7 +75,8 @@ public final class DiskHistory implements History {
                 folder.resolve("branches").resolve(folderName(branch)), counter, keep, warn));
     }
 
-    static String folderName(String name) {
+    /** A file-system-safe folder name for a world or branch name. */
+    public static String folderName(String name) {
         StringBuilder folder = new StringBuilder();
         for (byte b : name.getBytes(StandardCharsets.UTF_8)) {
             char c = (char) (b & 0xFF);
@@ -104,7 +125,7 @@ public final class DiskHistory implements History {
     }
 
     /** Writes {@code bytes} to a temporary file beside {@code target}, flushes it and renames it over {@code target}. */
-    static void writeAtomically(Path target, byte[] bytes) throws IOException {
+    public static void writeAtomically(Path target, byte[] bytes) throws IOException {
         Files.createDirectories(target.getParent());
         Path temporary = target.resolveSibling(target.getFileName() + ".tmp");
         try (FileChannel channel = FileChannel.open(temporary, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING,
@@ -118,7 +139,7 @@ public final class DiskHistory implements History {
     }
 
     /** Makes a rename or delete in {@code folder} durable where the platform allows it. */
-    static void syncFolder(Path folder) {
+    public static void syncFolder(Path folder) {
         try (FileChannel channel = FileChannel.open(folder, StandardOpenOption.READ)) {
             channel.force(true);
         } catch (IOException | RuntimeException unsupported) {

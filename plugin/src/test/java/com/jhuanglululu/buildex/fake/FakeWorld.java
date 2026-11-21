@@ -3,8 +3,10 @@ package com.jhuanglululu.buildex.fake;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.jhuanglululu.buildex.world.Block;
 import com.jhuanglululu.buildex.world.CellList;
 import com.jhuanglululu.buildex.world.Change;
+import com.jhuanglululu.buildex.world.Prepared;
 import com.jhuanglululu.buildex.world.Restore;
 import com.jhuanglululu.buildex.world.SectionContent;
 import com.jhuanglululu.buildex.world.SectionPos;
@@ -85,7 +87,7 @@ public final class FakeWorld implements WorldAccess {
         return result;
     }
 
-    @Override public synchronized List<Change> write(Write write) {
+    @Override public Prepared prepare(Write write) {
         for (int i = 0; i < write.states().size(); i++) {
             if (!STATE.matcher(write.states().get(i)).matches()) throw WriteErrors.unknownState(write, i);
         }
@@ -95,6 +97,14 @@ public final class FakeWorld implements WorldAccess {
                 throw WriteErrors.invalidData(list.position(i), "data is only taken by banners, heads, shelves and chiseled bookshelves.");
             }
         }
+        List<Block> blocks = new ArrayList<>(list.size());
+        for (int i = 0; i < list.size(); i++) blocks.add(new Block(write.states().get(list.state(i)), write.data().get(i)));
+        return new Prepared(write.states(), blocks);
+    }
+
+    @Override public synchronized List<Change> write(Write write) {
+        prepare(write);
+        CellList list = write.cells();
         CellList reads = write.reads();
         for (int i = 0; i < reads.size(); i++) {
             if (!stateAt(reads.x(i), reads.y(i), reads.z(i)).equals(write.states().get(reads.state(i)))) {

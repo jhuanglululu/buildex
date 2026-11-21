@@ -5,8 +5,10 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.jhuanglululu.buildex.protocol.Json;
 import com.jhuanglululu.buildex.protocol.ProtocolError;
+import com.jhuanglululu.buildex.world.Block;
 import com.jhuanglululu.buildex.world.CellList;
 import com.jhuanglululu.buildex.world.Change;
+import com.jhuanglululu.buildex.world.Prepared;
 import com.jhuanglululu.buildex.world.Restore;
 import com.jhuanglululu.buildex.world.Write;
 import com.jhuanglululu.buildex.world.WriteErrors;
@@ -22,6 +24,7 @@ import java.io.DataInputStream;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -53,8 +56,45 @@ final class FaweEdits {
         String of(BlockState state) { return names.computeIfAbsent(state, key -> BukkitAdapter.adapt(key).getAsString()); }
     }
 
+    /** The write's states parsed, and each cell resolved for writing. */
+    @SuppressWarnings("ArrayRecordComponent") // Internal; no equality is taken.
+    private record Resolved(BlockState[] parsed, Placement[] placements) {}
+
+    /** What {@link #write} would store, as Paper names and protocol data; nothing is read or written. */
+    Prepared prepare(Write write) {
+        Resolved resolved = resolve(write);
+        Names names = new Names();
+        List<String> states = new ArrayList<>(resolved.parsed().length);
+        for (BlockState state : resolved.parsed()) states.add(names.of(state));
+        // Cells without data share one placement per state.
+        IdentityHashMap<Placement, Block> blocks = new IdentityHashMap<>();
+        List<Block> cells = new ArrayList<>(resolved.placements().length);
+        for (Placement placement : resolved.placements()) {
+            cells.add(blocks.computeIfAbsent(placement, key -> new Block(names.of(key.state()),
+                    key.data() == null ? null : Json.GSON.toJsonTree(key.data()).getAsJsonObject())));
+        }
+        return new Prepared(states, cells);
+    }
+
     /** Off the server thread; one write at a time per world. */
     List<Change> write(World world, Write write) {
+        Resolved resolved = resolve(write);
+        BlockState[] parsed = resolved.parsed();
+        Placement[] placements = resolved.placements();
+        CellList cells = write.cells();
+        CellList reads = write.reads();
+        try (EditSession reader = builder(world, false)) {
+            for (int i = 0; i < reads.size(); i++) {
+                if ((i & 4095) == 0) stopIfStopping();
+                if (!reader.getBlock(BlockVector3.at(reads.x(i), reads.y(i), reads.z(i))).equals(parsed[reads.state(i)])) {
+                    throw WriteErrors.worldChanged(reads.position(i));
+                }
+            }
+        }
+        return write(world, cells, placements);
+    }
+
+    private static Resolved resolve(Write write) {
         List<String> states = write.states();
         BlockState[] parsed = new BlockState[states.size()];
         for (int i = 0; i < parsed.length; i++) {
@@ -96,15 +136,10 @@ final class FaweEdits {
             BlockState stored = BlockEntityData.storageState(state, kind, data);
             placements[i] = new Placement(stored, data, BlockEntityData.place(stored, kind, data));
         }
-        CellList reads = write.reads();
-        try (EditSession reader = builder(world, false)) {
-            for (int i = 0; i < reads.size(); i++) {
-                if ((i & 4095) == 0) stopIfStopping();
-                if (!reader.getBlock(BlockVector3.at(reads.x(i), reads.y(i), reads.z(i))).equals(parsed[reads.state(i)])) {
-                    throw WriteErrors.worldChanged(reads.position(i));
-                }
-            }
-        }
+        return new Resolved(parsed, placements);
+    }
+
+    private List<Change> write(World world, CellList cells, Placement[] placements) {
         Names names = new Names();
         EditSession edit = builder(world, true);
         List<Change> changes = new ArrayList<>();

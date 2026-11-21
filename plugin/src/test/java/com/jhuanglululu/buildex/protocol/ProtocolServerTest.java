@@ -241,4 +241,27 @@ class ProtocolServerTest {
         assertEquals(1, log.getAsJsonObject("result").get("total").getAsInt(), log.toString());
         assertError(client.call("{\"id\":7,\"op\":\"redo\",\"params\":{\"branch\":\"main\",\"count\":1}}"), 7, "nothing_to_redo");
     }
+
+    @Test
+    void worktreesAreCreatedListedCommittedToAndRemovedOverTheSocket() throws Exception {
+        hello();
+        JsonObject created = client.call("{\"id\":2,\"op\":\"worktree_create\",\"params\":{\"name\":\"wall\"}}");
+        assertEquals(JsonParser.parseString("{\"worktree\":{\"name\":\"wall\",\"checkpoints\":0,\"cells\":0,\"box\":null,"
+                + "\"merged_at\":null}}"), created.get("result"), created.toString());
+        JsonObject commit = client.call("{\"id\":3,\"op\":\"commit\",\"params\":{\"branch\":\"wall\",\"request_id\":\""
+                + java.util.UUID.randomUUID() + "\",\"kind\":\"run\",\"label\":\"a.py\",\"origin\":[0,0,0],"
+                + "\"states\":[\"minecraft:stone\"],\"cells\":[[0,70,0,0]],\"reads\":[]}}");
+        assertEquals("cp-1", commit.getAsJsonObject("result").getAsJsonObject("checkpoint").get("id").getAsString(), commit.toString());
+        assertEquals("minecraft:air", backend.world.stateAt(0, 70, 0));
+        JsonObject sections = client.call("{\"id\":4,\"op\":\"get_sections\",\"params\":{\"branch\":\"wall\",\"at\":[[0,4,0]]}}");
+        assertEquals(1, sections.getAsJsonObject("result").get("sent").getAsInt(), sections.toString());
+        assertTrue(new String((byte[]) client.next(), StandardCharsets.UTF_8).contains("minecraft:stone"));
+        JsonObject list = client.call("{\"id\":5,\"op\":\"worktree_list\",\"params\":{}}");
+        assertEquals(JsonParser.parseString("[{\"name\":\"wall\",\"checkpoints\":1,\"cells\":1,\"box\":[0,70,0,0,70,0],"
+                + "\"merged_at\":null}]"), list.getAsJsonObject("result").get("items"), list.toString());
+        assertError(client.call("{\"id\":6,\"op\":\"worktree_remove\",\"params\":{\"name\":\"wall\"}}"), 6, "worktree_unmerged");
+        JsonObject removed = client.call("{\"id\":7,\"op\":\"worktree_remove\",\"params\":{\"name\":\"wall\",\"force\":true}}");
+        assertEquals(JsonParser.parseString("{}"), removed.get("result"), removed.toString());
+        assertError(client.call("{\"id\":8,\"op\":\"log\",\"params\":{\"branch\":\"wall\"}}"), 8, "worktree_not_found");
+    }
 }
