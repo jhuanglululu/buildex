@@ -178,7 +178,19 @@ class Client:
             params["checkpoint"] = checkpoint
         return self.request("diff", params)
 
-    def undo(self, branch, count=1):
-        """Undo the branch's newest `count` checkpoints:
-        {undone, restored, skipped: {items, total}, box}."""
-        return self.request("undo", {"branch": branch, "count": count})
+    def undo(self, branch, count=1, keep=False):
+        """Undo the branch's newest `count` checkpoints: {undone, restored, overridden: {items,
+        total}, skipped: {items, total}, box}. With keep, changed cells are left alone."""
+        return self.request("undo", self._rewind_params(branch, count, keep))
+
+    def redo(self, branch, count=1, keep=False):
+        """Redo the branch's `count` most recently undone checkpoints: {redone, restored,
+        overridden, skipped, box}. With keep, changed cells are left alone."""
+        return self.request("redo", self._rewind_params(branch, count, keep))
+
+    @staticmethod
+    def _rewind_params(branch, count, keep):
+        params = {"branch": branch, "count": count}
+        if keep:
+            params["keep"] = True
+        return params

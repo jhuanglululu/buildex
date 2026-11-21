@@ -63,24 +63,33 @@ def test_log_and_diff_print_aligned_lines_and_pages(plugin, run, capsys, tokyo):
     ]
 
 
-def test_undo_reports_restored_cells(plugin, run, capsys):
-    assert run('import buildex\nbuildex.place_block(0, 0, 0, "stone")', *ORIGIN) == 0
+STONE = 'import buildex\nbuildex.place_block(0, 0, 0, "stone")'
+
+
+def test_undo_overrides_a_changed_cell_and_redo_puts_it_back(plugin, run, capsys):
+    assert run(STONE, *ORIGIN) == 0
     capsys.readouterr()
+    plugin.world[(100, 64, -20)] = "minecraft:dirt"       # a player's edit after the run
     assert main(["undo"]) == 0
-    assert _out(capsys) == ["main cp-1 undone  restored 1  skipped 0"]
-    assert "expected" not in plugin.ops("undo")[0]
+    assert _out(capsys) == ["main cp-1 undone  restored 1  overridden 1", "100 64 -20  was dirt"]
+    assert "expected" not in plugin.ops("undo")[0] and "keep" not in plugin.ops("undo")[0]
+    assert main(["log"]) == 0
+    assert _out(capsys) == ["main  no checkpoints", "1 undone checkpoint can be redone"]
+
+    assert main(["redo"]) == 0
+    assert _out(capsys) == ["main cp-1 redone  restored 1  overridden 0"]
 
 
-def test_undo_of_several_checkpoints_lists_skipped_cells(plugin, run, capsys):
-    assert run('import buildex\nbuildex.place_block(0, 0, 0, "stone")', *ORIGIN) == 0
+def test_undo_keep_leaves_changed_cells_and_lists_them(plugin, run, capsys):
+    assert run(STONE, *ORIGIN) == 0
     assert run('import buildex\nfor z in range(3): buildex.place_block(5, 0, z, "glass")',
                *ORIGIN) == 0
     capsys.readouterr()
     # A player changes two of the built cells; the plugin lists only one of them.
     plugin.world[(100, 64, -20)] = "minecraft:dirt"
     plugin.world[(105, 64, -18)] = "minecraft:oak_planks"
-    plugin.skipped_items = 1
-    assert main(["undo", "--count", "2"]) == 0
+    plugin.listed_items = 1
+    assert main(["undo", "--count", "2", "--keep"]) == 0
     assert _out(capsys) == [
         "main cp-2 undone",
         "main cp-1 undone",
@@ -88,3 +97,15 @@ def test_undo_of_several_checkpoints_lists_skipped_cells(plugin, run, capsys):
         "105 64 -18  expected glass  found oak_planks",
         "+1 more skipped",
     ]
+    assert plugin.ops("undo")[0]["keep"] is True
+    assert main(["log"]) == 0
+    assert _out(capsys)[-1] == "2 undone checkpoints can be redone"
+
+
+def test_new_run_discards_undone_checkpoints(plugin, run, capsys):
+    assert run(STONE, *ORIGIN) == 0
+    assert main(["undo"]) == 0
+    assert run(STONE, *ORIGIN) == 0
+    capsys.readouterr()
+    assert main(["redo"]) == 1
+    assert capsys.readouterr().err.startswith("error nothing_to_redo: ")

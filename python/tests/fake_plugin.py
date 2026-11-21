@@ -65,8 +65,11 @@ class FakePlugin:
         self._checkpoints = 0
         # Main's log, oldest first: (checkpoint, [(position, before, after), ...]).
         self.history = []
-        # How many skipped cells undo lists; the rest only count toward the total.
-        self.skipped_items = 100
+        # Undone checkpoints, most recently undone last: (checkpoint, changes, {position: the
+        # block undo found there}) for the cells undo wrote.
+        self.undone = []
+        # How many overridden or skipped cells undo and redo list; the rest only count.
+        self.listed_items = 100
         self._server = serve(self._handle, "127.0.0.1", 0, max_size=None)
         self.url = f"ws://127.0.0.1:{self._server.socket.getsockname()[1]}/buildex"
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
@@ -150,6 +153,7 @@ class FakePlugin:
         xs, ys, zs = zip(*((x, y, z) for x, y, z, _ in changed)) if changed else ((), (), ())
         self._checkpoints += 1
         self.commits.append(params)
+        self.undone.clear()
         checkpoint = {
             "id": f"cp-{self._checkpoints}", "branch": params["branch"], "kind": params["kind"],
             "label": params["label"], "origin": params["origin"],
@@ -170,7 +174,8 @@ class FakePlugin:
     def _log(self, params):
         self._check_branch(params["branch"])
         newest = [checkpoint for checkpoint, _ in reversed(self.history)]
-        return {"items": self._page(newest, params), "total": len(newest)}, []
+        return {"items": self._page(newest, params), "total": len(newest),
+                "redoable": len(self.undone)}, []
 
     def _diff(self, params):
         self._check_branch(params["branch"])
@@ -183,22 +188,58 @@ class FakePlugin:
                         "total": len(items)}, []
         raise _Refused("checkpoint_not_found", f"main has no checkpoint {wanted}.")
 
+    def _rewind_result(self, done, ids, restored, overridden, skipped):
+        listed = self.listed_items
+        return {done: ids, "restored": restored,
+                "overridden": {"items": overridden[:listed], "total": len(overridden)},
+                "skipped": {"items": skipped[:listed], "total": len(skipped)}, "box": None}, []
+
     def _undo(self, params):
         self._check_branch(params["branch"])
-        undone, restored, skipped = [], 0, []
+        keep = params.get("keep", False)
+        undone, restored, overridden, skipped = [], 0, [], []
         for _ in range(min(params["count"], len(self.history))):
             checkpoint, changes = self.history.pop()
             undone.append(checkpoint["id"])
+            found_by_cell = {}
             for at, before, after in changes:
                 found = self.world.get(at, AIR)
-                if found == after:
-                    self.world[at] = before
-                    restored += 1
-                else:
+                if found != after and keep:
                     skipped.append({"at": list(at), "expected": after, "found": found})
-        return {"undone": undone, "restored": restored,
-                "skipped": {"items": skipped[:self.skipped_items], "total": len(skipped)},
-                "box": None}, []
+                    continue
+                if found != after:
+                    overridden.append({"at": list(at), "found": found})
+                self.world[at] = before
+                found_by_cell[at] = found
+                restored += 1
+            self.undone.append((checkpoint, changes, found_by_cell))
+        return self._rewind_result("undone", undone, restored, overridden, skipped)
+
+    def _redo(self, params):
+        self._check_branch(params["branch"])
+        if not self.undone:
+            raise _Refused("nothing_to_redo", "main has no undone checkpoints to redo.")
+        keep = params.get("keep", False)
+        redone, restored, overridden, skipped = [], 0, [], []
+        for _ in range(min(params["count"], len(self.undone))):
+            checkpoint, changes, found_by_cell = self.undone.pop()
+            redone.append(checkpoint["id"])
+            changes = list(changes)
+            for i, (at, before, after) in enumerate(changes):
+                if at not in found_by_cell:
+                    continue
+                current = self.world.get(at, AIR)
+                if current != before and keep:
+                    skipped.append({"at": list(at), "expected": before, "found": current})
+                    continue
+                if current != before:
+                    overridden.append({"at": list(at), "found": current})
+                    # A later undo puts back the block redo overrode.
+                    changes[i] = (at, current, after)
+                self.world[at] = found_by_cell[at]
+                restored += 1
+            self.history.append((checkpoint, changes))
+        return self._rewind_result("redone", redone, restored, overridden, skipped)
 
 
 class _Refused(Exception):

@@ -43,13 +43,23 @@ def _parser():
     _paging(diff)
     _worktree(diff)
 
-    undo = commands.add_parser("undo", help="undo a branch's newest checkpoints",
-                               description="Undo the branch's newest checkpoints. On main, a "
-                                           "cell changed since the checkpoint is left alone and "
-                                           "listed as skipped.")
-    undo.add_argument("--count", type=_positive, default=1, metavar="N",
-                      help="number of checkpoints to undo (default 1)")
-    _worktree(undo)
+    undo = commands.add_parser(
+        "undo", help="undo a branch's newest checkpoints",
+        description="Undo the branch's newest checkpoints, restoring every cell, including "
+                    "cells changed since (listed as overridden). With --keep, changed cells "
+                    "are left alone and listed as skipped.")
+    redo = commands.add_parser(
+        "redo", help="redo a branch's most recently undone checkpoints",
+        description="Redo the branch's most recently undone checkpoints, overriding cells "
+                    "changed since the undo (listed). With --keep, those cells are left alone "
+                    "and listed as skipped. A new checkpoint on the branch discards the undone "
+                    "ones.")
+    for command in (undo, redo):
+        command.add_argument("--count", type=_positive, default=1, metavar="N",
+                             help="number of checkpoints (default 1)")
+        command.add_argument("--keep", action="store_true",
+                             help="leave cells changed since alone instead of overriding them")
+        _worktree(command)
     return parser
 
 
@@ -109,14 +119,16 @@ def main(argv=None):
     try:
         if options.command == "connect":
             return _connect(options)
-        if options.command in ("log", "diff", "undo"):
+        if options.command in ("log", "diff", "undo", "redo"):
             from . import _history
             if options.command == "log":
                 return _history.log(options.worktree, options.page, options.limit)
             if options.command == "diff":
                 return _history.diff(options.worktree, options.checkpoint, options.page,
                                      options.limit)
-            return _history.undo(options.worktree, options.count)
+            if options.command == "undo":
+                return _history.undo(options.worktree, options.count, options.keep)
+            return _history.redo(options.worktree, options.count, options.keep)
         from ._run import run
         return run(options.script, tuple(options.origin), options.worktree, script_args)
     except PluginError as error:
