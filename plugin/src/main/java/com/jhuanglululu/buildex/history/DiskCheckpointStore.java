@@ -5,6 +5,7 @@ import com.google.gson.JsonParser;
 import com.jhuanglululu.buildex.protocol.Json;
 import com.jhuanglululu.buildex.protocol.ProtocolError;
 import com.jhuanglululu.buildex.world.Change;
+import java.io.BufferedInputStream;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
@@ -28,55 +29,72 @@ import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.zip.Deflater;
 import java.util.zip.DeflaterOutputStream;
+import java.util.zip.Inflater;
 import java.util.zip.InflaterInputStream;
 
 /**
- * One branch's log on disk, one file per checkpoint, {@code cp-N.bxh}:
+ * One branch's checkpoints on disk: the log as {@code cp-N.bxh} files in the branch folder, and
+ * the undone checkpoints that can be redone in its {@code undone} folder. Each file is:
  *
  * <pre>
  * "BXH1"
- * i32 header length, header: UTF-8 JSON {"checkpoint": {...}, "changes": count}
+ * i32 header length, header: UTF-8 JSON {"checkpoint": {...}, "changes": count, "undone": bool}
  * i64 body length, body: zlib-deflated change list
  * 32 bytes: SHA-256 of everything before
  * </pre>
  *
  * The change list is {@code i32 state count}, each state as {@code writeUTF}, {@code i32 change
  * count}, then per change {@code i32 x, y, z, before index, after index} and the before and after
- * block-entity data, each {@code i32 length} ({@code -1} for none) and its bytes. Numbers are
- * big-endian. At open only headers are read and file lengths checked; the hash is checked when
- * the changes are loaded. A file that cannot be read is renamed to {@code .damaged} and left out.
+ * block-entity data, each {@code i32 length} ({@code -1} for none) and its bytes. An undone
+ * checkpoint's file then has, per change, what the undo found there: {@code i32 state index}
+ * ({@code -1} where the undo wrote nothing) and, unless -1, the block-entity data in the same
+ * form. Numbers are big-endian. At open only headers are read and file lengths checked; the
+ * hash is checked when the changes are loaded. A file that cannot be read is renamed to
+ * {@code .damaged} and left out.
+ *
+ * <p>Undone checkpoints are always newer than every checkpoint in the log, and the most recently
+ * undone has the lowest number. One found at open that is not newer than the log is left over
+ * from a crash and is deleted.
  */
 final class DiskCheckpointStore implements CheckpointStore {
     private static final byte[] MAGIC = "BXH1".getBytes(StandardCharsets.US_ASCII);
     private static final int MAX_HEADER = 1 << 20;
-    private final Path folder;
+    private final Path folder, undoneFolder;
     private final DiskHistory.Counter counter;
     private final int keep;
     private final BiConsumer<String, Throwable> warn;
-    /** By cp number, oldest first. A null file is a checkpoint that could not be saved, held in memory. */
-    private final TreeMap<Long, Entry> log = new TreeMap<>();
+    /** By cp number. */
+    private final TreeMap<Long, Entry> log = new TreeMap<>(), undone = new TreeMap<>();
     private final Map<String, Long> byRequest = new HashMap<>();
-    /** The change list loaded last, since paging a diff loads the same one again. */
-    private String cachedId;
-    private List<Change> cached;
+    /** The entry loaded last, since paging a diff loads the same one again. */
+    private Entry cachedEntry;
+    private Stored cached;
 
-    private record Entry(Checkpoint checkpoint, Path file, List<Change> unsaved) {}
+    /** A null file is a checkpoint that could not be saved, held in {@code unsaved} until the server stops. */
+    private record Entry(Checkpoint checkpoint, Path file, Stored unsaved) {}
 
     DiskCheckpointStore(Path folder, DiskHistory.Counter counter, int keep, BiConsumer<String, Throwable> warn) {
         this.folder = folder;
+        this.undoneFolder = folder.resolve("undone");
         this.counter = counter;
         this.keep = keep;
         this.warn = warn;
-        open();
+        read(folder, log);
+        read(undoneFolder, undone);
+        long newest = log.isEmpty() ? 0 : log.lastKey();
+        while (!undone.isEmpty() && undone.firstKey() <= newest) delete(undone.pollFirstEntry().getValue());
+        while (log.size() > keep) delete(log.pollFirstEntry().getValue());
+        while (undone.size() > keep) delete(undone.pollLastEntry().getValue());
+        for (Map.Entry<Long, Entry> each : log.entrySet()) byRequest.put(each.getValue().checkpoint().request_id(), each.getKey());
     }
 
-    private void open() {
-        if (!Files.isDirectory(folder)) return;
-        try (DirectoryStream<Path> files = Files.newDirectoryStream(folder)) {
+    private void read(Path from, Map<Long, Entry> into) {
+        if (!Files.isDirectory(from)) return;
+        try (DirectoryStream<Path> files = Files.newDirectoryStream(from)) {
             for (Path file : files) {
                 String name = file.getFileName().toString();
                 if (name.endsWith(".tmp")) {
-                    // A write that never finished; its checkpoint was never in the log.
+                    // A write that never finished; what it held was never in effect.
                     Files.deleteIfExists(file);
                     continue;
                 }
@@ -86,16 +104,14 @@ final class DiskCheckpointStore implements CheckpointStore {
                 try {
                     Checkpoint checkpoint = readHeader(file);
                     if (!checkpoint.id().equals("cp-" + number)) throw new IOException("its id is " + checkpoint.id());
-                    log.put(number, new Entry(checkpoint, file, null));
-                    byRequest.put(checkpoint.request_id(), number);
+                    into.put(number, new Entry(checkpoint, file, null));
                 } catch (IOException | RuntimeException damaged) {
                     setAside(file, damaged);
                 }
             }
         } catch (IOException unreadable) {
-            warn.accept("Could not read the history folder " + folder, unreadable);
+            warn.accept("Could not read the history folder " + from, unreadable);
         }
-        trim();
     }
 
     private void setAside(Path file, Throwable cause) {
@@ -109,7 +125,7 @@ final class DiskCheckpointStore implements CheckpointStore {
 
     private static Checkpoint readHeader(Path file) throws IOException {
         long size = Files.size(file);
-        try (DataInputStream in = new DataInputStream(new java.io.BufferedInputStream(Files.newInputStream(file)))) {
+        try (DataInputStream in = new DataInputStream(new BufferedInputStream(Files.newInputStream(file)))) {
             if (!Arrays.equals(in.readNBytes(4), MAGIC)) throw new IOException("not a checkpoint file");
             int headerLength = in.readInt();
             if (headerLength < 2 || headerLength > MAX_HEADER) throw new IOException("bad header length");
@@ -135,24 +151,42 @@ final class DiskCheckpointStore implements CheckpointStore {
             throw new IllegalStateException("The checkpoint counter could not be saved", failure);
         }
         Checkpoint checkpoint = create.apply("cp-" + number);
-        Path file = folder.resolve("cp-" + number + ".bxh");
-        Entry entry;
-        try {
-            DiskHistory.writeAtomically(file, encode(checkpoint, changes));
-            entry = new Entry(checkpoint, file, null);
-        } catch (IOException failure) {
-            // The world already holds the edit, so its checkpoint stays in the log until the server stops.
-            warn.accept("Could not save " + checkpoint.id() + "; it can be undone until the server stops", failure);
-            entry = new Entry(checkpoint, null, List.copyOf(changes));
-        }
-        log.put(number, entry);
+        log.put(number, save(folder, checkpoint, new Stored(List.copyOf(changes), null)));
         byRequest.put(checkpoint.request_id(), number);
-        trim();
+        // A new checkpoint ends redo; the undone ones are deleted only once it is saved.
+        while (!undone.isEmpty()) delete(undone.pollFirstEntry().getValue());
+        while (log.size() > keep) {
+            Entry oldest = log.pollFirstEntry().getValue();
+            byRequest.remove(oldest.checkpoint().request_id());
+            delete(oldest);
+        }
         return checkpoint;
     }
 
-    private void trim() {
-        while (log.size() > keep) remove(log.firstEntry().getValue().checkpoint().id());
+    /** Writes the checkpoint's file into {@code into}; on a failure keeps it in memory and says so. */
+    private Entry save(Path into, Checkpoint checkpoint, Stored stored) {
+        Path file = into.resolve(checkpoint.id() + ".bxh");
+        try {
+            DiskHistory.writeAtomically(file, encode(checkpoint, stored));
+            return new Entry(checkpoint, file, null);
+        } catch (IOException failure) {
+            warn.accept("Could not save " + checkpoint.id() + "; it is kept until the server stops", failure);
+            return new Entry(checkpoint, null, stored);
+        }
+    }
+
+    private void delete(Entry entry) {
+        if (entry.equals(cachedEntry)) {
+            cachedEntry = null;
+            cached = null;
+        }
+        if (entry.file() == null) return;
+        try {
+            Files.deleteIfExists(entry.file());
+            DiskHistory.syncFolder(entry.file().getParent());
+        } catch (IOException failure) {
+            warn.accept("Could not delete " + entry.file() + "; it is deleted again at the next start", failure);
+        }
     }
 
     @Override public synchronized List<Checkpoint> checkpoints() {
@@ -161,44 +195,60 @@ final class DiskCheckpointStore implements CheckpointStore {
         return newestFirst;
     }
 
+    @Override public synchronized List<Checkpoint> undone() {
+        List<Checkpoint> mostRecentFirst = new ArrayList<>(undone.size());
+        for (Entry entry : undone.values()) mostRecentFirst.add(entry.checkpoint());
+        return mostRecentFirst;
+    }
+
     @Override public synchronized List<Change> changes(String id) {
-        Entry entry = entry(id);
-        if (entry == null) return null;
+        Entry entry = log.get(number(id));
+        return entry == null ? null : load(entry).changes();
+    }
+
+    @Override public synchronized Stored undoRecord(String id) {
+        Entry entry = undone.get(number(id));
+        return entry == null ? null : load(entry);
+    }
+
+    private Stored load(Entry entry) {
         if (entry.unsaved() != null) return entry.unsaved();
-        if (id.equals(cachedId)) return cached;
+        if (entry.equals(cachedEntry)) return cached;
+        String id = entry.checkpoint().id();
         try {
-            List<Change> changes = decode(Files.readAllBytes(entry.file()));
-            cachedId = id;
-            cached = changes;
-            return changes;
+            Stored stored = decode(Files.readAllBytes(entry.file()));
+            cachedEntry = entry;
+            cached = stored;
+            return stored;
         } catch (IOException | RuntimeException damaged) {
             warn.accept("Could not read the changes of " + id + " from " + entry.file(), damaged);
             throw new ProtocolError("history_damaged", "The stored changes of " + id
-                    + " cannot be read; it cannot be diffed or undone. See the server log.");
+                    + " cannot be read; it cannot be diffed, undone or redone. See the server log.");
         }
     }
 
-    @Override public synchronized void remove(String id) {
-        Entry entry = entry(id);
-        if (entry == null) return;
-        log.remove(number(id));
-        byRequest.remove(entry.checkpoint().request_id());
-        if (id.equals(cachedId)) {
-            cachedId = null;
-            cached = null;
-        }
-        if (entry.file() == null) return;
-        try {
-            Files.deleteIfExists(entry.file());
-            DiskHistory.syncFolder(folder);
-        } catch (IOException failure) {
-            warn.accept("Could not delete " + entry.file() + "; it returns to the log at the next start", failure);
-        }
-    }
-
-    private Entry entry(String id) {
+    /** The undone file is saved before the log file goes, so a crash between leaves the checkpoint in the log. */
+    @Override public synchronized void markUndone(String id, List<Found> found) {
         long number = number(id);
-        return number < 0 ? null : log.get(number);
+        Entry entry = log.get(number);
+        if (entry == null) return;
+        Entry saved = save(undoneFolder, entry.checkpoint(), new Stored(load(entry).changes(), new ArrayList<>(found)));
+        log.remove(number);
+        byRequest.remove(entry.checkpoint().request_id());
+        delete(entry);
+        undone.put(number, saved);
+    }
+
+    /** The log file is saved before the undone file goes; at open a log file wins over an undone one. */
+    @Override public synchronized void markRedone(String id, List<Change> changes) {
+        long number = number(id);
+        Entry entry = undone.get(number);
+        if (entry == null) return;
+        Entry saved = save(folder, entry.checkpoint(), new Stored(List.copyOf(changes), null));
+        undone.remove(number);
+        delete(entry);
+        log.put(number, saved);
+        byRequest.put(entry.checkpoint().request_id(), number);
     }
 
     private static long number(String id) {
@@ -206,20 +256,25 @@ final class DiskCheckpointStore implements CheckpointStore {
         return Long.parseLong(id.substring(3));
     }
 
-    static byte[] encode(Checkpoint checkpoint, List<Change> changes) throws IOException {
+    static byte[] encode(Checkpoint checkpoint, Stored stored) throws IOException {
+        List<Change> changes = stored.changes();
+        List<Found> found = stored.found();
         JsonObject header = new JsonObject();
         header.add("checkpoint", Json.GSON.toJsonTree(checkpoint));
         header.addProperty("changes", changes.size());
+        header.addProperty("undone", found != null);
         byte[] headerBytes = Json.GSON.toJson(header).getBytes(StandardCharsets.UTF_8);
         ByteArrayOutputStream body = new ByteArrayOutputStream();
         try (DataOutputStream out = new DataOutputStream(new DeflaterOutputStream(body, new Deflater(Deflater.BEST_SPEED), 1 << 16))) {
             Map<String, Integer> states = new HashMap<>();
             List<String> order = new ArrayList<>();
+            List<String> all = new ArrayList<>();
             for (Change change : changes) {
-                for (String state : List.of(change.before(), change.after())) {
-                    if (states.putIfAbsent(state, order.size()) == null) order.add(state);
-                }
+                all.add(change.before());
+                all.add(change.after());
             }
+            if (found != null) for (Found each : found) if (each != null) all.add(each.state());
+            for (String state : all) if (states.putIfAbsent(state, order.size()) == null) order.add(state);
             out.writeInt(order.size());
             for (String state : order) out.writeUTF(state);
             out.writeInt(changes.size());
@@ -231,6 +286,16 @@ final class DiskCheckpointStore implements CheckpointStore {
                 out.writeInt(states.get(change.after()));
                 bytes(out, change.beforeEntity());
                 bytes(out, change.afterEntity());
+            }
+            if (found != null) {
+                for (Found each : found) {
+                    if (each == null) {
+                        out.writeInt(-1);
+                        continue;
+                    }
+                    out.writeInt(states.get(each.state()));
+                    bytes(out, each.entity());
+                }
             }
         }
         ByteArrayOutputStream file = new ByteArrayOutputStream(headerBytes.length + body.size() + 64);
@@ -253,17 +318,20 @@ final class DiskCheckpointStore implements CheckpointStore {
         out.write(value);
     }
 
-    static List<Change> decode(byte[] file) throws IOException {
+    static Stored decode(byte[] file) throws IOException {
         if (file.length < 48 || !Arrays.equals(sha256(file, file.length - 32), Arrays.copyOfRange(file, file.length - 32, file.length))) {
             throw new IOException("the hash does not match");
         }
         DataInputStream head = new DataInputStream(new ByteArrayInputStream(file));
         head.skipNBytes(4);
-        head.skipNBytes(head.readInt());
+        byte[] headerBytes = head.readNBytes(head.readInt());
+        JsonObject header = JsonParser.parseString(new String(headerBytes, StandardCharsets.UTF_8)).getAsJsonObject();
+        // Files written before redo existed have no "undone"; they are log files.
+        boolean isUndone = header.has("undone") && header.get("undone").getAsBoolean();
         long bodyLength = head.readLong();
         int bodyStart = file.length - 32 - (int) bodyLength;
-        InputStream body = new InflaterInputStream(new ByteArrayInputStream(file, bodyStart, (int) bodyLength), new java.util.zip.Inflater(), 1 << 16);
-        try (DataInputStream in = new DataInputStream(new java.io.BufferedInputStream(body, 1 << 16))) {
+        InputStream body = new InflaterInputStream(new ByteArrayInputStream(file, bodyStart, (int) bodyLength), new Inflater(), 1 << 16);
+        try (DataInputStream in = new DataInputStream(new BufferedInputStream(body, 1 << 16))) {
             int stateCount = in.readInt();
             String[] states = new String[stateCount];
             for (int i = 0; i < stateCount; i++) states[i] = in.readUTF();
@@ -274,7 +342,15 @@ final class DiskCheckpointStore implements CheckpointStore {
                 String before = states[in.readInt()], after = states[in.readInt()];
                 changes.add(new Change(x, y, z, before, after, readBytes(in), readBytes(in)));
             }
-            return changes;
+            List<Found> found = null;
+            if (isUndone) {
+                found = new ArrayList<>(count);
+                for (int i = 0; i < count; i++) {
+                    int state = in.readInt();
+                    found.add(state < 0 ? null : new Found(states[state], readBytes(in)));
+                }
+            }
+            return new Stored(changes, found);
         }
     }
 

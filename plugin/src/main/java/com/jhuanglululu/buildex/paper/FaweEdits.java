@@ -174,53 +174,61 @@ final class FaweEdits {
     }
 
     /**
-     * Puts back each change's {@code before} block with its whole block entity where the cell
-     * still holds the {@code after} state, then reads the cells back. Off the server thread.
+     * Returns each cell to its move's target block with its whole block entity, as
+     * {@link com.jhuanglululu.buildex.world.WorldAccess#restore} says, then reads the written
+     * cells back. Off the server thread.
      */
-    Restore restore(World world, List<Change> changes, int keepSkipped) {
+    List<Restore.Result> restore(World world, List<Restore.Move> moves, boolean keep) {
         Names names = new Names();
         Map<String, BlockState> states = new HashMap<>();
-        CellList restored = new CellList();
-        List<Change> written = new ArrayList<>();
-        List<Restore.Skipped> skipped = new ArrayList<>();
-        int skippedTotal = 0;
+        List<Restore.Result> results = new ArrayList<>(moves.size());
+        List<Expected> written = new ArrayList<>();
         EditSession edit = builder(world, true);
         try {
             try (edit) {
-                for (int i = 0; i < changes.size(); i++) {
+                for (int i = 0; i < moves.size(); i++) {
                     if ((i & 4095) == 0) stopIfStopping();
-                    Change change = changes.get(i);
-                    BlockVector3 at = BlockVector3.at(change.x(), change.y(), change.z());
+                    Restore.Move move = moves.get(i);
+                    BlockVector3 at = BlockVector3.at(move.x(), move.y(), move.z());
                     BlockState current = edit.getBlock(at);
-                    if (!current.equals(states.computeIfAbsent(change.after(), BlockState::get))) {
-                        skippedTotal++;
-                        if (skipped.size() < keepSkipped) {
-                            skipped.add(new Restore.Skipped(change.x(), change.y(), change.z(), change.after(), names.of(current)));
-                        }
+                    BlockState target = states.computeIfAbsent(move.target(), BlockState::get);
+                    boolean expected = current.equals(states.computeIfAbsent(move.expect(), BlockState::get));
+                    Restore.Outcome outcome = expected ? Restore.Outcome.RESTORED
+                            : current.equals(target) ? Restore.Outcome.UNCHANGED
+                            : keep ? Restore.Outcome.SKIPPED : Restore.Outcome.OVERRIDDEN;
+                    if (outcome == Restore.Outcome.SKIPPED) {
+                        results.add(new Restore.Result(outcome, names.of(current), null));
                         continue;
                     }
-                    BlockState before = states.computeIfAbsent(change.before(), BlockState::get);
-                    BaseBlock block = change.beforeEntity() == null ? before.toBaseBlock()
-                            : before.toBaseBlock(LazyReference.computed(tag(change.beforeEntity())));
-                    if (edit.setBlock(change.x(), change.y(), change.z(), block)) {
-                        restored.add(change.x(), change.y(), change.z(), 0);
-                        written.add(change);
-                    }
+                    byte[] foundEntity = current.getBlockType().getMaterial().isTile() ? nbt(edit.getFullBlock(at).getNbt()) : null;
+                    results.add(new Restore.Result(outcome, names.of(current), foundEntity));
+                    if (outcome == Restore.Outcome.UNCHANGED) continue;
+                    BaseBlock block = move.targetEntity() == null ? target.toBaseBlock()
+                            : target.toBaseBlock(LazyReference.computed(tag(move.targetEntity())));
+                    edit.setBlock(move.x(), move.y(), move.z(), block);
+                    written.add(new Expected(move.x(), move.y(), move.z(), move.target()));
                 }
             }
             stopIfStopping();
             try (EditSession reader = builder(world, false)) {
-                for (Change change : written) {
-                    if (!reader.getBlock(BlockVector3.at(change.x(), change.y(), change.z())).equals(states.get(change.before()))) {
-                        throw new WriteCheckFailed(CellList.position(change.x(), change.y(), change.z()));
+                for (Expected cell : written) {
+                    if (!reader.getBlock(BlockVector3.at(cell.x(), cell.y(), cell.z())).equals(states.get(cell.state()))) {
+                        throw new WriteCheckFailed(CellList.position(cell.x(), cell.y(), cell.z()));
                     }
                 }
             }
         } catch (Exception failure) {
-            throw rolledBack(world, edit, written.stream().map(change -> new Expected(change.x(), change.y(), change.z(),
-                    change.after())).toList(), failure);
+            List<Expected> found = new ArrayList<>();
+            for (int i = 0; i < results.size(); i++) {
+                Restore.Move move = moves.get(i);
+                Restore.Result result = results.get(i);
+                if (result.outcome() == Restore.Outcome.RESTORED || result.outcome() == Restore.Outcome.OVERRIDDEN) {
+                    found.add(new Expected(move.x(), move.y(), move.z(), result.found()));
+                }
+            }
+            throw rolledBack(world, edit, found, failure);
         }
-        return new Restore(restored, skipped, skippedTotal);
+        return results;
     }
 
     /** The NBT of a block entity as bytes, or null for none. */

@@ -22,6 +22,7 @@ import java.util.stream.Stream;
  * <pre>
  * &lt;world&gt;/counter                         the last cp number given out, as decimal text
  * &lt;world&gt;/branches/&lt;branch&gt;/cp-N.bxh    one file per checkpoint in the branch's log
+ * &lt;world&gt;/branches/&lt;branch&gt;/undone/cp-N.bxh   one per undone checkpoint that can be redone
  * </pre>
  *
  * Folder names keep {@code a-z 0-9 _ -} and write every other byte of the UTF-8 name as
@@ -83,7 +84,7 @@ public final class DiskHistory implements History {
             }
             Path branches = folder.resolve("branches");
             if (Files.isDirectory(branches)) {
-                try (Stream<Path> files = Files.walk(branches, 2)) {
+                try (Stream<Path> files = Files.walk(branches, 3)) {
                     files.forEach(path -> {
                         Matcher name = FILE.matcher(path.getFileName().toString());
                         if (name.matches()) last = Math.max(last, Long.parseLong(name.group(1)));

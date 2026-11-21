@@ -13,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.TreeMap;
 import java.util.UUID;
@@ -34,6 +35,8 @@ class DiskHistoryTest {
                 List.of(0, 64, 0, 1, 64, 0), new TreeMap<>(java.util.Map.of("minecraft:chest", 1, "minecraft:stone", 1)), requestId);
     }
 
+    private static final String CHEST_STATE = "minecraft:chest[facing=north,type=single,waterlogged=false]";
+    private static final byte[] PLAYER_CHEST = "{Items:[{Slot:4b,id:\"minecraft:apple\",count:1}]}".getBytes(StandardCharsets.UTF_8);
     private static final byte[] CHEST = "{Items:[{Slot:0b,id:\"minecraft:diamond\",count:3}]}".getBytes(StandardCharsets.UTF_8);
     private static final List<Change> CHANGES = List.of(
             new Change(0, 64, 0, "minecraft:chest[facing=north,type=single,waterlogged=false]", "minecraft:stone", CHEST, null),
@@ -46,15 +49,16 @@ class DiskHistoryTest {
     private Path file(String branch, String id) { return root.resolve("world/branches/" + branch + "/" + id + ".bxh"); }
 
     @Test
-    void aReopenedStoreHasTheRecordsChangesRequestIdsAndCounter() {
+    void aReopenedStoreHasTheRecordsChangesRequestIdsUndoneCheckpointsAndCounter() {
         String first = UUID.randomUUID().toString(), second = UUID.randomUUID().toString();
         DiskHistory history = open(200);
         CheckpointStore main = history.store("world", "main");
         add(main, first, CHANGES);
         // The counter is the world's: another branch takes the next number.
         assertEquals("cp-2", add(history.store("world", "feature"), UUID.randomUUID().toString(), List.of()).id());
-        add(main, second, List.of());
-        main.remove("cp-3");
+        add(main, second, CHANGES);
+        // The undo wrote over a player's chest in the first cell and nothing in the second.
+        main.markUndone("cp-3", Arrays.asList(new Found(CHEST_STATE, PLAYER_CHEST), null));
 
         CheckpointStore reopened = open(200).store("world", "main");
         assertEquals(List.of(checkpoint("cp-1", first)), reopened.checkpoints());
@@ -69,9 +73,35 @@ class DiskHistoryTest {
         assertNull(changes.get(0).afterEntity());
         assertNull(changes.get(1).beforeEntity());
         assertArrayEquals(new byte[0], changes.get(1).afterEntity());
-        // cp-3 was undone and cp-2 is on another branch; neither number comes back.
+
+        assertEquals(List.of(checkpoint("cp-3", second)), reopened.undone());
+        assertNull(reopened.changes("cp-3"));
+        CheckpointStore.Stored undone = reopened.undoRecord("cp-3");
+        assertEquals(2, undone.changes().size());
+        assertEquals(CHEST_STATE, undone.found().get(0).state());
+        assertArrayEquals(PLAYER_CHEST, undone.found().get(0).entity());
+        assertNull(undone.found().get(1));
+
+        // cp-2 is on another branch and cp-3 is undone; neither number comes back. The new checkpoint ends redo.
         assertEquals("cp-4", add(reopened, UUID.randomUUID().toString(), List.of()).id());
+        assertEquals(List.of(), reopened.undone());
+        assertEquals(List.of(), open(200).store("world", "main").undone());
         assertEquals(List.of(), warnings);
+    }
+
+    @Test
+    void aRedoneCheckpointIsBackInTheLogWithItsNewChangesAfterAReopen() {
+        CheckpointStore main = open(200).store("world", "main");
+        String requestId = UUID.randomUUID().toString();
+        add(main, requestId, CHANGES);
+        main.markUndone("cp-1", Arrays.asList(null, null));
+        Change overridden = new Change(0, 64, 0, CHEST_STATE, "minecraft:stone", PLAYER_CHEST, null);
+        main.markRedone("cp-1", List.of(overridden, CHANGES.get(1)));
+
+        CheckpointStore reopened = open(200).store("world", "main");
+        assertEquals(List.of(), reopened.undone());
+        assertEquals(checkpoint("cp-1", requestId), reopened.find(requestId));
+        assertArrayEquals(PLAYER_CHEST, reopened.changes("cp-1").get(0).beforeEntity());
     }
 
     @Test
@@ -81,7 +111,7 @@ class DiskHistoryTest {
         add(main, UUID.randomUUID().toString(), CHANGES);
         add(main, UUID.randomUUID().toString(), CHANGES);
         byte[] whole = Files.readAllBytes(file("main", "cp-3"));
-        Files.write(file("main", "cp-3"), java.util.Arrays.copyOf(whole, whole.length - 10));
+        Files.write(file("main", "cp-3"), Arrays.copyOf(whole, whole.length - 10));
         // A flipped byte inside cp-2's changes keeps its length; it is listed but its changes are refused.
         byte[] flipped = Files.readAllBytes(file("main", "cp-2"));
         flipped[flipped.length - 40] ^= 1;

@@ -59,8 +59,14 @@ public final class ProtocolServer implements AutoCloseable {
         void unexpected(String what, Throwable failure);
     }
 
+    /** An extra op that changes the world, run on the world's queue; {@code run} returns the result. */
+    public interface WorldOp {
+        Object run(WorldAccess world, JsonObject params);
+    }
+
     private final Backend backend;
     private final History history;
+    private final Map<String, WorldOp> worldOps;
     private final Supplier<Instant> clock;
     private final Log log;
     private final BridgeSocket socket;
@@ -81,6 +87,13 @@ public final class ProtocolServer implements AutoCloseable {
     /** {@code remote} is null for a loopback listener: plain WebSocket, no token. */
     public ProtocolServer(Backend backend, InetSocketAddress address, BridgeSocket.Remote remote,
             History history, Supplier<Instant> clock, Log log) {
+        this(backend, address, remote, history, clock, log, Map.of());
+    }
+
+    /** As above, also serving {@code worldOps}, which the in-memory server uses to change its world. */
+    public ProtocolServer(Backend backend, InetSocketAddress address, BridgeSocket.Remote remote,
+            History history, Supplier<Instant> clock, Log log, Map<String, WorldOp> worldOps) {
+        this.worldOps = Map.copyOf(worldOps);
         this.backend = backend;
         this.history = history;
         this.clock = clock;
@@ -136,10 +149,20 @@ public final class ProtocolServer implements AutoCloseable {
                 String branch = branch(params);
                 reply(session, id, HistoryOps.diff(history.store(world.name(), branch), branch, params), null, List.of());
             });
-            case "undo" -> guarded(session, id, () -> undo(session, id, message));
+            case "undo" -> guarded(session, id, () -> onQueue(session, id, message, (world, params) ->
+                    HistoryOps.undo(world, history.store(world.name(), branch(params)), branch(params), params)));
+            case "redo" -> guarded(session, id, () -> onQueue(session, id, message, (world, params) ->
+                    HistoryOps.redo(world, history.store(world.name(), branch(params)), branch(params), params)));
             case "" -> reply(session, id, null, new ProtocolError("invalid_request", "A request needs an \"op\" string."), List.of());
-            default -> reply(session, id, null, new ProtocolError("unknown_op",
-                    "Unknown op \"" + op + "\"; this plugin serves hello, catalog, get_sections, commit, log, diff and undo."), List.of());
+            default -> {
+                WorldOp extra = worldOps.get(op);
+                if (extra != null) {
+                    guarded(session, id, () -> onQueue(session, id, message, extra));
+                } else {
+                    reply(session, id, null, new ProtocolError("unknown_op", "Unknown op \"" + op
+                            + "\"; this plugin serves hello, catalog, get_sections, commit, log, diff, undo and redo."), List.of());
+                }
+            }
         }
     }
 
@@ -250,15 +273,14 @@ public final class ProtocolServer implements AutoCloseable {
         }
     }
 
-    /** Undo changes the world, so it waits its turn on the world's queue like a commit. */
-    private void undo(Session session, JsonElement id, List<ByteBuffer> message) {
+    /** Undo and redo change the world, so they wait their turn on the world's queue like a commit. */
+    private void onQueue(Session session, JsonElement id, List<ByteBuffer> message, WorldOp work) {
         WorldAccess world = world(session);
         JsonObject params = Envelope.params(message);
-        String branch = branch(params);
         try {
             queue(world).execute(() -> guarded(session, id, () -> {
                 if (closed) throw stopping();
-                reply(session, id, HistoryOps.undo(world, history.store(world.name(), branch), branch, params), null, List.of());
+                reply(session, id, work.run(world, params), null, List.of());
             }));
         } catch (RejectedExecutionException stopping) {
             throw stopping();

@@ -1,11 +1,18 @@
 package com.jhuanglululu.buildex.fake;
 
 import com.jhuanglululu.buildex.history.MemoryHistory;
+import com.google.gson.Gson;
+import com.google.gson.JsonObject;
+import com.google.gson.reflect.TypeToken;
+import com.jhuanglululu.buildex.protocol.ProtocolError;
 import com.jhuanglululu.buildex.protocol.ProtocolServer;
 import com.jhuanglululu.buildex.transport.BridgeAuth;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import com.jhuanglululu.buildex.world.WorldAccess;
 import java.time.Instant;
+import java.util.List;
+import java.util.Map;
 
 /**
  * Serves the protocol on loopback over a {@link FakeBackend} until the process is killed.
@@ -22,6 +29,28 @@ public final class FakeServerMain {
         Thread.currentThread().join();
     }
 
+    /**
+     * {@code fake_set} with {@code at} {@code [x, y, z]} and {@code state}: changes one block of
+     * the in-memory world without a checkpoint, as a player or the game would, after the requests
+     * before it. Only this server has it.
+     */
+    private static Object set(WorldAccess world, JsonObject params) {
+        List<Integer> at;
+        String state;
+        try {
+            at = new Gson().fromJson(params.get("at"), new TypeToken<List<Integer>>() {}.getType());
+            state = params.get("state").getAsString();
+        } catch (RuntimeException invalid) {
+            at = null;
+            state = null;
+        }
+        if (at == null || at.size() != 3 || at.contains(null) || state == null || !state.startsWith("minecraft:")) {
+            throw new ProtocolError("invalid_params", "fake_set takes at [x, y, z] and a block state.");
+        }
+        ((FakeWorld) world).set(at.get(0), at.get(1), at.get(2), state);
+        return Map.of("at", at, "state", state);
+    }
+
     /** A loopback server on {@code port} (0 for any free port), started. */
     public static ProtocolServer start(FakeBackend backend, int port) throws Exception {
         ProtocolServer server = new ProtocolServer(backend, new InetSocketAddress(InetAddress.getLoopbackAddress(), port), null,
@@ -32,7 +61,7 @@ public final class FakeServerMain {
                         System.err.println(what + " failed:");
                         failure.printStackTrace();
                     }
-                });
+                }, Map.of("fake_set", FakeServerMain::set));
         server.start();
         return server;
     }

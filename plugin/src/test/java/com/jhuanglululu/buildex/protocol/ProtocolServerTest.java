@@ -127,7 +127,7 @@ class ProtocolServerTest {
         assertError(client.call("[1]"), null, "invalid_request");
         assertError(client.call("{\"op\":\"hello\"}"), null, "invalid_request");
         assertError(client.call("{\"id\":6}"), 6, "invalid_request");
-        assertError(client.call("{\"id\":7,\"op\":\"redo\",\"params\":{}}"), 7, "unknown_op");
+        assertError(client.call("{\"id\":7,\"op\":\"rewind\",\"params\":{}}"), 7, "unknown_op");
         assertError(client.call("{\"id\":8,\"op\":\"hello\",\"params\":{},\"params\":{}}"), 8, "invalid_json");
         // The connection stays usable.
         assertTrue(hello().get("ok").getAsBoolean());
@@ -218,21 +218,27 @@ class ProtocolServerTest {
     }
 
     @Test
-    void undoWaitsBehindTheCommitsSentBeforeIt() throws Exception {
+    void undoAndRedoWaitBehindTheChangesSentBeforeThem() throws Exception {
         hello();
-        // Sent without waiting: undo must see the commit queued ahead of it.
+        // Sent without waiting: each request must see the ones queued ahead of it.
         client.send("{\"id\":2,\"op\":\"commit\",\"params\":{\"branch\":\"main\",\"request_id\":\"" + java.util.UUID.randomUUID()
                 + "\",\"kind\":\"run\",\"label\":\"a.py\",\"origin\":[0,0,0],\"states\":[\"minecraft:stone\"],"
-                + "\"cells\":[[0,70,0,0]],\"reads\":[]}}");
-        client.send("{\"id\":3,\"op\":\"undo\",\"params\":{\"branch\":\"main\",\"count\":1,\"expected\":[\"cp-1\"]}}");
+                + "\"cells\":[[0,70,0,0],[1,70,0,0]],\"reads\":[]}}");
+        client.send("{\"id\":3,\"op\":\"fake_set\",\"params\":{\"at\":[1,70,0],\"state\":\"minecraft:dirt\"}}");
+        client.send("{\"id\":4,\"op\":\"undo\",\"params\":{\"branch\":\"main\",\"count\":1,\"expected\":[\"cp-1\"]}}");
+        client.send("{\"id\":5,\"op\":\"redo\",\"params\":{\"branch\":\"main\",\"count\":1}}");
+        assertTrue(client.reply().get("ok").getAsBoolean());
         assertTrue(client.reply().get("ok").getAsBoolean());
         JsonObject undo = client.reply();
-        assertEquals(JsonParser.parseString("{\"undone\":[\"cp-1\"],\"restored\":1,\"skipped\":{\"items\":[],\"total\":0},"
-                + "\"box\":[0,70,0,0,70,0]}"), undo.get("result"), undo.toString());
-        assertEquals("minecraft:air", backend.world.stateAt(0, 70, 0));
-        JsonObject log = client.call("{\"id\":4,\"op\":\"log\",\"params\":{\"branch\":\"main\"}}");
-        assertEquals(JsonParser.parseString("{\"items\":[],\"total\":0}"), log.get("result"), log.toString());
-        assertError(client.call("{\"id\":5,\"op\":\"undo\",\"params\":{\"branch\":\"main\",\"count\":1}}"),
-                5, "not_enough_checkpoints");
+        assertEquals(JsonParser.parseString("{\"undone\":[\"cp-1\"],\"restored\":2,\"overridden\":{\"items\":[{\"at\":[1,70,0],"
+                + "\"found\":\"minecraft:dirt\"}],\"total\":1},\"skipped\":{\"items\":[],\"total\":0},\"box\":[0,70,0,1,70,0]}"),
+                undo.get("result"), undo.toString());
+        JsonObject redo = client.reply();
+        assertEquals(JsonParser.parseString("[\"cp-1\"]"), redo.getAsJsonObject("result").get("redone"), redo.toString());
+        assertEquals("minecraft:dirt", backend.world.stateAt(1, 70, 0));
+        JsonObject log = client.call("{\"id\":6,\"op\":\"log\",\"params\":{\"branch\":\"main\"}}");
+        assertEquals(0, log.getAsJsonObject("result").get("redoable").getAsInt(), log.toString());
+        assertEquals(1, log.getAsJsonObject("result").get("total").getAsInt(), log.toString());
+        assertError(client.call("{\"id\":7,\"op\":\"redo\",\"params\":{\"branch\":\"main\",\"count\":1}}"), 7, "nothing_to_redo");
     }
 }

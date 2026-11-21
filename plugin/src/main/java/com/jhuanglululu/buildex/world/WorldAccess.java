@@ -28,10 +28,10 @@ public interface WorldAccess {
     List<Change> write(Write write) throws ProtocolError;
 
     /**
-     * Puts back the {@code before} block, with its block-entity data, of every change whose cell
-     * still holds the {@code after} state; the others are skipped. States are compared, not data.
-     * The writes are verified; on a failure nothing is left changed and the error says why.
-     * {@code keepSkipped} limits how many skipped cells are listed, not how many are counted.
+     * Returns each move's cell to its target block. A cell holding the target state, unless that
+     * is also {@code expect}, is not written. A cell holding neither is written over, or with
+     * {@code keep} left alone. States are compared, not data. The writes are verified; on a
+     * failure nothing is left changed and the error says why. The results follow {@code moves}.
      */
-    Restore restore(List<Change> changes, int keepSkipped) throws ProtocolError;
+    List<Restore.Result> restore(List<Restore.Move> moves, boolean keep) throws ProtocolError;
 }

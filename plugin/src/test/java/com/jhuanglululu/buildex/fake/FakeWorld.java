@@ -51,7 +51,12 @@ public final class FakeWorld implements WorldAccess {
     public synchronized String stateAt(int x, int y, int z) { return cell(x, y, z).state; }
 
     /** Changes a block the way a player would, outside any commit. */
-    public synchronized void set(int x, int y, int z, String state) { cells.put(key(x, y, z), new Cell(state, null)); }
+    public synchronized void set(int x, int y, int z, String state) { set(x, y, z, state, null); }
+
+    /** Changes a block and its data (null for none) the way a player would, for example filling a chest. */
+    public synchronized void set(int x, int y, int z, String state, JsonObject data) {
+        cells.put(key(x, y, z), new Cell(state, data == null ? null : data.deepCopy()));
+    }
 
     private static boolean takesData(String state) {
         String id = state.indexOf('[') < 0 ? state : state.substring(0, state.indexOf('['));
@@ -108,25 +113,20 @@ public final class FakeWorld implements WorldAccess {
         return changes;
     }
 
-    @Override public synchronized Restore restore(List<Change> changes, int keepSkipped) {
-        CellList restored = new CellList();
-        List<Restore.Skipped> skipped = new ArrayList<>();
-        int skippedTotal = 0;
-        for (Change change : changes) {
-            String current = stateAt(change.x(), change.y(), change.z());
-            if (!current.equals(change.after())) {
-                skippedTotal++;
-                if (skipped.size() < keepSkipped) {
-                    skipped.add(new Restore.Skipped(change.x(), change.y(), change.z(), change.after(), current));
-                }
-                continue;
-            }
-            JsonObject data = change.beforeEntity() == null ? null
-                    : JsonParser.parseString(new String(change.beforeEntity(), StandardCharsets.UTF_8)).getAsJsonObject();
-            cells.put(key(change.x(), change.y(), change.z()), new Cell(change.before(), data));
-            restored.add(change.x(), change.y(), change.z(), 0);
+    @Override public synchronized List<Restore.Result> restore(List<Restore.Move> moves, boolean keep) {
+        List<Restore.Result> results = new ArrayList<>(moves.size());
+        for (Restore.Move move : moves) {
+            Cell current = cell(move.x(), move.y(), move.z());
+            Restore.Outcome outcome = current.state.equals(move.expect()) ? Restore.Outcome.RESTORED
+                    : current.state.equals(move.target()) ? Restore.Outcome.UNCHANGED
+                    : keep ? Restore.Outcome.SKIPPED : Restore.Outcome.OVERRIDDEN;
+            results.add(new Restore.Result(outcome, current.state, outcome == Restore.Outcome.SKIPPED ? null : bytes(current.data)));
+            if (outcome != Restore.Outcome.RESTORED && outcome != Restore.Outcome.OVERRIDDEN) continue;
+            JsonObject data = move.targetEntity() == null ? null
+                    : JsonParser.parseString(new String(move.targetEntity(), StandardCharsets.UTF_8)).getAsJsonObject();
+            cells.put(key(move.x(), move.y(), move.z()), new Cell(move.target(), data));
         }
-        return new Restore(restored, skipped, skippedTotal);
+        return results;
     }
 
     /** The data of the cell, or null; the world's whole block entity in a real world. */

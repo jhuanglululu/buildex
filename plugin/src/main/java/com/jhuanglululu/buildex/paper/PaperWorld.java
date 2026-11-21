@@ -141,9 +141,9 @@ final class PaperWorld implements WorldAccess {
         return edits.write(world(), write);
     }
 
-    @Override public Restore restore(List<Change> changes, int keepSkipped) {
-        if (edits == null) throw new ProtocolError("fawe_required", "Undo needs FastAsyncWorldEdit on the server.");
-        return edits.restore(world(), changes, keepSkipped);
+    @Override public List<Restore.Result> restore(List<Restore.Move> moves, boolean keep) {
+        if (edits == null) throw new ProtocolError("fawe_required", "Undo and redo need FastAsyncWorldEdit on the server.");
+        return edits.restore(world(), moves, keep);
     }
 
     /** The Bukkit world, looked up on the server thread. */
