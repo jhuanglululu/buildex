@@ -1,26 +1,7 @@
 """`buildex log`, `diff` and `undo` against the fake plugin."""
-import os
-import time
-
-import pytest
-
 from buildex.cli import main
 
 ORIGIN = ["--origin", "100", "64", "-20"]
-
-
-@pytest.fixture
-def tokyo():
-    """Local time is Asia/Tokyo (UTC+9, no daylight saving)."""
-    saved = os.environ.get("TZ")
-    os.environ["TZ"] = "Asia/Tokyo"
-    time.tzset()
-    yield
-    if saved is None:
-        del os.environ["TZ"]
-    else:
-        os.environ["TZ"] = saved
-    time.tzset()
 
 
 def _out(capsys):

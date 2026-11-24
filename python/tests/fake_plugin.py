@@ -73,6 +73,11 @@ class FakePlugin:
         # op -> ("result", value) or ("error", error object): canned replies for operations
         # whose semantics the fake does not model (worktrees).
         self._scripted = {}
+        # Entity records captures include; when true, the next capture's first frame is sent
+        # with one byte changed after hashing.
+        self.entities = []
+        self.corrupt_next_capture = False
+        self._captures = 0
         self._server = serve(self._handle, "127.0.0.1", 0, max_size=None)
         self.url = f"ws://127.0.0.1:{self._server.socket.getsockname()[1]}/buildex"
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
@@ -136,15 +141,54 @@ class FakePlugin:
             raise _Refused("worktree_not_found",
                            f"No worktree is named {branch!r}; worktrees arrive in a later version.")
 
+    def _section(self, sx, sy, sz):
+        """(hash, bytes, states) of one section of the world."""
+        cells = [self.world.get((sx * 16 + x, sy * 16 + y, sz * 16 + z), AIR)
+                 for y in range(16) for z in range(16) for x in range(16)]
+        data = encode_section(cells)
+        return hashlib.sha256(data).digest()[:16].hex(), data, set(cells)
+
     def _get_sections(self, params):
         self._check_branch(params["branch"])
         frames = []
-        for sx, sy, sz in params["at"]:
-            cells = [self.world.get((sx * 16 + x, sy * 16 + y, sz * 16 + z), AIR)
-                     for y in range(16) for z in range(16) for x in range(16)]
-            data = encode_section(cells)
-            frames.append(hashlib.sha256(data).digest()[:16].hex().encode() + data)
+        for at in params["at"]:
+            hash, data, _ = self._section(*at)
+            frames.append(hash.encode() + data)
         return {"sent": len(frames)}, frames
+
+    def _capture(self, params):
+        self._check_branch(params["branch"])
+        x1, y1, z1, x2, y2, z2 = params["box"]
+        have = set(params["have"])
+        sections, frames, states = [], [], set()
+        for sy in range(max(y1, self.min_y) >> 4, (min(y2, self.max_y) >> 4) + 1):
+            for sz in range(z1 >> 4, (z2 >> 4) + 1):
+                for sx in range(x1 >> 4, (x2 >> 4) + 1):
+                    hash, data, cells = self._section(sx, sy, sz)
+                    sections.append({"at": [sx, sy, sz], "hash": hash})
+                    states |= cells
+                    if hash not in have:
+                        frames.append(hash.encode() + data)
+        self._captures += 1
+        result = {
+            "world": self.world_name, "branch": params["branch"], "box": params["box"],
+            "captured_at": f"2026-11-16T07:{self._captures:02d}:00Z", "minecraft_version": "26.3",
+            "sections": sections,
+            "states": {state: {"shade_brightness": 1.0, "collision_full": state != AIR,
+                               "solid_render": state != AIR, "light_dampening": 0 if state == AIR else 15,
+                               "light_emission": 0, "emissive_rendering": False,
+                               "dynamic_shape": False} for state in sorted(states)}}
+        if self.entities:
+            data = json.dumps(self.entities).encode()
+            hash = hashlib.sha256(data).digest()[:16].hex()
+            result["entities"] = hash
+            if hash not in have:
+                frames.append(hash.encode() + data)
+        if self.corrupt_next_capture and frames:
+            self.corrupt_next_capture = False
+            frames[0] = frames[0][:-1] + bytes([frames[0][-1] ^ 1])
+        result["sent"] = len(frames)
+        return result, frames
 
     def _commit(self, params):
         self._check_branch(params["branch"])

@@ -148,6 +148,27 @@ class Client:
             sections.append(_section.decode(data))
         return sections
 
+    def capture(self, branch, box, have):
+        """Capture a box: returns (result, frames). `frames` yields (hash, bytes) for each of
+        the result's `sent` binary frames, each hash checked against its bytes; it must be
+        exhausted before the next request."""
+        result = self.request("capture", {"branch": branch, "box": list(box), "have": list(have)})
+        sent = result.get("sent")
+        if type(sent) is not int or sent < 0:
+            raise BuildexError(f"The plugin's capture reply has sent={sent!r}; expected a count")
+
+        def frames():
+            for _ in range(sent):
+                frame = self._binary("capture")
+                if len(frame) < 32:
+                    raise BuildexError(f"A capture frame has only {len(frame)} bytes")
+                hash, data = frame[:32].decode("ascii", "replace"), bytes(frame[32:])
+                if _section.section_hash(data) != hash:
+                    raise BuildexError(f"A capture frame names hash {hash}, but its bytes hash "
+                                       f"to {_section.section_hash(data)}; nothing was saved")
+                yield hash, data
+        return result, frames()
+
     def commit(self, branch, kind, label, origin, states, cells, reads, data=None, request_id=None):
         """Commit staged cells as one checkpoint and return it.
 

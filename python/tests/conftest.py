@@ -1,4 +1,6 @@
+import os
 import textwrap
+import time
 
 import pytest
 
@@ -27,3 +29,17 @@ def run(tmp_path):
         script.write_text(textwrap.dedent(source))
         return main(["run", str(script), *args])
     return run
+
+
+@pytest.fixture
+def tokyo():
+    """Local time is Asia/Tokyo (UTC+9, no daylight saving)."""
+    saved = os.environ.get("TZ")
+    os.environ["TZ"] = "Asia/Tokyo"
+    time.tzset()
+    yield
+    if saved is None:
+        del os.environ["TZ"]
+    else:
+        os.environ["TZ"] = saved
+    time.tzset()

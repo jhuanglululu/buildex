@@ -96,6 +96,19 @@ def _parser():
         description="Write NAME's blocks to main as one checkpoint. With any conflict against "
                     "main, nothing is applied and the conflicts are listed.",
     ).add_argument("name", metavar="NAME")
+
+    capture = commands.add_parser(
+        "capture", help="capture a box, or list or remove captures",
+        usage="buildex capture NAME --box X1 Y1 Z1 X2 Y2 Z2 [--worktree NAME]\n"
+              "       buildex capture list\n"
+              "       buildex capture remove NAME",
+        description="Capture a box of a branch under NAME into .buildex/, replacing any "
+                    "capture of that name. Only sections not stored yet are downloaded.")
+    capture.add_argument("name", metavar="NAME")
+    capture.add_argument("target", nargs="?", help=argparse.SUPPRESS)
+    capture.add_argument("--box", type=int, nargs=6, metavar=("X1", "Y1", "Z1", "X2", "Y2", "Z2"),
+                         help="two inclusive corners in absolute world coordinates")
+    _worktree(capture)
     return parser
 
 
@@ -142,6 +155,24 @@ def _connect(options):
     return 0
 
 
+def _capture(parser, options):
+    from . import _capture
+    if options.name == "list":
+        if options.target is not None or options.box is not None:
+            parser.error("`buildex capture list` takes no other arguments")
+        return _capture.list_()
+    if options.name == "remove":
+        if options.target is None or options.box is not None:
+            parser.error("usage: buildex capture remove NAME")
+        return _capture.remove(options.target)
+    if options.target is not None:
+        parser.error(f"unexpected argument {options.target!r}; "
+                     f"usage: buildex capture NAME --box X1 Y1 Z1 X2 Y2 Z2")
+    if options.box is None:
+        parser.error("buildex capture NAME needs --box X1 Y1 Z1 X2 Y2 Z2")
+    return _capture.capture(options.name, options.box, options.worktree)
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else list(argv)
     script_args = []
@@ -165,6 +196,8 @@ def main(argv=None):
             if options.command == "undo":
                 return _history.undo(options.worktree, options.count, options.keep)
             return _history.redo(options.worktree, options.count, options.keep)
+        if options.command == "capture":
+            return _capture(parser, options)
         if options.command == "worktree":
             from . import _worktree
             if options.action == "create":
