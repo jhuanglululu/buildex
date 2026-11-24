@@ -211,9 +211,7 @@ public final class ProtocolServer implements AutoCloseable {
                     guarded(session, id, () -> onQueue(session, id, message, extra));
                 } else {
                     reply(session, id, null, new ProtocolError("unknown_op", "Unknown op \"" + op
-                            + "\"; this plugin serves hello, catalog, get_sections, capture, commit, log, diff, undo, redo, worktree_create,"
-                            + " worktree_list, worktree_remove, worktree_conflicts, worktree_yield, worktree_sync, worktree_merge, players,"
-                            + " region_put, region_list, region_remove, annotation_put, annotation_list, annotation_remove and tell."),
+                            + "\"; the client is likely newer than this plugin (" + backend.pluginVersion() + "), so update the plugin."),
                             List.of());
                 }
             }
@@ -309,7 +307,10 @@ public final class ProtocolServer implements AutoCloseable {
                     if (closed) throw stopping();
                     CommitRequest request = CommitReader.read(message);
                     Checkpoint checkpoint = WorktreeOps.commit(worktrees, history, world, request, clock);
-                    reply(session, id, Map.of("checkpoint", checkpoint), null, List.of());
+                    // A commit that changed nothing answers {"checkpoint": null}.
+                    Map<String, Object> result = new LinkedHashMap<>();
+                    result.put("checkpoint", checkpoint);
+                    reply(session, id, result, null, List.of());
                 });
             } finally {
                 queuedCommitBytes.addAndGet(-bytes);
@@ -359,7 +360,7 @@ public final class ProtocolServer implements AutoCloseable {
     /** The world {@code hello} selected, as the backend has it now. */
     private WorldAccess world(Session session) {
         String name = session.world;
-        if (name == null) throw new ProtocolError("hello_required", "Send hello with the protocol and world first.");
+        if (name == null) throw new ProtocolError("hello_required", "This connection has not chosen a world yet; choose the protocol and world first.");
         List<WorldAccess> worlds = backend.worlds();
         return worlds.stream().filter(each -> each.name().equals(name)).findFirst()
                 .orElseThrow(() -> worldNotFound(name, worlds));

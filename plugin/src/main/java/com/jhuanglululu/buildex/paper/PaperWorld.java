@@ -243,7 +243,7 @@ final class PaperWorld implements WorldAccess {
     }
 
     private ProtocolError notLoaded() {
-        return new ProtocolError("world_not_found", "World \"" + name + "\" is no longer loaded; send hello again.");
+        return new ProtocolError("world_not_found", "World \"" + name + "\" is no longer loaded on the server; try again once it is loaded.");
     }
 
     private static ProtocolError unavailable() {

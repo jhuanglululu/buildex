@@ -20,7 +20,8 @@ final class Branches {
         Worktree worktree = worktrees.get(world.name(), name);
         if (worktree == null) {
             throw new ProtocolError("worktree_not_found", "Worktree \"" + name + "\" not found in world " + world.name()
-                    + "; worktree_list names the worktrees, or use the branch \"main\".");
+                    + ProtocolError.existing("worktrees", worktrees.list(world.name()).stream().map(Worktree::name).toList())
+                    + " The world itself is the branch \"main\".");
         }
         return worktree;
     }

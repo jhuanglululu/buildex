@@ -108,7 +108,7 @@ public final class PaperPlayers implements Players {
 
     private World world(String name) {
         World world = plugin.getServer().getWorld(name);
-        if (world == null) throw new ProtocolError("world_not_found", "World \"" + name + "\" is no longer loaded; send hello again.");
+        if (world == null) throw new ProtocolError("world_not_found", "World \"" + name + "\" is no longer loaded on the server; try again once it is loaded.");
         return world;
     }
 

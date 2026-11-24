@@ -81,12 +81,21 @@ class CommitsTest {
     }
 
     @Test
-    void aCommitThatChangesNothingIsStillACheckpointWithoutABox() {
-        Checkpoint checkpoint = commit(request(List.of("minecraft:air"), new int[][] {{0, 70, 0, 0}}, new int[0][]));
-        assertEquals(0, checkpoint.placed());
-        assertNull(checkpoint.box());
-        assertEquals(Map.of(), checkpoint.palette());
-        assertEquals("cp-2", commit(request(List.of("minecraft:stone"), new int[][] {{0, 70, 0, 0}}, new int[0][])).id());
+    void aCommitThatChangesNothingRecordsNothingSoRedoStillWorksAndNoIdIsUsed() {
+        assertEquals("cp-1", commit(request(List.of("minecraft:stone"), new int[][] {{0, 70, 0, 0}}, new int[0][])).id());
+        HistoryOps.undo(world, store, "main", JsonParser.parseString("{\"count\":1}").getAsJsonObject());
+        assertEquals("minecraft:air", world.stateAt(0, 70, 0));
+
+        // Air where there is air, and a read that holds: nothing changes.
+        CommitRequest empty = request(List.of("minecraft:air"), new int[][] {{0, 70, 0, 0}}, new int[][] {{1, 70, 0, 0}});
+        assertNull(commit(empty));
+        assertNull(store.find(empty.request_id()));
+        assertEquals(List.of(), store.checkpoints());
+        assertEquals(List.of("cp-1"), store.undone().stream().map(Checkpoint::id).toList());
+
+        HistoryOps.redo(world, store, "main", JsonParser.parseString("{\"count\":1}").getAsJsonObject());
+        assertEquals("minecraft:stone", world.stateAt(0, 70, 0));
+        assertEquals("cp-2", commit(request(List.of("minecraft:dirt"), new int[][] {{0, 70, 0, 0}}, new int[0][])).id());
     }
 
     @Test
@@ -113,7 +122,7 @@ class CommitsTest {
                 failure.getMessage());
         assertEquals("minecraft:air", world.stateAt(0, 70, 0));
         // Nothing recorded, so the next checkpoint is still cp-1.
-        assertEquals("cp-1", commit(request(List.of("minecraft:air"), new int[0][], new int[][] {{0, 70, 0, 0}})).id());
+        assertEquals("cp-1", commit(request(List.of("minecraft:stone"), new int[][] {{0, 70, 0, 0}}, new int[0][])).id());
     }
 
     @Test

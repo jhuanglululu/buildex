@@ -2,6 +2,7 @@ package com.jhuanglululu.buildex.protocol;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -36,4 +37,19 @@ public final class ProtocolError extends RuntimeException {
     public Map<String, Object> details() { return details; }
 
     static ProtocolError invalidParams(String message) { return new ProtocolError("invalid_params", message); }
+
+    /** Names listed in a not-found message before the rest are only counted. */
+    private static final int NAMES_LISTED = 8;
+
+    /**
+     * The end of a not-found message, from {@code "; "} to the full stop: {@code ; existing
+     * regions: a, b.}, {@code ; existing regions include a, ... (12 in all).} or {@code ; the
+     * world has no regions.}, for {@code plural} {@code regions}.
+     */
+    public static String existing(String plural, List<String> names) {
+        if (names.isEmpty()) return "; the world has no " + plural + ".";
+        if (names.size() <= NAMES_LISTED) return "; existing " + plural + ": " + String.join(", ", names) + ".";
+        return "; existing " + plural + " include " + String.join(", ", names.subList(0, NAMES_LISTED)) + " (" + names.size()
+                + " in all).";
+    }
 }

@@ -32,7 +32,9 @@ final class Commits {
 
     /**
      * Returns the checkpoint in the branch's log recorded with the request's {@code request_id}
-     * without touching the world; otherwise checks the request, writes it and records a new checkpoint.
+     * without touching the world; otherwise checks the request, writes it and records a new
+     * checkpoint. Returns null, recording nothing, when the write changed no cell: no id is used,
+     * the {@code request_id} is not kept, and the branch's undone checkpoints stay redoable.
      */
     static Checkpoint commit(WorldAccess world, CheckpointStore store, CommitRequest request, Supplier<Instant> clock) {
         Checkpoint existing = store.find(request.request_id());
@@ -49,6 +51,7 @@ final class Commits {
         }
         Write write = lastOfEachPosition(request);
         List<Change> changes = world.write(write);
+        if (changes.isEmpty()) return null;
         String time = clock.get().truncatedTo(ChronoUnit.SECONDS).toString();
         return store.add(id -> checkpoint(id, request, time, changes), changes);
     }

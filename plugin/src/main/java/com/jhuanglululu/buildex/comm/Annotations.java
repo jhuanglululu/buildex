@@ -42,9 +42,10 @@ public final class Annotations {
 
     /** Throws {@code annotation_not_found} when there is no such annotation, also an expired one. */
     public synchronized void remove(String world, String id) {
-        if (live(world, clock.get()).remove(id) == null) {
+        Map<String, Annotation> annotations = live(world, clock.get());
+        if (annotations.remove(id) == null) {
             throw new ProtocolError("annotation_not_found", "Annotation \"" + id + "\" not found in world " + world
-                    + "; it may have expired. annotation_list names the annotations.");
+                    + " (it may have expired)" + ProtocolError.existing("annotations", List.copyOf(annotations.keySet())));
         }
     }
 

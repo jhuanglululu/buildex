@@ -82,7 +82,7 @@ public final class Regions {
         Map<String, Region> next = new TreeMap<>(of(world));
         if (next.remove(name) == null) {
             throw new ProtocolError("region_not_found", "Region \"" + name + "\" not found in world " + world
-                    + "; region_list names the regions.");
+                    + ProtocolError.existing("regions", List.copyOf(next.keySet())));
         }
         save(world, next);
     }

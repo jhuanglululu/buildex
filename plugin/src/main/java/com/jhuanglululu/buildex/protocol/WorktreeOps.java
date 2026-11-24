@@ -74,14 +74,13 @@ final class WorktreeOps {
         return value.getAsBoolean();
     }
 
-    /** A commit to {@code main} or a worktree, which a new checkpoint on a worktree leaves unmerged. */
+    /**
+     * A commit to {@code main} or a worktree, which a new checkpoint on a worktree leaves
+     * unmerged; null, with nothing recorded and {@code merged_at} kept, when it changed no cell.
+     */
     static Checkpoint commit(Worktrees worktrees, History history, WorldAccess world, CommitRequest request, Supplier<Instant> clock) {
         WorldAccess view = Branches.view(worktrees, world, request.branch());
         CheckpointStore store = history.store(world.name(), request.branch());
-        if (!Branches.MAIN.equals(request.branch()) && store.find(request.request_id()) == null) {
-            // Cleared first, so a failure afterwards can leave it cleared but never wrongly set.
-            Branches.worktree(worktrees, world, request.branch()).changed();
-        }
         return Commits.commit(view, store, request, clock);
     }
 
@@ -184,8 +183,8 @@ final class WorktreeOps {
             details.put("box", Conflicts.box(conflicts));
             details.put("items", items(conflicts.subList(0, Math.min(CONFLICT_ITEMS, conflicts.size()))));
             throw new ProtocolError("conflicts", "Worktree \"" + worktree.name() + "\" has " + conflicts.size()
-                    + (conflicts.size() == 1 ? " conflict" : " conflicts") + " with main; resolve them with worktree_yield,"
-                    + " worktree_sync or a script, then merge again.", details);
+                    + (conflicts.size() == 1 ? " conflict" : " conflicts") + " with main; resolve them by yielding to main,"
+                    + " syncing or running a script, then merge again.", details);
         }
         List<Overlay.Located> differing = new ArrayList<>();
         for (Overlay.Located each : entries) {
@@ -214,6 +213,10 @@ final class WorktreeOps {
         CommitRequest request = new CommitRequest(Branches.MAIN, requestId, "merge", worktree.name(), List.of(minX, minY, minZ),
                 states, cells, data, new CellList());
         Checkpoint checkpoint = Commits.commit(world, store, request, clock);
+        if (checkpoint == null) {
+            throw new ProtocolError("nothing_to_merge", "Main already holds every block of worktree \"" + worktree.name()
+                    + "\"; there is nothing to merge.");
+        }
         worktree.merged(checkpoint.id());
         return Map.of("checkpoint", checkpoint);
     }

@@ -192,6 +192,9 @@ class MergeTest {
         assertEquals("cp-3", worktree("w").mergedAt());
         assertEquals(STONE, main.stateAt(0, 70, 0));
         assertEquals("nothing_to_merge", assertThrows(ProtocolError.class, () -> merge("w", UUID.randomUUID().toString())).code());
+        // A worktree commit that changes no cell records nothing and leaves it merged.
+        assertNull(commit("w", STONE, new int[] {0, 70, 0}));
+        assertEquals("cp-3", worktree("w").mergedAt());
 
         // A new worktree checkpoint unmerges it, and the next merge writes only the new cell.
         commit("w", DIRT, new int[] {7, 70, 0});

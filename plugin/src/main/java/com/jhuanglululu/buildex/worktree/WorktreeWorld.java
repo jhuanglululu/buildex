@@ -108,6 +108,7 @@ final class WorktreeWorld implements WorldAccess {
     /**
      * Checks {@code reads} against what the worktree shows, then sets an entry for every cell
      * whose block differs from what it shows. A new entry's base is the block {@code main} holds.
+     * When any entry changes, the worktree is no longer merged.
      */
     @Override public List<Change> write(Write write) {
         Prepared prepared = main.prepare(write);
@@ -131,6 +132,8 @@ final class WorktreeWorld implements WorldAccess {
             edits.add(new Overlay.Edit(x, y, z, entry));
             changes.add(new Change(x, y, z, shown.state(), next.state(), side(old), side(entry)));
         }
+        // Cleared before the overlay changes, so a failure afterwards can leave it cleared but never wrongly set.
+        if (!edits.isEmpty()) worktree.changed();
         overlay.apply(edits);
         return changes;
     }
