@@ -16,7 +16,7 @@ import simd
 final class SectionMesher: @unchecked Sendable {
   /// Bumped whenever what a job writes changes, so cached meshes of another version are not
   /// reused.
-  static let meshVersion: UInt32 = 1
+  static let meshVersion: UInt32 = 2
 
   let record: SnapshotRecord
   let assets: AssetCache
@@ -1451,15 +1451,21 @@ private struct Cells {
     let emission =
       properties?.lightEmission
       ?? (flags & (Tables.lava | Tables.lavaCauldron) != 0 ? 15 : 0)
+    let cell = SIMD3(
+      p.x + Int(quad.lightCell.x), p.y + Int(quad.lightCell.y), p.z + Int(quad.lightCell.z))
+    // A face that looks out of the capture (past its box, or into a section it lacks) shows a
+    // cut through the world, whose light beyond is unknown: it is lit as open sky, so cut
+    // ground reads as ground, not as a dark fault.
+    let cut =
+      index(cell).map { states[$0] == 0 || !core.contains(x: cell.x, y: cell.y, z: cell.z) }
+      ?? false
     if quad.fluid != 0 {
       let vertical = sample(SIMD3(p.x, p.y + (quad.facesDown ? -1 : 1), p.z)) ?? own
       return UInt8(
-        max(Int(own >> 4), Int(vertical >> 4)) * 16
+        (cut ? 15 : max(Int(own >> 4), Int(vertical >> 4))) * 16
           + max(emission, Int(own & 15), Int(vertical & 15)))
     }
-    let cell = SIMD3(
-      p.x + Int(quad.lightCell.x), p.y + Int(quad.lightCell.y), p.z + Int(quad.lightCell.z))
-    let neighbor = sample(cell) ?? own
+    let neighbor = cut ? 15 << 4 | own & 15 : sample(cell) ?? own
     return UInt8(Int(neighbor >> 4) * 16 + max(emission, Int(neighbor & 15)))
   }
 

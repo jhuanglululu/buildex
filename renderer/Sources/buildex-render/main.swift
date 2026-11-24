@@ -165,8 +165,8 @@ do {
     let t = pictures.timings
     let lines = String(
       format:
-        "timing: first picture %.3f s after main; total %.3f s; context %.3f, reading %.3f, meshing %.3f, drawing %.3f, encoding %.3f; %d section files decoded, %d section meshes built\n",
-      first ?? 0, Date().timeIntervalSince(launched), t.context, t.reading, t.meshing, t.drawing,
+        "timing: first picture %.3f s after main; total %.3f s; context %.3f, reading %.3f (light %.4f), meshing %.3f, drawing %.3f, encoding %.3f; %d section files decoded, %d section meshes built\n",
+      first ?? 0, Date().timeIntervalSince(launched), t.context, t.reading, t.lighting, t.meshing, t.drawing,
       t.encoding, t.sectionsDecoded, t.sectionsMeshed)
     FileHandle.standardError.write(Data(lines.utf8))
   }

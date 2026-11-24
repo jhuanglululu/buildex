@@ -19,7 +19,10 @@ final class CaptureStore {
   /// 26 × 25 × 26 sections.
   static let maximumGrid = (x: 26, y: 25, z: 26)
 
-  init(directory: URL, light: LightEngine = FullSkyLight()) {
+  /// Seconds the light engine took so far.
+  private(set) var lightSeconds = 0.0
+
+  init(directory: URL, light: LightEngine = ComputedLight()) {
     self.directory = directory
     self.light = light
   }
@@ -102,7 +105,9 @@ final class CaptureStore {
     }
     let input = LightInput(
       origin: origin, dims: dims, blocks: grid.map { $0.0 }, states: domain.states)
+    let lit = Date()
     let lights = light.light(input)
+    lightSeconds += Date().timeIntervalSince(lit)
     guard lights.count == grid.count else {
       throw Failure(reason: "The light engine lit \(lights.count) of \(grid.count) sections.")
     }

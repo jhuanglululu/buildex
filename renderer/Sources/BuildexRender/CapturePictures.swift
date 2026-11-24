@@ -35,6 +35,8 @@ public final class CapturePictures {
     public var context = 0.0
     /// Reading manifests, section files and entities, and lighting them.
     public var reading = 0.0
+    /// Working out the light of captures (part of `reading`).
+    public var lighting = 0.0
     /// Meshing sections and uploading meshes and their textures (read from the assets as they
     /// are first named).
     public var meshing = 0.0
@@ -105,6 +107,7 @@ public final class CapturePictures {
     }
     let record = try store.record(manifest, name: name, path: url.path)
     timings.sectionsDecoded = store.decodedCount
+    timings.lighting = store.lightSeconds
     return Capture(name: name, record: record)
   }
 
@@ -124,7 +127,8 @@ public final class CapturePictures {
     let render: RenderCamera
     switch camera {
     case .view(let view):
-      render = view.pose(box: capture.record.coreBounds).camera(fov: PictureView.fieldOfView)
+      render = view.pose(box: capture.record.coreBounds, aspect: Double(width) / Double(height))
+        .camera(fov: PictureView.fieldOfView)
     case .pose(let eye, let target, let fov):
       guard fov.isFinite, fov > 0, fov < 180 else {
         throw Failure(reason: "The field of view \(fov) is not between 0 and 180 degrees.")

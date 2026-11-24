@@ -399,14 +399,16 @@ enum MetalShaders {
       } else {
         float mixAmount = pow(max(0.0, direction.y), 0.35);
         color = sky.horizon.rgb * (1 - mixAmount) + sky.top.rgb * mixAmount;
-        if (direction.y < -0.05) { color = sky.horizon.rgb * max(0.12, 1 + direction.y); }
+        // Below the horizon the horizon's colour, not a darkening void.
         float3 s = sky.sunDirection.xyz;
         float sunset = max(0.0, 1 - abs(s.y) * 4)
           * pow(max(0.0, dot(direction, float3(s.x, 0, 0))), 4.0)
           * max(0.0, 1 - abs(direction.y) * 3) * (1 - sky.rain);
         color = color * (1 - sunset * 0.7) + float3(1, 0.32, 0.06) * sunset * 0.7;
-        color += celestial(direction, s, sun, 0.3, sky.rain);
-        color += celestial(direction, -s, moon, 0.2, sky.rain);
+        if (direction.y > 0) {
+          color += celestial(direction, s, sun, 0.3, sky.rain);
+          color += celestial(direction, -s, moon, 0.2, sky.rain);
+        }
         float longitude = atan2(direction.z, direction.x);
         float latitude = asin(direction.y);
         int sx = int(floor((longitude + M_PI_F) * 220));

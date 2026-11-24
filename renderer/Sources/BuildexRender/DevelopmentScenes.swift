@@ -4,11 +4,15 @@ import Foundation
 /// pictures can be taken without a server. For development only: the render properties of
 /// their states are approximations of the server's, not read from it.
 public enum DevelopmentScenes {
-  public static let names = ["blocks", "shapes", "details"]
+  public static let names = [
+    "blocks", "shapes", "details", "room", "shade", "lamp", "terrain",
+  ]
 
   struct Scene {
     var box: [Int]
     var blocks: [SIMD3<Int>: String] = [:]
+    /// The state of cells `blocks` does not name; nil leaves them air.
+    var generated: ((SIMD3<Int>) -> String?)? = nil
     var data: [SIMD3<Int>: [String: Any]] = [:]
     var entities: [[String: Any]] = []
   }
@@ -31,8 +35,9 @@ public enum DevelopmentScenes {
           var index = ["minecraft:air": UInt16(0)]
           var cells = [UInt16](repeating: 0, count: 4096)
           var entities: [Int: BlockEntityData] = [:]
-          for (p, state) in scene.blocks where p.x >> 4 == sx && p.y >> 4 == sy && p.z >> 4 == sz {
-            let cell = (p.y & 15) << 8 | (p.z & 15) << 4 | (p.x & 15)
+          for cell in 0..<4096 {
+            let p = SIMD3(sx * 16 + (cell & 15), sy * 16 + (cell >> 8), sz * 16 + ((cell >> 4) & 15))
+            guard let state = scene.blocks[p] ?? scene.generated?(p) else { continue }
             if index[state] == nil {
               index[state] = UInt16(names.count)
               names.append(state)
@@ -92,8 +97,9 @@ public enum DevelopmentScenes {
     let cubes = [
       "stone", "grass_block", "dirt", "oak_planks", "bricks", "cobblestone", "gold_block",
       "diamond_block", "oak_log", "glowstone", "stone_bricks", "sandstone", "white_wool",
+      "sand", "gravel", "deepslate", "coal_ore",
     ]
-    let emission = ["glowstone": 15, "torch": 14, "lantern": 15][name] ?? 0
+    let emission = ["glowstone": 15, "torch": 14, "wall_torch": 14, "lantern": 15][name] ?? 0
     if cubes.contains(name) || state.contains("type=double") {
       return .init(
         shadeBrightness: 0.2, collisionFull: true, solidRender: true, lightDampening: 15,
@@ -120,6 +126,10 @@ public enum DevelopmentScenes {
     case "blocks": return blocks()
     case "shapes": return shapes()
     case "details": return details()
+    case "room": return room()
+    case "shade": return shade()
+    case "lamp": return lamp()
+    case "terrain": return terrain()
     default: return nil
     }
   }
@@ -211,6 +221,114 @@ public enum DevelopmentScenes {
         "equipment": ["HEAD": "minecraft:diamond_helmet", "CHEST": "minecraft:iron_chestplate"],
       ]
     ]
+    return scene
+  }
+
+  /// A hollow box of `wall` from `low` to `high` (inclusive), its inside left air.
+  static func shell(_ scene: inout Scene, _ wall: String, _ low: SIMD3<Int>, _ high: SIMD3<Int>) {
+    for x in low.x...high.x {
+      for y in low.y...high.y {
+        for z in low.z...high.z
+        where x == low.x || x == high.x || y == low.y || y == high.y || z == low.z || z == high.z {
+          scene.blocks[SIMD3(x, y, z)] = wall
+        }
+      }
+    }
+  }
+
+  // A closed stone-brick room on grass, 26 by 26 inside and four high, with a doorway in the
+  // middle of its south wall and a torch on the floor in its north-west corner. The far corners
+  // are out of reach of both.
+  static func room() -> Scene {
+    var scene = Scene(box: [0, 64, 0, 31, 72, 31])
+    floor(&scene, "minecraft:grass_block[snowy=false]", y: 64, size: 32)
+    shell(&scene, "minecraft:stone_bricks", SIMD3(2, 64, 2), SIMD3(29, 69, 29))
+    for x in 3...28 {
+      for z in 3...28 { scene.blocks[SIMD3(x, 64, z)] = "minecraft:oak_planks" }
+    }
+    scene.blocks[SIMD3(15, 65, 29)] = "minecraft:air"
+    scene.blocks[SIMD3(15, 66, 29)] = "minecraft:air"
+    scene.blocks[SIMD3(4, 65, 4)] = "minecraft:torch"
+    return scene
+  }
+
+  // Shade: four roofs, each 13 by 13 and three blocks above a sand floor on posts: stone (takes
+  // all light), glass (none), leaves and water (as their dampening says).
+  static func shade() -> Scene {
+    var scene = Scene(box: [0, 64, 0, 31, 69, 31])
+    floor(&scene, "minecraft:sand", y: 64, size: 32)
+    let roofs = [
+      "minecraft:stone", "minecraft:glass",
+      "minecraft:oak_leaves[distance=1,persistent=true,waterlogged=false]",
+      "minecraft:water[level=0]",
+    ]
+    for (i, roof) in roofs.enumerated() {
+      let x0 = 1 + (i % 2) * 16
+      let z0 = 1 + (i / 2) * 16
+      for x in x0..<(x0 + 13) {
+        for z in z0..<(z0 + 13) { scene.blocks[SIMD3(x, 68, z)] = roof }
+      }
+      for (x, z) in [(x0, z0), (x0 + 12, z0), (x0, z0 + 12), (x0 + 12, z0 + 12)] {
+        for y in 65...67 { scene.blocks[SIMD3(x, y, z)] = "minecraft:oak_log[axis=y]" }
+      }
+    }
+    return scene
+  }
+
+  // A sealed room with no opening, lit only by a glowstone block and a lantern.
+  static func lamp() -> Scene {
+    var scene = Scene(box: [0, 64, 0, 15, 72, 15])
+    floor(&scene, "minecraft:grass_block[snowy=false]", y: 64, size: 16)
+    shell(&scene, "minecraft:stone_bricks", SIMD3(2, 64, 2), SIMD3(13, 70, 13))
+    for x in 3...12 {
+      for z in 3...12 { scene.blocks[SIMD3(x, 64, z)] = "minecraft:white_wool" }
+    }
+    scene.blocks[SIMD3(4, 65, 4)] = "minecraft:glowstone"
+    scene.blocks[SIMD3(11, 65, 10)] = "minecraft:lantern[hanging=false,waterlogged=false]"
+    return scene
+  }
+
+  // Terrain-like ground over 10 × 8 × 10 sections: rolling hills of grass, dirt and stone, sea
+  // water below y 62, a tunnel through the stone lit by glowstone, and a few trees.
+  static func terrain() -> Scene {
+    var scene = Scene(box: [0, 0, 0, 159, 127, 159])
+    func surface(_ x: Int, _ z: Int) -> Int {
+      let a = sin(Double(x) / 13) * 9 + cos(Double(z) / 17) * 7
+      let b = sin(Double(x + z) / 29) * 12
+      return 64 + Int((a + b).rounded())
+    }
+    var trees: [SIMD2<Int>] = []
+    for x in stride(from: 6, to: 154, by: 23) {
+      for z in stride(from: 9, to: 151, by: 19) where surface(x, z) > 64 {
+        trees.append(SIMD2(x, z))
+      }
+    }
+    for tree in trees {
+      let top = surface(tree.x, tree.y)
+      for y in (top + 1)...(top + 5) {
+        scene.blocks[SIMD3(tree.x, y, tree.y)] = "minecraft:oak_log[axis=y]"
+      }
+      for dx in -2...2 {
+        for dz in -2...2 {
+          for y in (top + 4)...(top + 6) where abs(dx) + abs(dz) < 4 && (dx != 0 || dz != 0 || y > top + 5) {
+            scene.blocks[SIMD3(tree.x + dx, y, tree.y + dz)] =
+              "minecraft:oak_leaves[distance=1,persistent=true,waterlogged=false]"
+          }
+        }
+      }
+    }
+    scene.generated = { p in
+      let top = surface(p.x, p.z)
+      // A tunnel along x at z 78 to 80, y 40 to 42, with glowstone in its floor.
+      if (78...80).contains(p.z), (40...42).contains(p.y) { return nil }
+      if (78...80).contains(p.z), p.y == 39, p.x % 12 == 0 { return "minecraft:glowstone" }
+      if p.y == 0 { return "minecraft:deepslate[axis=y]" }
+      if p.y < top - 3 { return p.y % 9 == 0 && (p.x + p.z) % 7 == 0 ? "minecraft:coal_ore" : "minecraft:stone" }
+      if p.y < top { return top <= 62 ? "minecraft:sand" : "minecraft:dirt" }
+      if p.y == top { return top <= 62 ? "minecraft:sand" : "minecraft:grass_block[snowy=false]" }
+      if p.y <= 61 { return "minecraft:water[level=0]" }
+      return nil
+    }
     return scene
   }
 }

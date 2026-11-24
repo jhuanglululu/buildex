@@ -11,8 +11,8 @@ public enum PictureView: String, CaseIterable, Sendable {
 
   /// The field of view of the named views, in degrees across the height.
   public static let fieldOfView = 70.0
-  /// How much room the box's bounding sphere is given round it.
-  static let margin = 1.1
+  /// The share of the picture's half-width and half-height the box may fill.
+  static let fill = 0.92
   /// How far the iso views look down, in degrees.
   static let isoPitch = 35.0
 
@@ -32,20 +32,49 @@ public enum PictureView: String, CaseIterable, Sendable {
     }
   }
 
-  /// Where the camera stands for `box`: the box's bounding sphere (centred on the middle of its
-  /// blocks, radius half its diagonal) fits the vertical field of view with a 10 percent margin,
-  /// so the camera stands `1.1 r / sin(fov / 2)` from the centre, looking at it along the view's
-  /// direction.
-  func pose(box: SnapshotBounds, fov: Double = PictureView.fieldOfView) -> CameraPose {
+  /// Where the camera stands for `box` in a picture of `aspect` (width ÷ height): turned to the
+  /// view's angles, as near as it can be with the eight corners of the box inside the picture
+  /// with a small margin, and moved sideways so their extremes sit at equal margins.
+  func pose(box: SnapshotBounds, aspect: Double, fov: Double = PictureView.fieldOfView)
+    -> CameraPose
+  {
+    let (yaw, pitch) = angles
+    let turn = CameraPose(position: .zero, yaw: yaw, pitch: pitch).camera(fov: fov).orientation
+    let right = SIMD3<Double>(turn.act([1, 0, 0]))
+    let up = SIMD3<Double>(turn.act([0, 1, 0]))
+    let forward = SIMD3<Double>(turn.act([0, 0, -1]))
     let center = SIMD3(
       Double(box.minX + box.maxX + 1) / 2, Double(box.minY + box.maxY + 1) / 2,
       Double(box.minZ + box.maxZ + 1) / 2)
-    let size = SIMD3(Double(box.width), Double(box.height), Double(box.depth))
-    let radius = 0.5 * simd_length(size)
-    let distance = Self.margin * radius / sin(fov / 2 * .pi / 180)
-    let (yaw, pitch) = angles
-    let look = CameraPose.direction(yaw: yaw, pitch: pitch)
-    return CameraPose(position: center - distance * look, yaw: yaw, pitch: pitch)
+    let low = SIMD3(Double(box.minX), Double(box.minY), Double(box.minZ))
+    let high = SIMD3(Double(box.maxX + 1), Double(box.maxY + 1), Double(box.maxZ + 1))
+    let corners = (0..<8).map { i in
+      SIMD3(i & 1 == 0 ? low.x : high.x, i & 2 == 0 ? low.y : high.y, i & 4 == 0 ? low.z : high.z)
+        - center
+    }
+    // A corner at (r, u) across and f along the view, seen from `distance` behind the centre,
+    // is in the picture when |r − shift| ≤ k (distance + f) for the half-width's k, and the same
+    // up the picture. Two corners fit together when the distance covers half their spread.
+    let vertical = tan(fov / 2 * .pi / 180) * Self.fill
+    let horizontal = vertical * aspect
+    let r = corners.map { simd_dot($0, right) }
+    let u = corners.map { simd_dot($0, up) }
+    let f = corners.map { simd_dot($0, forward) }
+    var distance = f.map { 1 - $0 }.max()!
+    for i in 0..<8 {
+      for j in 0..<8 {
+        distance = max(distance, ((r[i] - r[j]) / horizontal - f[i] - f[j]) / 2)
+        distance = max(distance, ((u[i] - u[j]) / vertical - f[i] - f[j]) / 2)
+      }
+    }
+    func shift(_ across: [Double], _ k: Double) -> Double {
+      let lowest = (0..<8).map { across[$0] - k * (distance + f[$0]) }.max()!
+      let highest = (0..<8).map { across[$0] + k * (distance + f[$0]) }.min()!
+      return (lowest + highest) / 2
+    }
+    let position =
+      center - distance * forward + shift(r, horizontal) * right + shift(u, vertical) * up
+    return CameraPose(position: position, yaw: yaw, pitch: pitch)
   }
 }
 
