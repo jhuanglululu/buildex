@@ -4,6 +4,7 @@ import sys
 
 from . import _config
 from ._client import Client
+from ._picture import VIEWS
 from .errors import BuildexError, PluginError
 
 
@@ -109,7 +110,49 @@ def _parser():
     capture.add_argument("--box", type=int, nargs=6, metavar=("X1", "Y1", "Z1", "X2", "Y2", "Z2"),
                          help="two inclusive corners in absolute world coordinates")
     _worktree(capture)
+
+    picture = commands.add_parser(
+        "picture", help="render captures",
+        usage="buildex picture CAPTURE... (--views LIST | --eye X Y Z --look-at X Y Z [--fov N]) "
+              "[--width N] [--height N]",
+        description="Render captures into .buildex/pictures/ and print the picture paths. "
+                    f"Views: {' '.join(VIEWS)}.")
+    picture.add_argument("captures", nargs="+", metavar="CAPTURE")
+    pose = picture.add_mutually_exclusive_group(required=True)
+    pose.add_argument("--views", metavar="LIST", help="comma-separated view names")
+    pose.add_argument("--eye", type=_number, nargs=3, metavar=("X", "Y", "Z"),
+                      help="camera position, absolute world coordinates")
+    picture.add_argument("--look-at", type=_number, nargs=3, metavar=("X", "Y", "Z"),
+                         help="point the camera looks at (with --eye)")
+    picture.add_argument("--fov", type=_number, metavar="N",
+                         help="vertical field of view in degrees (with --eye; default 70)")
+    picture.add_argument("--width", type=_positive, metavar="N", help="pixels (default 1024)")
+    picture.add_argument("--height", type=_positive, metavar="N", help="pixels (default 768)")
+
+    assets = commands.add_parser("assets", help="extract the vanilla assets the renderer reads")
+    assets_actions = assets.add_subparsers(dest="action", required=True, metavar="ACTION")
+    extract = assets_actions.add_parser(
+        "extract", help="extract the assets from a Minecraft client jar",
+        description="Extract the renderer's vanilla assets from a client jar into "
+                    "~/Library/Application Support/buildex/assets/VERSION/. Without --jar, the "
+                    "jar of the connected server's version (or --version) is looked for in the "
+                    "Minecraft launcher's versions folder and in Gradle caches.")
+    extract.add_argument("--jar", metavar="PATH", help="the client jar")
+    extract.add_argument("--version", metavar="VERSION",
+                         help="Minecraft version (default: the connected server's)")
+    extract.add_argument("--force", action="store_true", help="extract again even if complete")
     return parser
+
+
+def _number(text):
+    """A number kept as typed, for passing on to the renderer."""
+    try:
+        value = float(text)
+    except ValueError:
+        value = float("nan")
+    if value != value or value in (float("inf"), float("-inf")):
+        raise argparse.ArgumentTypeError(f"expected a number, got {text!r}")
+    return text
 
 
 def _positive(text):
@@ -173,6 +216,28 @@ def _capture(parser, options):
     return _capture.capture(options.name, options.box, options.worktree)
 
 
+def _picture(parser, options):
+    from . import _picture
+    if options.eye is not None and options.look_at is None:
+        parser.error("--eye needs --look-at X Y Z")
+    if options.eye is None and (options.look_at is not None or options.fov is not None):
+        parser.error("--look-at and --fov go with --eye")
+    return _picture.picture(options.captures, options.views, options.eye, options.look_at,
+                            options.fov, options.width, options.height)
+
+
+def _extract(options):
+    from . import _assets
+    if options.jar is not None:
+        return _assets.extract(options.jar, options.version, options.force)
+    version = options.version
+    if version is None:
+        config = _config.require_world(_config.read())
+        with Client(config["url"], config["token"]) as client:
+            version = client.hello(config["world"]).get("minecraft_version")
+    return _assets.extract(_assets.find_jar(version), version, options.force)
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else list(argv)
     script_args = []
@@ -196,6 +261,10 @@ def main(argv=None):
             if options.command == "undo":
                 return _history.undo(options.worktree, options.count, options.keep)
             return _history.redo(options.worktree, options.count, options.keep)
+        if options.command == "picture":
+            return _picture(parser, options)
+        if options.command == "assets":
+            return _extract(options)
         if options.command == "capture":
             return _capture(parser, options)
         if options.command == "worktree":

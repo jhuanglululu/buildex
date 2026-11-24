@@ -43,3 +43,12 @@ def tokyo():
     else:
         os.environ["TZ"] = saved
     time.tzset()
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    """An empty home folder, so assets and client jars are looked for there."""
+    folder = tmp_path / "home"
+    folder.mkdir()
+    monkeypatch.setenv("HOME", str(folder))
+    return folder

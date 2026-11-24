@@ -1,0 +1,122 @@
+"""`buildex assets extract`: copy the vanilla client data the renderer reads out of a client jar.
+
+The folder is `~/Library/Application Support/buildex/assets/<version>/`, in the jar's own layout,
+with a `manifest.json` that names the version."""
+import hashlib
+import json
+import os
+import shutil
+import zipfile
+from pathlib import Path, PurePosixPath
+
+from .errors import BuildexError
+
+EXTRACTION_VERSION = 10
+MAX_ENTRY = 16_777_216
+PREFIXES = (
+    "assets/minecraft/blockstates/", "assets/minecraft/models/",
+    "assets/minecraft/textures/block/", "assets/minecraft/textures/colormap/",
+    "assets/minecraft/textures/entity/", "assets/minecraft/textures/environment/",
+    "assets/minecraft/textures/item/", "assets/minecraft/textures/painting/", "assets/minecraft/items/",
+    "assets/minecraft/textures/misc/", "assets/minecraft/atlases/",
+    "assets/minecraft/textures/trims/", "assets/minecraft/textures/palettes/",
+    "assets/minecraft/equipment/", "assets/minecraft/lang/",
+    "assets/minecraft/textures/map/", "assets/minecraft/textures/gui/sprites/map/",
+    "assets/minecraft/textures/font/", "assets/minecraft/font/",
+    "data/minecraft/banner_pattern/", "data/minecraft/decorated_pot_pattern/",
+    "data/minecraft/worldgen/biome/", "data/minecraft/painting_variant/",
+    "data/minecraft/trim_pattern/", "data/minecraft/trim_material/",
+    "data/minecraft/map_decoration_type/", "data/minecraft/tags/block/",
+)
+SUFFIXES = (".json", ".png", ".mcmeta")
+
+
+def directory(version):
+    return Path.home() / "Library" / "Application Support" / "buildex" / "assets" / version
+
+
+def complete(folder):
+    """The folder's manifest when this extraction version wrote it and every file it counts is
+    present, else None."""
+    try:
+        manifest = json.loads((folder / "manifest.json").read_text())
+    except (OSError, ValueError):
+        return None
+    if manifest.get("extraction_version") != EXTRACTION_VERSION:
+        return None
+    files = sum(1 for path in folder.rglob("*") if path.is_file()) - 1
+    return manifest if files == manifest.get("files") else None
+
+
+def jar_candidates(version):
+    home = Path.home()
+    return [home / "Library" / "Application Support" / "minecraft" / "versions" / version / f"{version}.jar",
+            home / ".gradle" / "caches" / "fabric-loom" / version / "minecraft-client.jar"]
+
+
+def find_jar(version):
+    candidates = jar_candidates(version)
+    for path in candidates:
+        if path.is_file():
+            return path
+    looked = "\n  ".join(map(str, candidates))
+    raise BuildexError(f"No Minecraft {version} client jar found. Looked in:\n  {looked}\n"
+                       f"Pass its path with `buildex assets extract --jar PATH`.")
+
+
+def extract(jar, version=None, force=False):
+    """Extract from the jar; version, when given, must match the jar's."""
+    jar = Path(jar).expanduser()
+    if not jar.is_file():
+        raise BuildexError(f"Client jar not found: {jar}")
+    with open(jar, "rb") as file:
+        digest = hashlib.file_digest(file, "sha256").hexdigest()
+    try:
+        archive = zipfile.ZipFile(jar)
+    except zipfile.BadZipFile:
+        raise BuildexError(f"{jar} is not a jar (zip) file") from None
+    with archive:
+        try:
+            found = json.loads(archive.read("version.json"))["id"]
+        except (KeyError, ValueError):
+            raise BuildexError(f"{jar} has no version.json naming its Minecraft version; "
+                               f"is it a client jar?") from None
+        if version is not None and found != version:
+            raise BuildexError(f"{jar} is Minecraft {found}, not {version}")
+        target = directory(found)
+        manifest = complete(target)
+        if manifest and manifest.get("sha256") == digest and not force:
+            print(f"assets {found} already extracted  {manifest['files']} files  {target}  "
+                  f"(--force extracts again)")
+            return 0
+        entries = []
+        for entry in archive.infolist():
+            name = entry.filename
+            if not name.startswith(PREFIXES) or not name.endswith(SUFFIXES):
+                continue
+            if ".." in PurePosixPath(name).parts or entry.file_size > MAX_ENTRY:
+                raise BuildexError(f"Refusing jar entry {name!r}: it leaves the folder or is "
+                                   f"larger than {MAX_ENTRY} bytes")
+            entries.append(entry)
+        # Extracted beside the target and swapped in, so a failure keeps the previous folder.
+        target.parent.mkdir(parents=True, exist_ok=True)
+        partial = target.with_name(f"{found}.partial-{os.getpid()}")
+        shutil.rmtree(partial, ignore_errors=True)
+        partial.mkdir()
+        try:
+            for entry in entries:
+                path = partial / entry.filename
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(archive.read(entry))
+            (partial / "manifest.json").write_text(json.dumps(
+                {"version": found, "sha256": digest, "files": len(entries),
+                 "extraction_version": EXTRACTION_VERSION}))
+            old = target.with_name(f"{found}.old-{os.getpid()}")
+            if target.exists():
+                target.rename(old)
+            partial.rename(target)
+            shutil.rmtree(old, ignore_errors=True)
+        finally:
+            shutil.rmtree(partial, ignore_errors=True)
+    print(f"assets {found} extracted  {len(entries)} files  {target}")
+    return 0

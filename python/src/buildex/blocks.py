@@ -119,6 +119,7 @@ class Block(str):
                 target = Bookshelf
             elif id.endswith("_shelf"):
                 target = Shelf
+        data = _written(data)
         if target is Bookshelf and data is None:
             data = {"items": ["book" if values.get(f"slot_{i}_occupied") == "true" else None for i in range(6)]}
         data = target._normalize_data(id, data, validate)
@@ -230,6 +231,21 @@ class Block(str):
 
     def __reduce__(self):
         return (Block.parse, (str(self), self.data, False))
+
+
+# Block-entity fields the plugin adds to section data for the renderer. A commit never takes
+# them, so reading drops them: the written fields that remain (banner patterns, head profile,
+# shelf and chiseled bookshelf items) place an exact copy, and other block entities (chests,
+# signs) read as plain blocks.
+_SHOWN = frozenset({"clientSnbt", "powered", "animation", "shelfItems"})
+
+
+def _written(data):
+    """Block-entity data without the shown fields; None when nothing else is left."""
+    if not isinstance(data, dict) or not _SHOWN.intersection(data):
+        return data
+    data = {key: value for key, value in data.items() if key not in _SHOWN}
+    return data or None
 
 
 def _rotate_once(props):

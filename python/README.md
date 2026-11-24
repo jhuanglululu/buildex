@@ -27,7 +27,14 @@ buildex run tower.py --origin 120 64 -30 -- --height 12
 buildex log                                            # checkpoints, newest first
 buildex diff --checkpoint cp-12                        # one checkpoint's changes
 buildex undo --count 2                                 # each takes --worktree NAME
+buildex capture before --box 118 64 -32 130 95 -20
+buildex assets extract                                 # once per Minecraft version
+buildex picture before --views iso-ne,top
 ```
+
+`picture` runs `buildex-render` from `BUILDEX_RENDER`, `PATH`, or this checkout's
+`renderer/.build/`. `assets extract` copies the renderer's vanilla files out of the client jar
+into `~/Library/Application Support/buildex/assets/<version>/`.
 
 `connect` checks the connection and writes `.buildex/config.toml` in the current directory;
 `run` reads it. Script coordinates are relative to `--origin`. Everything after `--` is the

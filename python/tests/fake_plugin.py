@@ -34,8 +34,9 @@ CATALOG = [
 ]
 
 
-def encode_section(states_by_cell):
-    """Section bytes for 4,096 state strings in cell order, with one biome and no block entities."""
+def encode_section(states_by_cell, block_entities=None):
+    """Section bytes for 4,096 state strings in cell order, with one biome, and block-entity data
+    keyed by cell index."""
     palette = list(dict.fromkeys(states_by_cell))
     out = bytearray(b"BXS1")
     out += struct.pack("<H", len(palette))
@@ -47,7 +48,8 @@ def encode_section(states_by_cell):
         out += struct.pack("<4096H", *(index[state] for state in states_by_cell))
     biome = b"minecraft:plains"
     out += struct.pack("<H", 1) + struct.pack("<H", len(biome)) + biome
-    out += struct.pack("<I", 2) + b"{}"
+    data = json.dumps({str(index): value for index, value in (block_entities or {}).items()}).encode()
+    out += struct.pack("<I", len(data)) + data
     return bytes(out)
 
 
@@ -60,6 +62,8 @@ class FakePlugin:
         self.world_name = world_name
         self.min_y, self.max_y = min_y, max_y
         self.world = {}
+        # (x, y, z) -> block-entity data as sections carry it.
+        self.block_entities = {}
         self.requests = []
         self.commits = []
         self._checkpoints = 0
@@ -145,7 +149,10 @@ class FakePlugin:
         """(hash, bytes, states) of one section of the world."""
         cells = [self.world.get((sx * 16 + x, sy * 16 + y, sz * 16 + z), AIR)
                  for y in range(16) for z in range(16) for x in range(16)]
-        data = encode_section(cells)
+        entities = {((y & 15) * 16 + (z & 15)) * 16 + (x & 15): value
+                    for (x, y, z), value in self.block_entities.items()
+                    if (x >> 4, y >> 4, z >> 4) == (sx, sy, sz)}
+        data = encode_section(cells, entities)
         return hashlib.sha256(data).digest()[:16].hex(), data, set(cells)
 
     def _get_sections(self, params):

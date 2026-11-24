@@ -112,3 +112,42 @@ def test_second_run_reuses_the_stored_catalog(plugin, run, capsys):
     haves = [params.get("have") for params in plugin.ops("catalog")]
     assert haves == [None, "0123456789abcdef0123456789abcdef"]
     assert len(plugin.commits) == 2
+
+
+def test_block_entities_read_from_sections_place_again(plugin, run):
+    """Section data carries the plugin's shown fields; writable kinds copy exactly and the rest
+    place as plain blocks."""
+    shown = {"clientSnbt": "{}", "powered": False}
+    blocks = [
+        ("minecraft:chest[facing=north,type=single,waterlogged=false]",
+         {**shown, "animation": {"kind": "chest", "openTarget": False}}, None),
+        ("minecraft:oak_shelf[facing=north,powered=false,side_chain=unconnected,waterlogged=false]",
+         {**shown, "shelfItems": {"0": {"count": 1, "componentTypes": []}},
+          "items": [{"id": "minecraft:apple", "count": 1}, None, None],
+          "align_items_to_bottom": False},
+         {"items": [{"id": "minecraft:apple", "count": 1}, None, None],
+          "align_items_to_bottom": False}),
+        ("minecraft:chiseled_bookshelf[facing=north,slot_0_occupied=true,slot_1_occupied=false,"
+         "slot_2_occupied=false,slot_3_occupied=false,slot_4_occupied=false,slot_5_occupied=false]",
+         {**shown, "items": [{"id": "minecraft:book", "count": 1}, None, None, None, None, None],
+          "last_interacted_slot": 0},
+         {"items": [{"id": "minecraft:book", "count": 1}, None, None, None, None, None],
+          "last_interacted_slot": 0}),
+        ("minecraft:red_banner[rotation=4]",
+         {"clientSnbt": '{patterns:[{color:"white",pattern:"minecraft:stripe_top"}]}',
+          "powered": False, "patterns": [["minecraft:stripe_top", "white"]]},
+         {"patterns": [["minecraft:stripe_top", "white"]]}),
+    ]
+    for x, (state, data, _) in enumerate(blocks):
+        plugin.world[(110 + x, 64, -20)] = state
+        plugin.block_entities[(110 + x, 64, -20)] = data
+    status = run("""
+        from buildex import get_block, place_block
+        for x in range(4):
+            place_block(x, 1, 0, get_block(x, 0, 0))
+    """, "--origin", "110", "64", "-20")
+    assert status == 0
+    commit = plugin.commits[0]
+    placed = {cell[0]: (commit["states"][cell[3]], commit.get("data", {}).get(str(index)))
+              for index, cell in enumerate(commit["cells"])}
+    assert placed == {110 + x: (state, written) for x, (state, _, written) in enumerate(blocks)}
