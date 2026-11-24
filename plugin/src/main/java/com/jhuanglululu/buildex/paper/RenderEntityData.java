@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.entity.ArmorStand;
 import org.bukkit.entity.Boat;
@@ -33,9 +34,23 @@ public record RenderEntityData(String id, String type, double x, double y, doubl
     public record FrameAppearance(String item, boolean invisible, int rotation, String facing,
             ItemAppearance appearance) {}
 
+    /**
+     * Whether a capture records the entity: a supported type, and for a player one another
+     * player would see (not a spectator, not invisible, not vanished) and not riding an
+     * unsupported vehicle.
+     */
     static boolean visible(Entity entity) {
-        return supported(entity) && !(entity instanceof Player && entity.getVehicle() != null
-                && !supported(entity.getVehicle()));
+        if (!supported(entity)) return false;
+        if (!(entity instanceof Player player)) return true;
+        return player.getGameMode() != GameMode.SPECTATOR && !player.isInvisible() && !vanished(player)
+                && (player.getVehicle() == null || supported(player.getVehicle()));
+    }
+
+    /** The {@code vanished} metadata vanish plugins set on a hidden player. */
+    @SuppressWarnings("deprecation") // Paper deprecates metadata, but vanish plugins still mark players with it.
+    private static boolean vanished(Player player) {
+        for (var value : player.getMetadata("vanished")) if (value.asBoolean()) return true;
+        return false;
     }
 
     static boolean supported(Entity entity) {
@@ -58,6 +73,12 @@ public record RenderEntityData(String id, String type, double x, double y, doubl
             // An inline datapack variant has no key; vanilla then writes no variant either.
             var variant = RegistryAccess.registryAccess().getRegistry(RegistryKey.PAINTING_VARIANT).getKey(painting.getArt());
             if (variant != null) snbt = withString(snbt, "variant", variant.asString());
+        }
+        try {
+            snbt = SnbtFilter.without(snbt, SnbtFilter.NOT_SHOWN);
+        } catch (IllegalArgumentException unreadable) {
+            // Unfiltered data must not leave the server; the entity is drawn without it.
+            snbt = "{}";
         }
         if (snbt.length() > 65_536) throw new ProtocolError("limit_exceeded", "An entity in the box has more visual data than a capture carries.");
         List<String> textures = List.of();

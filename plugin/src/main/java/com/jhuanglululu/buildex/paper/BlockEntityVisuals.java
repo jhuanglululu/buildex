@@ -106,7 +106,13 @@ final class BlockEntityVisuals {
                 Object shared = getTag.invoke(tag, "shared_data");
                 if (compound.isInstance(shared)) removeTag.invoke(shared, "display_item");
             }
-            return JSON.toJsonTree(new Shown(tag.toString(), powered, animation(live), shelfItems(tile))).getAsJsonObject();
+            String snbt;
+            try {
+                snbt = SnbtFilter.without(tag.toString(), SnbtFilter.HIDDEN_DATA);
+            } catch (IllegalArgumentException unreadable) {
+                snbt = "{}"; // Unfiltered data must not leave the server.
+            }
+            return JSON.toJsonTree(new Shown(snbt, powered, animation(live), shelfItems(tile))).getAsJsonObject();
         } catch (ReflectiveOperationException exception) {
             throw new IllegalStateException("Reading a block entity's client data failed", exception);
         }
