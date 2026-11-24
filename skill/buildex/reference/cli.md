@@ -63,10 +63,10 @@ palette  stone 24  oak_stairs 1
 - `placed`: cells whose block changed. `replaced`: of those, cells that were not air before. `box`: the bounds of the changed cells. `palette`: the eight most placed block ids with counts, then `+N more`.
 
 ```
-main cp-2  nothing changed
+main  nothing changed
 ```
 
-Every placement already matched the world. A checkpoint is still made: it shows in `log` with `placed 0`, a plain `undo` undoes this empty checkpoint first, and it discards anything that could be redone.
+Every placement already matched the branch. No checkpoint is made, so `log`, `undo` and `redo` are unaffected.
 
 ```
 main  nothing placed
@@ -87,7 +87,13 @@ When a block the script read changed before the commit (a player or another agen
 error world_changed: The world changed at [200, 0, 200] since the script read it; nothing was changed, run the script again.
 ```
 
-A missing file: `error: script not found: /abs/path/missing.py` (exit 2). A missing worktree: `error worktree_not_found: Worktree "ghost" not found in world world; ...`.
+A missing file: `error: script not found: /abs/path/missing.py` (exit 2). A missing worktree:
+
+```
+error worktree_not_found: Worktree "ghost" not found in world world; existing worktrees: wt. The world itself is the branch "main".
+```
+
+With no worktrees the message reads `...; the world has no worktrees. The world itself is the branch "main".`
 
 ## log
 
@@ -189,7 +195,7 @@ $ buildex redo
 main cp-1 redone  restored 24  overridden 0
 ```
 
-Undone checkpoints can be redone until the next new checkpoint on that branch (a run, schematic place, merge or yield, including a run that changed nothing). After that:
+Undone checkpoints can be redone until the next new checkpoint on that branch (a run or schematic place that changed a cell, a merge, or a yield; a run that changed nothing makes no checkpoint and keeps them). After that:
 
 ```
 error nothing_to_redo: The branch main has no undone checkpoints to redo.
@@ -206,7 +212,10 @@ $ buildex worktree create roof-a
 roof-a created
 ```
 
-`error worktree_exists: ...` when the name is taken; `error invalid_worktree_name: ...` for a bad name.
+```
+error worktree_exists: Worktree "wt" already exists in world world; choose another name.
+error invalid_worktree_name: Worktree name "Bad" is not valid; use 1 to 32 of a-z, 0-9, _ and -, starting with a letter or digit.
+```
 
 ### worktree list
 
@@ -424,7 +433,7 @@ palette  stone 32  oak_stairs 1
 buildex schematic place FILE --origin X Y Z [--skip-air] [--worktree NAME]
 ```
 
-Places a Sponge version 2 or 3 file with its minimum corner at `--origin`, as one checkpoint of kind `schematic`. The file's air cells are placed too (clearing what is there) unless `--skip-air` is given. The output has the same form as `run`.
+Places a Sponge version 2 or 3 file with its minimum corner at `--origin`, as one checkpoint of kind `schematic`. The file's air cells are placed too (clearing what is there) unless `--skip-air` is given. The output has the same form as `run`; when every cell already matches, it prints `main  nothing changed` and makes no checkpoint.
 
 ```
 $ buildex schematic place tower.schem --origin 120 0 100
@@ -464,7 +473,7 @@ $ buildex region remove plot
 plot removed
 ```
 
-`put` with an existing name replaces it. `no regions` when there are none. Using an unknown name with `--region`: `error: No region named 'plot'. Known regions: yard.`
+`put` with an existing name replaces it. `no regions` when there are none. Removing an unknown name: `error region_not_found: Region "zz" not found in world world; the world has no regions.` Using an unknown name with `--region`: `error: No region named 'plot'. Known regions: yard.`
 
 ## annotate
 
@@ -497,7 +506,13 @@ $ buildex annotate remove path
 path removed
 ```
 
-`no annotations` when there are none. Errors: `error: An annotation placed with --at is a label and needs --text.`, `error: Unknown color 'teal'. Colors: ...`, `error annotation_not_found: ...`.
+`no annotations` when there are none. Errors:
+
+```
+error: An annotation placed with --at is a label and needs --text.
+error: Unknown color 'teal'. Colors: white, orange, magenta, ...
+error annotation_not_found: Annotation "zz" not found in world world (it may have expired); the world has no annotations.
+```
 
 ## tell
 

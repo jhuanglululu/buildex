@@ -22,7 +22,7 @@ Check, in order:
 1. `buildex log` prints checkpoints or `main  no checkpoints`. If it says no world is configured, ask the owner for the world name and URL and run `buildex connect --world NAME` (add `--url ws://HOST:PORT/buildex` for a port other than 25570, and `--token` only for a remote server). If it cannot connect, the Minecraft server or plugin is not running; ask the owner to start it. Do not start a server yourself.
 2. Pictures need the renderer and the vanilla assets. The first `buildex picture` tells you if either is missing:
    - `No complete Minecraft VERSION assets`: the owner runs `buildex assets extract` (it looks for the client jar of the server's version in the Minecraft launcher folder; otherwise `--jar PATH`).
-   - `Cannot find buildex-render`: the owner builds it with `swift build -c release` in the checkout's `renderer/` folder (macOS only). If `buildex` was installed with `uv tool install`, the checkout's build is not found automatically; set `BUILDEX_RENDER=<checkout>/renderer/.build/release/buildex-render` or put `buildex-render` on PATH.
+   - `Cannot find buildex-render`: the owner builds it with `swift build -c release` in the checkout's `renderer/` folder (macOS only). `buildex` finds that build when it runs from the checkout (`uv run --project <checkout>/python`) or from an editable install (`uv tool install --editable ./python` in the checkout). After a non-editable install, set `BUILDEX_RENDER=<checkout>/renderer/.build/release/buildex-render` or put `buildex-render` on PATH.
 
 ## Conventions
 
@@ -76,7 +76,7 @@ $ buildex run room.py --origin 120 64 -30 -- --width 7
 - `Block("oak_stairs", facing="north")` validates against the server's block list and fills default properties; mistakes raise `BlockError` naming the valid values.
 - Without `with update():`, blocks are placed exactly as written: fences do not connect, and stairs do not form corners.
 - If a block the script read changes before the commit (`error world_changed`), nothing is written; run it again.
-- A run in which every placement already matches the world still makes an empty checkpoint (`nothing changed`). A plain `undo` right after that undoes the empty checkpoint, not your earlier work.
+- A run in which every placement already matches the world prints `nothing changed` and makes no checkpoint. A run that places nothing prints `nothing placed`, also without a checkpoint.
 
 ## Undo and redo
 

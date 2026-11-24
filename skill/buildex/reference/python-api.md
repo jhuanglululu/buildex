@@ -323,10 +323,14 @@ Pure functions over lists of records. They return new records; positions and sta
 | Signature | Behaviour |
 | --- | --- |
 | `shifted(blocks, dx, dy, dz)` | Moves every record. |
-| `rotated(blocks, turns, around=(0, 0, 0))` | Rotates by 90° clockwise steps (seen from above) about the vertical axis through `around` `(x, y, z)` or `(x, z)`, rotating states too. `(1, 0, 0)` facing north becomes `(0, 0, 1)` facing east after one turn. |
-| `mirrored(blocks, axis, at=0)` | Reflects across the plane `axis=at`, mirroring states. |
+| `rotated(blocks, turns, around=(0, 0, 0))` | Rotates by 90° clockwise steps (seen from above) about the vertical axis through `around` `(x, y, z)` or `(x, z)` (y is ignored), rotating states too. `(1, 0, 0)` facing north becomes `(0, 0, 1)` facing east after one turn. |
+| `mirrored(blocks, axis, at=0)` | Reflects across the plane `axis=at` (`axis` `"x"` or `"z"`), mirroring states. |
 
-Use integer `around` and `at` with these helpers. A half (`n.5`) gives float coordinates, which `place_block` and `place_blocks` reject with `TypeError`. (The `mirror` and `symmetry` contexts and the `Region` methods do accept halves.)
+`around` and `at` are integers or halves (`n.5`); the results always have integer coordinates. A half centre or plane swaps blocks on either side of a block boundary: `mirrored(records, "x", at=0.5)` swaps x 0 and x 1, and `rotated(records, 1, around=(0.5, 0.5))` turns a 2 × 2 centre onto itself.
+
+- For an odd number of turns, the two `around` coordinates must both be integers or both be halves; one of each raises `ValueError("around must be two integers or two halves (n.5) for a quarter turn")`. Two turns accept any mix.
+- Any other fraction raises `ValueError`, for example `around x must be an integer or a half (n.5), got 0.25` or `at must be an integer or a half (n.5), got 0.3`.
+- `turns` must be an `int` (`TypeError` otherwise); `around` must be a 2- or 3-item tuple or list (`TypeError`); `axis` must be `"x"` or `"z"` (`ValueError`).
 
 ```python
 gate = schematics.load("gate.schem")
