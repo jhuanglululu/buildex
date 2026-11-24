@@ -108,7 +108,7 @@ final class BlockEntityVisuals {
             }
             String snbt;
             try {
-                snbt = SnbtFilter.without(tag.toString(), SnbtFilter.HIDDEN_DATA);
+                snbt = SnbtFilter.without(tag.toString(), SnbtFilter.BLOCK_HIDDEN);
             } catch (IllegalArgumentException unreadable) {
                 snbt = "{}"; // Unfiltered data must not leave the server.
             }

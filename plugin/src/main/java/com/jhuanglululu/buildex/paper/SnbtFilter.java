@@ -4,15 +4,15 @@ import java.util.HashSet;
 import java.util.Set;
 
 /**
- * Removes keys from SNBT at every depth: in the compound itself, in nested compounds, and in
- * compounds inside lists. Everything else is copied as written. Reads the SNBT Minecraft writes;
- * anything it cannot read is an {@link IllegalArgumentException}.
+ * Filters SNBT: keeps only some keys of the outer compound when asked, and removes keys at every
+ * depth below it, in nested compounds and in compounds inside lists. Everything else is copied as
+ * written. Reads the SNBT Minecraft writes; anything it cannot read is an
+ * {@link IllegalArgumentException}.
  */
 final class SnbtFilter {
     /**
      * What no picture needs anywhere: plugin data, and the item components that hold other
-     * items, book pages, block-entity or entity data, or custom data. Removed from block-entity
-     * SNBT, where items a block shows (on a shelf or campfire) are kept without these.
+     * items, book pages, block-entity or entity data, or custom data.
      */
     static final Set<String> HIDDEN_DATA = Set.of(
             "BukkitValues", "PublicBukkitValues",
@@ -21,12 +21,28 @@ final class SnbtFilter {
             "minecraft:block_entity_data", "minecraft:entity_data", "minecraft:bucket_entity_data");
 
     /**
-     * What an entity's SNBT carries that no picture needs: {@link #HIDDEN_DATA}, the contents of
-     * containers (chest and hopper minecarts, chest boats) and their loot tables, and passengers,
-     * which a capture records as entities of their own.
+     * Removed from block-entity SNBT at every depth: {@link #HIDDEN_DATA}, a command block's
+     * command and last output, and the mob data of spawners and trial spawners, which the
+     * renderer does not draw. Items a block shows (on a shelf or campfire) are kept without
+     * {@link #HIDDEN_DATA}.
      */
-    static final Set<String> NOT_SHOWN = union(HIDDEN_DATA,
-            Set.of("Items", "Inventory", "EnderItems", "LootTable", "LootTableSeed", "Passengers"));
+    static final Set<String> BLOCK_HIDDEN = union(HIDDEN_DATA,
+            Set.of("Command", "LastOutput", "SpawnData", "SpawnPotentials", "spawn_data"));
+
+    /**
+     * The only keys of an entity's SNBT a capture sends: those the renderer reads. Below them
+     * {@link #HIDDEN_DATA} is removed, so an item keeps its id and looks but not its contents.
+     */
+    static final Set<String> ENTITY_SHOWN = Set.of(
+            // Cushions, end crystals, minecarts.
+            "color", "ShowBottom", "BeamTarget", "DisplayState",
+            // Block, item and text displays.
+            "block_state", "item", "item_display", "transformation", "billboard", "brightness",
+            "text", "line_width", "text_opacity", "alignment", "shadow", "default_background", "background",
+            // Paintings and item frames.
+            "variant", "Item", "ItemRotation", "item_rotation", "Invisible",
+            // Armor stands and mannequins.
+            "Pose", "ShowArms", "NoBasePlate", "Small", "LeftHanded");
 
     private static Set<String> union(Set<String> a, Set<String> b) {
         Set<String> all = new HashSet<>(a);
@@ -36,19 +52,33 @@ final class SnbtFilter {
 
     private final String text;
     private final Set<String> removed;
+    /** The keys the outer compound keeps, or null for all but {@link #removed}. */
+    private Set<String> kept;
     private int at;
 
-    private SnbtFilter(String text, Set<String> removed) {
+    private SnbtFilter(String text, Set<String> kept, Set<String> removed) {
         this.text = text;
+        this.kept = kept;
         this.removed = removed;
     }
 
     /** {@code snbt} without {@code removed} keys at any depth. */
     static String without(String snbt, Set<String> removed) {
-        SnbtFilter filter = new SnbtFilter(snbt, removed);
+        return filter(new SnbtFilter(snbt, null, removed));
+    }
+
+    /** The compound {@code snbt} with only its {@code kept} keys, and below them without {@code removed} keys. */
+    static String only(String snbt, Set<String> kept, Set<String> removed) {
+        SnbtFilter filter = new SnbtFilter(snbt, kept, removed);
+        filter.space();
+        if (filter.at >= snbt.length() || snbt.charAt(filter.at) != '{') throw filter.unreadable();
+        return filter(filter);
+    }
+
+    private static String filter(SnbtFilter filter) {
         String result = filter.value();
         filter.space();
-        if (filter.at != snbt.length()) throw filter.unreadable();
+        if (filter.at != filter.text.length()) throw filter.unreadable();
         return result;
     }
 
@@ -63,6 +93,8 @@ final class SnbtFilter {
     }
 
     private String compound() {
+        Set<String> keep = kept;
+        kept = null; // Only the outer compound is limited to its kept keys.
         StringBuilder out = new StringBuilder("{");
         at++;
         space();
@@ -77,7 +109,8 @@ final class SnbtFilter {
             if (peek() != ':') throw unreadable();
             at++;
             String value = value();
-            if (!removed.contains(unquoted(key))) {
+            String name = unquoted(key);
+            if (keep != null ? keep.contains(name) : !removed.contains(name)) {
                 if (out.length() > 1) out.append(',');
                 out.append(key).append(':').append(value);
             }

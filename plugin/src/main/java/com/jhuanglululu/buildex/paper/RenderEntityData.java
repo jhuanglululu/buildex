@@ -75,7 +75,7 @@ public record RenderEntityData(String id, String type, double x, double y, doubl
             if (variant != null) snbt = withString(snbt, "variant", variant.asString());
         }
         try {
-            snbt = SnbtFilter.without(snbt, SnbtFilter.NOT_SHOWN);
+            snbt = SnbtFilter.only(snbt, SnbtFilter.ENTITY_SHOWN, SnbtFilter.HIDDEN_DATA);
         } catch (IllegalArgumentException unreadable) {
             // Unfiltered data must not leave the server; the entity is drawn without it.
             snbt = "{}";
