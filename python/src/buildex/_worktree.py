@@ -1,4 +1,4 @@
-"""`buildex worktree`: create, list and remove worktrees, list conflicts, take, sync, merge."""
+"""`buildex worktree`: create, list and remove worktrees, list conflicts, yield, sync, merge."""
 import sys
 
 from ._history import _page_line, _session, _state
@@ -46,10 +46,11 @@ def conflicts(a, b, page, limit):
     return 0
 
 
-def take(name, source, box):
-    low = [min(box[i], box[i + 3]) for i in range(3)]
-    high = [max(box[i], box[i + 3]) for i in range(3)]
-    result = _session(lambda client: client.worktree_take(name, source, low + high))
+def yield_(name, to, box=None):
+    """NAME gives way to `to` at every conflict, or only inside box."""
+    if box is not None:
+        box = [min(box[i], box[i + 3]) for i in range(3)] + [max(box[i], box[i + 3]) for i in range(3)]
+    result = _session(lambda client: client.worktree_yield(name, to, box))
     checkpoint = result.get("checkpoint")
     dropped = _count(result.get("dropped", 0), "cell")
     if checkpoint:

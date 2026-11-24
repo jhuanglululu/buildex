@@ -76,16 +76,16 @@ def _parser():
     conflicts.add_argument("a", metavar="A")
     conflicts.add_argument("b", metavar="B")
     _paging(conflicts)
-    take = actions.add_parser(
-        "take", help="drop a worktree's changes where they conflict with another branch",
-        description="Drop NAME's changes at every cell in the box that conflicts with OTHER, "
-                    "so OTHER wins there. One checkpoint on NAME, which can be undone.")
-    take.add_argument("name", metavar="NAME")
-    take.add_argument("--from", dest="source", required=True, metavar="OTHER",
-                      help="the branch that wins (a worktree or main)")
-    take.add_argument("--box", type=int, nargs=6, required=True,
-                      metavar=("X1", "Y1", "Z1", "X2", "Y2", "Z2"),
-                      help="two inclusive corners in absolute world coordinates")
+    give_way = actions.add_parser(
+        "yield", help="make a worktree give way to another branch where they conflict",
+        description="Drop NAME's changes at every cell that conflicts with OTHER (a worktree "
+                    "or main), or only those inside --box, so OTHER wins there. One "
+                    "checkpoint on NAME, which can be undone.")
+    give_way.add_argument("name", metavar="NAME")
+    give_way.add_argument("to", metavar="OTHER", help="the branch that wins (a worktree or main)")
+    give_way.add_argument("--box", type=int, nargs=6, metavar=("X1", "Y1", "Z1", "X2", "Y2", "Z2"),
+                          help="only conflicts inside these two inclusive corners, in absolute "
+                               "world coordinates (default: every conflict)")
     actions.add_parser(
         "sync", help="accept current main as the base of every conflicting cell",
         description="Set the recorded base to the current main block for every cell in "
@@ -208,8 +208,8 @@ def main(argv=None):
                 return _worktree.remove(options.name, options.force)
             if options.action == "conflicts":
                 return _worktree.conflicts(options.a, options.b, options.page, options.limit)
-            if options.action == "take":
-                return _worktree.take(options.name, options.source, options.box)
+            if options.action == "yield":
+                return _worktree.yield_(options.name, options.to, options.box)
             if options.action == "sync":
                 return _worktree.sync(options.name)
             return _worktree.merge(options.name)

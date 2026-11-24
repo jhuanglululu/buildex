@@ -241,9 +241,13 @@ class Client:
         """{items: [{at, a, b, base?}], total, box}."""
         return self.request("worktree_conflicts", {"a": a, "b": b, "page": page, "limit": limit})
 
-    def worktree_take(self, name, source, box):
-        """{dropped, checkpoint?}; `source` is sent as `from`."""
-        return self.request("worktree_take", {"name": name, "from": source, "box": list(box)})
+    def worktree_yield(self, name, to, box=None):
+        """NAME gives way to `to` where they conflict, only inside box when given:
+        {dropped, checkpoint?}."""
+        params = {"name": name, "to": to}
+        if box is not None:
+            params["box"] = list(box)
+        return self.request("worktree_yield", params)
 
     def worktree_sync(self, name):
         return self.request("worktree_sync", {"name": name})
