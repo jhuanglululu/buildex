@@ -14,6 +14,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from . import _config, _section
+from ._communication import resolve_box
 from ._history import _session, _time
 from ._worktree import _box, _columns, _count
 from .errors import BuildexError
@@ -31,13 +32,19 @@ def check_name(name):
     return name
 
 
-def capture(name, box, branch):
+def capture(name, box, branch, region=None):
+    """Capture the box, or the named region's box, of a branch under name."""
     check_name(name)
-    box = [min(box[i], box[i + 3]) for i in range(3)] + [max(box[i], box[i + 3]) for i in range(3)]
     config = _config.require_world(_config.read())
+
+    def download(client):
+        nonlocal box
+        box = resolve_box(client, box, region)
+        return _download(client, config["world"], name, branch, box)
+
     with _locked():
         try:
-            manifest, new = _session(lambda client: _download(client, config["world"], name, branch, box))
+            manifest, new = _session(download)
         finally:
             # Frees what a replaced capture alone listed, or what a failed one downloaded.
             _prune()

@@ -20,6 +20,8 @@ ORIGIN = (0, 0, 0)
 _client = None
 # The server's Minecraft version during a run, from hello.
 minecraft_version = None
+# The world's named regions during a run, fetched once at its start: [{name, box, description}].
+named_regions = None
 _branch = "main"
 
 # Frames: a stack of offsets added on top of the world origin.
@@ -77,10 +79,18 @@ def start(client, branch, origin, world, blocks, banner_patterns=None):
 def finish():
     """End a run: drop the connection and the catalog, so later use in this process is again
     unconnected and unvalidated, as outside a run."""
-    global _client, minecraft_version
+    global _client, minecraft_version, named_regions
     _client = None
     minecraft_version = None
+    named_regions = None
     catalog.update(blocks={}, banner_patterns=None, present=False)
+
+
+def require_connection():
+    """Raise the error for world access outside `buildex run`."""
+    if _client is None:
+        raise BuildexError("No world is connected. Run this script with "
+                           "`buildex run SCRIPT --origin X Y Z`.")
 
 
 def check_int(n, what):
@@ -122,9 +132,7 @@ def _section_of(pos):
 def fetch_sections(positions):
     """Load the sections holding these world positions into the cache, in as few requests as
     the plugin allows. Positions already visible to reads need no section."""
-    if _client is None:
-        raise BuildexError("No world is connected. Run this script with "
-                           "`buildex run SCRIPT --origin X Y Z`.")
+    require_connection()
     missing = []
     seen = set()
     for pos in positions:

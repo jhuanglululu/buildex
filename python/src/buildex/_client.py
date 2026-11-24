@@ -256,3 +256,45 @@ class Client:
         """The merge checkpoint on main; resent once on a lost reply, like commit."""
         params = {"name": name, "request_id": request_id or str(uuid.uuid4())}
         return self._resendable("worktree_merge", params)["checkpoint"]
+
+    # Communication -------------------------------------------------------------------------
+
+    def players(self):
+        """Players in the world: [{name, eye, yaw, pitch, feet, target?}]."""
+        return self.request("players")["items"]
+
+    def region_put(self, name, box, description=None):
+        params = {"name": name, "box": list(box)}
+        if description is not None:
+            params["description"] = description
+        return self.request("region_put", params)["region"]
+
+    def region_list(self):
+        """[{name, box, description}]."""
+        return self.request("region_list")["items"]
+
+    def region_remove(self, name):
+        return self.request("region_remove", {"name": name})
+
+    def annotation_put(self, id, kind, shape, text=None, color=None, ttl_seconds=None):
+        """`shape` is {"box": box}, {"from": a, "to": b} or {"at": position}, matching `kind`."""
+        params = {"id": id, "kind": kind, **shape}
+        for key, value in (("text", text), ("color", color), ("ttl_seconds", ttl_seconds)):
+            if value is not None:
+                params[key] = value
+        return self.request("annotation_put", params)["annotation"]
+
+    def annotation_list(self):
+        return self.request("annotation_list")["items"]
+
+    def annotation_remove(self, id):
+        return self.request("annotation_remove", {"id": id})
+
+    def tell(self, text, player=None, teleport=None):
+        """{delivered: [names], blocked?}; teleport is {eye, yaw?, pitch?}."""
+        params = {"text": text}
+        if player is not None:
+            params["player"] = player
+        if teleport is not None:
+            params["teleport"] = teleport
+        return self.request("tell", params)

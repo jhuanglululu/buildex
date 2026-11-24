@@ -46,11 +46,10 @@ def conflicts(a, b, page, limit):
     return 0
 
 
-def yield_(name, to, box=None):
-    """NAME gives way to `to` at every conflict, or only inside box."""
-    if box is not None:
-        box = [min(box[i], box[i + 3]) for i in range(3)] + [max(box[i], box[i + 3]) for i in range(3)]
-    result = _session(lambda client: client.worktree_yield(name, to, box))
+def yield_(name, to, box=None, region=None):
+    """NAME gives way to `to` at every conflict, or only inside the box or named region."""
+    from ._communication import resolve_box
+    result = _session(lambda client: client.worktree_yield(name, to, resolve_box(client, box, region)))
     checkpoint = result.get("checkpoint")
     dropped = _count(result.get("dropped", 0), "cell")
     if checkpoint:

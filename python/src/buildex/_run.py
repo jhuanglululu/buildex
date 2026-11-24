@@ -49,6 +49,7 @@ def _session(client, world, script, origin, branch, script_args):
     _core.start(client, branch, origin, hello["world"], catalog.get("blocks", []),
                 catalog.get("banner_patterns"))
     _core.minecraft_version = hello.get("minecraft_version")
+    _core.named_regions = client.region_list()
     status = _execute(script, script_args)
     if status != 0:
         return None, status

@@ -76,13 +76,15 @@ class FakePlugin:
         # How many overridden or skipped cells undo and redo list; the rest only count.
         self.listed_items = 100
         # op -> ("result", value) or ("error", error object): canned replies for operations
-        # whose semantics the fake does not model (worktrees).
+        # whose semantics the fake does not model (worktrees, players, annotations, tell).
         self._scripted = {}
         # Entity records captures include; when true, the next capture's first frame is sent
         # with one byte changed after hashing.
         self.entities = []
         self.corrupt_next_capture = False
         self._captures = 0
+        # Named regions: name -> {name, box, description}.
+        self.regions = {}
         self._server = serve(self._handle, "127.0.0.1", 0, max_size=None)
         self.url = f"ws://127.0.0.1:{self._server.socket.getsockname()[1]}/buildex"
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
@@ -305,6 +307,21 @@ class FakePlugin:
                 restored += 1
             self.history.append((checkpoint, changes))
         return self._rewind_result("redone", redone, restored, overridden, skipped)
+
+    def _region_put(self, params):
+        region = {"name": params["name"], "box": params["box"],
+                  "description": params.get("description", "")}
+        self.regions[params["name"]] = region
+        return {"region": region}, []
+
+    def _region_list(self, params):
+        items = [self.regions[name] for name in sorted(self.regions)]
+        return {"items": items, "total": len(items)}, []
+
+    def _region_remove(self, params):
+        if self.regions.pop(params["name"], None) is None:
+            raise _Refused("region_not_found", f"no region named {params['name']}")
+        return {}, []
 
 
 class _Refused(Exception):

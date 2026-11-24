@@ -3,6 +3,7 @@ import os
 
 from . import _config, _core, schematics
 from ._client import Client
+from ._communication import resolve_box
 from ._run import _palette_line, print_checkpoint
 from .blocks import Block, _AIR
 from .errors import BuildexError
@@ -17,18 +18,19 @@ def _summary(name, size, states):
     return f"{name}  {'x'.join(map(str, size))}  {blocks} block{'' if blocks == 1 else 's'}"
 
 
-def save(file, box, branch, overwrite):
-    """Read the box from the branch and write it as a schematic."""
+def save(file, box, branch, overwrite, region=None):
+    """Read the box, or the named region's box, from the branch and write it as a schematic."""
     path = schematics.check_path(file)
     if not overwrite and path.exists():
         raise BuildexError(f"{file} already exists. Pass --overwrite to replace it.")
-    low = [min(box[i], box[i + 3]) for i in range(3)]
-    high = [max(box[i], box[i + 3]) for i in range(3)]
-    size = tuple(hi - lo + 1 for lo, hi in zip(low, high))
-    schematics.check_size(size)
+    if box is not None:
+        _box_size(box)
     config = _config.require_world(_config.read())
     with Client(config["url"], config["token"]) as client:
         hello = client.hello(config["world"])
+        box = resolve_box(client, box, region)
+        size = _box_size(box)
+        low, high = box[:3], box[3:]
         world = hello["world"]
         if low[1] < world["min_y"] or high[1] > world["max_y"]:
             raise BuildexError(f"The box spans y {low[1]}..{high[1]}, outside the world's "
@@ -59,6 +61,13 @@ def save(file, box, branch, overwrite):
     schematics.write_file(path, size, states, entities, version, overwrite)
     print(_summary(file, size, states))
     return 0
+
+
+def _box_size(box):
+    """The size of a box, checked against the schematic limits."""
+    size = tuple(abs(box[i + 3] - box[i]) + 1 for i in range(3))
+    schematics.check_size(size)
+    return size
 
 
 def info(file):

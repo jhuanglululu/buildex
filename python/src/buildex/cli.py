@@ -4,6 +4,7 @@ import sys
 
 from . import _config
 from ._client import Client
+from ._core import DYE_COLORS
 from ._picture import VIEWS
 from .errors import BuildexError, PluginError
 
@@ -84,9 +85,10 @@ def _parser():
                     "checkpoint on NAME, which can be undone.")
     give_way.add_argument("name", metavar="NAME")
     give_way.add_argument("to", metavar="OTHER", help="the branch that wins (a worktree or main)")
-    give_way.add_argument("--box", type=int, nargs=6, metavar=("X1", "Y1", "Z1", "X2", "Y2", "Z2"),
-                          help="only conflicts inside these two inclusive corners, in absolute "
-                               "world coordinates (default: every conflict)")
+    where = give_way.add_mutually_exclusive_group()
+    _box(where, "only conflicts inside these two inclusive corners, in absolute world "
+                "coordinates (default: every conflict)")
+    _region(where)
     actions.add_parser(
         "sync", help="accept current main as the base of every conflicting cell",
         description="Set the recorded base to the current main block for every cell in "
@@ -100,15 +102,16 @@ def _parser():
 
     capture = commands.add_parser(
         "capture", help="capture a box, or list or remove captures",
-        usage="buildex capture NAME --box X1 Y1 Z1 X2 Y2 Z2 [--worktree NAME]\n"
+        usage="buildex capture NAME (--box X1 Y1 Z1 X2 Y2 Z2 | --region NAME) [--worktree NAME]\n"
               "       buildex capture list\n"
               "       buildex capture remove NAME",
         description="Capture a box of a branch under NAME into .buildex/, replacing any "
                     "capture of that name. Only sections not stored yet are downloaded.")
     capture.add_argument("name", metavar="NAME")
     capture.add_argument("target", nargs="?", help=argparse.SUPPRESS)
-    capture.add_argument("--box", type=int, nargs=6, metavar=("X1", "Y1", "Z1", "X2", "Y2", "Z2"),
-                         help="two inclusive corners in absolute world coordinates")
+    where = capture.add_mutually_exclusive_group()
+    _box(where)
+    _region(where)
     _worktree(capture)
 
     picture = commands.add_parser(
@@ -148,9 +151,9 @@ def _parser():
         "save", help="write a box of a branch to a .schem file",
         description="Write a box of a branch to a Sponge version 3 .schem file.")
     save.add_argument("file", metavar="FILE")
-    save.add_argument("--box", type=int, nargs=6, required=True,
-                      metavar=("X1", "Y1", "Z1", "X2", "Y2", "Z2"),
-                      help="two inclusive corners in absolute world coordinates")
+    where = save.add_mutually_exclusive_group(required=True)
+    _box(where)
+    _region(where)
     save.add_argument("--overwrite", action="store_true", help="replace an existing file")
     _worktree(save)
     schematic_actions.add_parser(
@@ -166,7 +169,73 @@ def _parser():
                        help="absolute world position of the schematic's minimum corner")
     place.add_argument("--skip-air", action="store_true", help="leave the file's air cells out")
     _worktree(place)
+
+    commands.add_parser(
+        "players", help="list the players in the world",
+        description="List the players in the world with their eye position, yaw and pitch, "
+                    "and the block each looks at within reach.")
+
+    region = commands.add_parser("region", help="name, list and remove regions of the world",
+                                 description="Named boxes of the world, stored by the plugin. "
+                                             "Any command that takes --box also takes --region "
+                                             "NAME in its place.")
+    region_actions = region.add_subparsers(dest="action", required=True, metavar="ACTION")
+    put = region_actions.add_parser("put", help="name a box, replacing any region of that name")
+    put.add_argument("name", metavar="NAME")
+    _box(put, required=True)
+    put.add_argument("--description", metavar="TEXT", help="what the region is for")
+    region_actions.add_parser("list", help="list the world's regions")
+    region_actions.add_parser("remove", help="remove a region").add_argument("name", metavar="NAME")
+
+    annotate = commands.add_parser(
+        "annotate", help="draw boxes, lines and labels in the world for players to see",
+        description="Markers drawn in the world for players, never part of the world or of "
+                    "captures. Each expires after --ttl seconds.")
+    annotate_actions = annotate.add_subparsers(dest="action", required=True, metavar="ACTION")
+    mark = annotate_actions.add_parser(
+        "put", help="draw a box, line or label, replacing any annotation with that id",
+        usage="buildex annotate put ID (--box X1 Y1 Z1 X2 Y2 Z2 | --region NAME | "
+              "--line X1 Y1 Z1 X2 Y2 Z2 | --at X Y Z) [--text TEXT] [--color NAME] "
+              "[--ttl SECONDS]")
+    mark.add_argument("id", metavar="ID")
+    shape = mark.add_mutually_exclusive_group(required=True)
+    _box(shape, "a box drawn as glowing edges, with --text as a label at its top")
+    _region(shape)
+    shape.add_argument("--line", type=int, nargs=6, metavar=("X1", "Y1", "Z1", "X2", "Y2", "Z2"),
+                       help="a line between two positions")
+    shape.add_argument("--at", type=int, nargs=3, metavar=("X", "Y", "Z"),
+                       help="a label at a position; needs --text")
+    mark.add_argument("--text", metavar="TEXT", help="label text, at most 256 characters")
+    mark.add_argument("--color", metavar="NAME",
+                      help=f"one of the 16 dye colors (default orange): {' '.join(DYE_COLORS)}")
+    mark.add_argument("--ttl", type=_positive, metavar="SECONDS",
+                      help="seconds until it disappears, 1 to 86400 (default 1800)")
+    annotate_actions.add_parser("list", help="list the world's annotations")
+    annotate_actions.add_parser("remove", help="remove an annotation").add_argument("id", metavar="ID")
+
+    tell = commands.add_parser(
+        "tell", help="send a chat line to players",
+        usage="buildex tell TEXT [--player NAME] [--tp X Y Z [--yaw DEG] [--pitch DEG]]",
+        description="Send one chat line of at most 45 characters to a player, or to every "
+                    "player in the world. With --tp the line has a [tp] button that puts the "
+                    "clicking player's eyes at X Y Z.")
+    tell.add_argument("text", metavar="TEXT")
+    tell.add_argument("--player", metavar="NAME", help="the one player to tell (default: all)")
+    tell.add_argument("--tp", type=float, nargs=3, metavar=("X", "Y", "Z"),
+                      help="eye position the [tp] button takes the player to")
+    tell.add_argument("--yaw", type=float, metavar="DEG", help="yaw after the teleport (with --tp)")
+    tell.add_argument("--pitch", type=float, metavar="DEG",
+                      help="pitch after the teleport (with --tp)")
     return parser
+
+
+def _box(command, help="two inclusive corners in absolute world coordinates", required=False):
+    command.add_argument("--box", type=int, nargs=6, metavar=("X1", "Y1", "Z1", "X2", "Y2", "Z2"),
+                         required=required, help=help)
+
+
+def _region(command):
+    command.add_argument("--region", metavar="NAME", help="the box of a named region, in place of --box")
 
 
 def _number(text):
@@ -226,19 +295,41 @@ def _connect(options):
 def _capture(parser, options):
     from . import _capture
     if options.name == "list":
-        if options.target is not None or options.box is not None:
+        if options.target is not None or options.box is not None or options.region is not None:
             parser.error("`buildex capture list` takes no other arguments")
         return _capture.list_()
     if options.name == "remove":
-        if options.target is None or options.box is not None:
+        if options.target is None or options.box is not None or options.region is not None:
             parser.error("usage: buildex capture remove NAME")
         return _capture.remove(options.target)
     if options.target is not None:
         parser.error(f"unexpected argument {options.target!r}; "
-                     f"usage: buildex capture NAME --box X1 Y1 Z1 X2 Y2 Z2")
-    if options.box is None:
-        parser.error("buildex capture NAME needs --box X1 Y1 Z1 X2 Y2 Z2")
-    return _capture.capture(options.name, options.box, options.worktree)
+                     f"usage: buildex capture NAME (--box X1 Y1 Z1 X2 Y2 Z2 | --region NAME)")
+    if options.box is None and options.region is None:
+        parser.error("buildex capture NAME needs --box X1 Y1 Z1 X2 Y2 Z2 or --region NAME")
+    return _capture.capture(options.name, options.box, options.worktree, options.region)
+
+
+def _communicate(parser, options):
+    from . import _communication as c
+    if options.command == "players":
+        return c.players()
+    if options.command == "region":
+        if options.action == "put":
+            return c.region_put(options.name, options.box, options.description)
+        if options.action == "list":
+            return c.region_list()
+        return c.region_remove(options.name)
+    if options.command == "annotate":
+        if options.action == "put":
+            return c.annotation_put(options.id, options.box, options.region, options.line,
+                                    options.at, options.text, options.color, options.ttl)
+        if options.action == "list":
+            return c.annotation_list()
+        return c.annotation_remove(options.id)
+    if options.tp is None and (options.yaw is not None or options.pitch is not None):
+        parser.error("--yaw and --pitch go with --tp X Y Z")
+    return c.tell(options.text, options.player, options.tp, options.yaw, options.pitch)
 
 
 def _picture(parser, options):
@@ -289,7 +380,8 @@ def main(argv=None):
         if options.command == "schematic":
             from . import _schematic
             if options.action == "save":
-                return _schematic.save(options.file, options.box, options.worktree, options.overwrite)
+                return _schematic.save(options.file, options.box, options.worktree, options.overwrite,
+                                       options.region)
             if options.action == "info":
                 return _schematic.info(options.file)
             return _schematic.place(options.file, tuple(options.origin), options.worktree,
@@ -300,6 +392,8 @@ def main(argv=None):
             return _extract(options)
         if options.command == "capture":
             return _capture(parser, options)
+        if options.command in ("players", "region", "annotate", "tell"):
+            return _communicate(parser, options)
         if options.command == "worktree":
             from . import _worktree
             if options.action == "create":
@@ -311,7 +405,7 @@ def main(argv=None):
             if options.action == "conflicts":
                 return _worktree.conflicts(options.a, options.b, options.page, options.limit)
             if options.action == "yield":
-                return _worktree.yield_(options.name, options.to, options.box)
+                return _worktree.yield_(options.name, options.to, options.box, options.region)
             if options.action == "sync":
                 return _worktree.sync(options.name)
             return _worktree.merge(options.name)
