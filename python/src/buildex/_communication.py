@@ -129,9 +129,9 @@ def annotation_remove(id):
 def _annotation_row(annotation):
     kind = annotation.get("kind")
     if kind == "line":
-        shape = f"line {' '.join(map(str, annotation['from']))} .. {' '.join(map(str, annotation['to']))}"
+        shape = f"line {_point(annotation['from'])} .. {_point(annotation['to'])}"
     elif kind == "label":
-        shape = f"at {' '.join(map(str, annotation['at']))}"
+        shape = f"at {_point(annotation['at'])}"
     else:
         shape = _box(annotation["box"])
     text = annotation.get("text")
@@ -167,3 +167,10 @@ def tell(text, player, tp, yaw, pitch):
         line += "  (teleport target blocked; sent without the button)"
     print(line)
     return 0
+
+
+def _point(position):
+    """A position as text; the plugin sends line and label points as decimals, shown without a
+    trailing .0 when whole."""
+    return " ".join(str(int(value)) if isinstance(value, float) and value.is_integer() else str(value)
+                    for value in position)

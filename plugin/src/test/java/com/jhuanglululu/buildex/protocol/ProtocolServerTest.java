@@ -5,9 +5,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.jhuanglululu.buildex.fake.FakeBackend;
+import com.jhuanglululu.buildex.fake.FakePlayers;
 import com.jhuanglululu.buildex.fake.FakeServerMain;
 import java.net.URI;
 import java.nio.ByteBuffer;
@@ -15,6 +17,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Arrays;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -285,5 +288,65 @@ class ProtocolServerTest {
         JsonObject conflicts = client.call("{\"id\":6,\"op\":\"worktree_conflicts\",\"params\":{\"a\":\"wall\",\"b\":\"main\"}}");
         assertEquals(error.get("items"), conflicts.getAsJsonObject("result").get("items"), conflicts.toString());
         assertEquals("minecraft:dirt", backend.world.stateAt(0, 70, 0));
+    }
+
+    private static JsonObject result(JsonObject reply) {
+        assertTrue(reply.get("ok").getAsBoolean(), reply.toString());
+        return reply.getAsJsonObject("result");
+    }
+
+    private static JsonElement json(String text) { return JsonParser.parseString(text); }
+
+    @Test
+    void regionsAndAnnotationsListWithItemsAndTotalAndReportMissingNames() throws Exception {
+        hello();
+        assertEquals(json("{\"region\":{\"name\":\"tower\",\"box\":[0,64,0,9,90,9],\"description\":\"north\"}}"),
+                result(client.call("{\"id\":2,\"op\":\"region_put\",\"params\":{\"name\":\"tower\",\"box\":[9,90,9,0,64,0],"
+                        + "\"description\":\"north\"}}")));
+        result(client.call("{\"id\":3,\"op\":\"region_put\",\"params\":{\"name\":\"gate\",\"box\":[1,64,1,2,66,2]}}"));
+        assertEquals(json("{\"items\":[{\"name\":\"tower\",\"box\":[0,64,0,9,90,9],\"description\":\"north\"}],\"total\":2}"),
+                result(client.call("{\"id\":4,\"op\":\"region_list\",\"params\":{\"page\":2,\"limit\":1}}")));
+        assertError(client.call("{\"id\":5,\"op\":\"region_put\",\"params\":{\"name\":\"Tower\",\"box\":[0,64,0,1,64,1]}}"), 5,
+                "invalid_region_name");
+        assertError(client.call("{\"id\":6,\"op\":\"region_put\",\"params\":{\"name\":\"sky\",\"box\":[0,300,0,1,320,1]}}"), 6,
+                "outside_world");
+        assertEquals(json("{}"), result(client.call("{\"id\":7,\"op\":\"region_remove\",\"params\":{\"name\":\"gate\"}}")));
+        assertError(client.call("{\"id\":8,\"op\":\"region_remove\",\"params\":{\"name\":\"gate\"}}"), 8, "region_not_found");
+
+        JsonObject put = result(client.call("{\"id\":9,\"op\":\"annotation_put\",\"params\":{\"id\":\"door\",\"kind\":\"label\","
+                + "\"at\":[0.5,65,0.5],\"text\":\"Door here\",\"color\":\"lime\",\"ttl_seconds\":60}}")).getAsJsonObject("annotation");
+        assertEquals("lime", put.get("color").getAsString());
+        assertTrue(put.get("expires").getAsString().matches("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z"), put.toString());
+        JsonObject listed = result(client.call("{\"id\":10,\"op\":\"annotation_list\"}"));
+        assertEquals(1, listed.get("total").getAsInt());
+        assertEquals(put, listed.getAsJsonArray("items").get(0));
+        assertError(client.call("{\"id\":11,\"op\":\"annotation_put\",\"params\":{\"id\":\"x\",\"kind\":\"label\",\"at\":[0,65,0]}}"),
+                11, "invalid_annotation");
+        assertEquals(json("{}"), result(client.call("{\"id\":12,\"op\":\"annotation_remove\",\"params\":{\"id\":\"door\"}}")));
+        assertError(client.call("{\"id\":13,\"op\":\"annotation_remove\",\"params\":{\"id\":\"door\"}}"), 13, "annotation_not_found");
+    }
+
+    @Test
+    void playersShowEyesAndFeetAndTellReportsWhoGotTheLineAndBlockedTargets() throws Exception {
+        hello();
+        assertEquals(json("{\"items\":[],\"total\":0}"), result(client.call("{\"id\":2,\"op\":\"players\"}")));
+        assertError(client.call("{\"id\":3,\"op\":\"tell\",\"params\":{\"text\":\"hi\"}}"), 3, "no_players");
+        result(client.call("{\"id\":4,\"op\":\"fake_player\",\"params\":{\"name\":\"Steve\",\"eye\":[0.5,65.62,0.5],\"yaw\":90}}"));
+        result(client.call("{\"id\":5,\"op\":\"fake_player\",\"params\":{\"name\":\"alex\",\"eye\":[3,70,3]}}"));
+        assertEquals(json("""
+                {"items":[{"name":"alex","eye":[3,70,3],"yaw":0,"pitch":0,"feet":[3,68.38,3]},
+                          {"name":"Steve","eye":[0.5,65.62,0.5],"yaw":90,"pitch":0,"feet":[0.5,64,0.5]}],"total":2}"""),
+                result(client.call("{\"id\":6,\"op\":\"players\"}")));
+
+        assertEquals(json("{\"delivered\":[\"Steve\"]}"), result(client.call(
+                "{\"id\":7,\"op\":\"tell\",\"params\":{\"text\":\"Look here\",\"player\":\"steve\",\"teleport\":{\"eye\":[5.5,65.62,5.5]}}}")));
+        assertError(client.call("{\"id\":8,\"op\":\"tell\",\"params\":{\"text\":\"hi\",\"player\":\"Herobrine\"}}"), 8, "player_not_found");
+        assertError(client.call("{\"id\":9,\"op\":\"tell\",\"params\":{\"text\":\"" + "x".repeat(46) + "\"}}"), 9, "invalid_params");
+        // Stone where the head would be: the eyes at 65.62 put the feet at 64 and the head at 65.
+        client.send("{\"id\":10,\"op\":\"fake_set\",\"params\":{\"at\":[5,65,5],\"state\":\"minecraft:stone\"}}");
+        result(client.reply());
+        assertEquals(json("{\"delivered\":[\"alex\",\"Steve\"],\"blocked\":true}"), result(client.call(
+                "{\"id\":11,\"op\":\"tell\",\"params\":{\"text\":\"Look here\",\"teleport\":{\"eye\":[5.5,65.62,5.5]}}}")));
+        assertEquals(List.of(true, false), backend.players.told().stream().map(FakePlayers.Line::button).toList());
     }
 }

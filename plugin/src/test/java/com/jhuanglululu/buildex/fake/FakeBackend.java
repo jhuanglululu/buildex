@@ -17,6 +17,7 @@ public final class FakeBackend implements Backend {
              {"id":"minecraft:stone","default_state":"minecraft:stone","properties":{},"tags":["minecraft:base_stone_overworld"],
               "sturdy":"all","cover":"all"}]""";
     public final FakeWorld world = new FakeWorld("world");
+    public final FakePlayers players = new FakePlayers(this);
     private final Catalog catalog = Catalog.of(JsonParser.parseString(BLOCKS).getAsJsonArray(),
             List.of("minecraft:base", "minecraft:stripe_top"));
 

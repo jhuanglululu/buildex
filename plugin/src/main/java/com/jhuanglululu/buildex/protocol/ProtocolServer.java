@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
+import com.jhuanglululu.buildex.comm.Communication;
 import com.jhuanglululu.buildex.history.Checkpoint;
 import com.jhuanglululu.buildex.history.History;
 import com.jhuanglululu.buildex.transport.BridgeAuth;
@@ -67,6 +68,7 @@ public final class ProtocolServer implements AutoCloseable {
     private final Backend backend;
     private final History history;
     private final Worktrees worktrees;
+    private final Communication communication;
     private final Map<String, WorldOp> worldOps;
     private final Supplier<Instant> clock;
     private final Log log;
@@ -87,14 +89,16 @@ public final class ProtocolServer implements AutoCloseable {
 
     /** {@code remote} is null for a loopback listener: plain WebSocket, no token. */
     public ProtocolServer(Backend backend, InetSocketAddress address, BridgeSocket.Remote remote,
-            History history, Worktrees worktrees, Supplier<Instant> clock, Log log) {
-        this(backend, address, remote, history, worktrees, clock, log, Map.of());
+            History history, Worktrees worktrees, Communication communication, Supplier<Instant> clock, Log log) {
+        this(backend, address, remote, history, worktrees, communication, clock, log, Map.of());
     }
 
     /** As above, also serving {@code worldOps}, which the in-memory server uses to change its world. */
     public ProtocolServer(Backend backend, InetSocketAddress address, BridgeSocket.Remote remote,
-            History history, Worktrees worktrees, Supplier<Instant> clock, Log log, Map<String, WorldOp> worldOps) {
+            History history, Worktrees worktrees, Communication communication, Supplier<Instant> clock, Log log,
+            Map<String, WorldOp> worldOps) {
         this.worktrees = worktrees;
+        this.communication = communication;
         this.worldOps = Map.copyOf(worldOps);
         this.backend = backend;
         this.history = history;
@@ -183,6 +187,23 @@ public final class ProtocolServer implements AutoCloseable {
                     WorktreeOps.sync(worktrees, world, params)));
             case "worktree_merge" -> guarded(session, id, () -> onQueue(session, id, message, (world, params) ->
                     WorktreeOps.merge(worktrees, history, world, params, clock)));
+            case "players" -> onPool(session, id, () -> reply(session, id,
+                    CommunicationOps.players(communication.players(), world(session), Envelope.params(message)), null, List.of()));
+            case "region_put" -> guarded(session, id, () -> onQueue(session, id, message, (world, params) ->
+                    CommunicationOps.regionPut(communication.regions(), world, params)));
+            case "region_list" -> onPool(session, id, () -> reply(session, id,
+                    CommunicationOps.regionList(communication.regions(), world(session), Envelope.params(message)), null, List.of()));
+            case "region_remove" -> guarded(session, id, () -> onQueue(session, id, message, (world, params) ->
+                    CommunicationOps.regionRemove(communication.regions(), world, params)));
+            case "annotation_put" -> guarded(session, id, () -> onQueue(session, id, message, (world, params) ->
+                    CommunicationOps.annotationPut(communication.annotations(), world, params)));
+            case "annotation_list" -> onPool(session, id, () -> reply(session, id,
+                    CommunicationOps.annotationList(communication.annotations(), world(session), Envelope.params(message)), null,
+                    List.of()));
+            case "annotation_remove" -> guarded(session, id, () -> onQueue(session, id, message, (world, params) ->
+                    CommunicationOps.annotationRemove(communication.annotations(), world, params)));
+            case "tell" -> onPool(session, id, () -> reply(session, id,
+                    CommunicationOps.tell(communication.players(), world(session), Envelope.params(message)), null, List.of()));
             case "" -> reply(session, id, null, new ProtocolError("invalid_request", "A request needs an \"op\" string."), List.of());
             default -> {
                 WorldOp extra = worldOps.get(op);
@@ -191,7 +212,9 @@ public final class ProtocolServer implements AutoCloseable {
                 } else {
                     reply(session, id, null, new ProtocolError("unknown_op", "Unknown op \"" + op
                             + "\"; this plugin serves hello, catalog, get_sections, capture, commit, log, diff, undo, redo, worktree_create,"
-                            + " worktree_list, worktree_remove, worktree_conflicts, worktree_yield, worktree_sync and worktree_merge."), List.of());
+                            + " worktree_list, worktree_remove, worktree_conflicts, worktree_yield, worktree_sync, worktree_merge, players,"
+                            + " region_put, region_list, region_remove, annotation_put, annotation_list, annotation_remove and tell."),
+                            List.of());
                 }
             }
         }
@@ -300,7 +323,7 @@ public final class ProtocolServer implements AutoCloseable {
         }
     }
 
-    /** Undo, redo and worktree changes wait their turn on the world's queue like a commit. */
+    /** Undo, redo, worktree, region and annotation changes wait their turn on the world's queue like a commit. */
     private void onQueue(Session session, JsonElement id, List<ByteBuffer> message, WorldOp work) {
         WorldAccess world = world(session);
         JsonObject params = Envelope.params(message);

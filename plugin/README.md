@@ -8,7 +8,7 @@ Requires Java 25.
 
 - `./gradlew build` builds `build/libs/buildex-0.1.0.jar`; copy it into the server's `plugins/` folder.
 - `./gradlew test` runs the tests. They need no server.
-- `./gradlew runFakeServer -Pport=25571` serves the protocol on `ws://127.0.0.1:25571/buildex` over an in-memory world (one world named `world`, y -64 to 319, stone below y 0 and air above) until stopped with Ctrl-C. It is for checking a client without Minecraft; nothing is saved, and each branch keeps 200 checkpoints. Besides the protocol it serves `fake_set` with `at` `[x, y, z]` and `state`, which changes one block without a checkpoint, as a player would, so overriding can be checked. `capture` works there with fixed lighting (air lets all light through, every other state is opaque like stone) and no entities; block-entity data in its sections is the written data after `"powered": false`.
+- `./gradlew runFakeServer -Pport=25571` serves the protocol on `ws://127.0.0.1:25571/buildex` over an in-memory world (one world named `world`, y -64 to 319, stone below y 0 and air above) until stopped with Ctrl-C. It is for checking a client without Minecraft; nothing is saved, and each branch keeps 200 checkpoints. Besides the protocol it serves `fake_set` with `at` `[x, y, z]` and `state`, which changes one block without a checkpoint, as a player would, so overriding can be checked. `capture` works there with fixed lighting (air lets all light through, every other state is opaque like stone) and no entities; block-entity data in its sections is the written data after `"powered": false`. Regions and annotations are kept in memory there, and nothing is drawn. It also serves `fake_player` with `name`, `eye` `[x, y, z]` and optional `yaw` and `pitch`, which puts a standing player (feet 1.62 below the eyes) into the world, or with `name` and `remove: true` takes one out; `players` lists them without a `target`, and `tell` prints each line it delivers, treating a teleport target as blocked unless its feet and head blocks are air.
 - `./gradlew runServer` starts a development server in `run/` with FastAsyncWorldEdit, PacketEvents and Axiom.
 
 The build runs Error Prone and treats every warning as an error.
@@ -32,6 +32,23 @@ While viewing:
 
 The start (flight, game mode, place and facing) is kept in your player data while you view. Quitting while viewing puts you back before your position is saved, and the next join puts you back again; a crash or a stop without Buildex is put right at your next join.
 
+## Players, regions, annotations and chat
+
+The protocol's `players`, `region_*`, `annotation_*` and `tell` act on the connection's world.
+
+- `players` lists the players in the world, except spectators, invisible players and players a vanish plugin marked with the `vanished` metadata. `target` is the block the player looks at within their block interaction range (4.5 blocks in survival, 5 in creative), looking through fluids.
+- Regions are named boxes, kept per world in `plugins/Buildex/regions/<world>/regions.json`.
+- Annotations are kept in memory per world, at most 128 per world, and are gone at their `expires`, at a restart and when the plugin stops. A `box` is thin glowing bars of the color's concrete along its twelve edges, plus its `text` as a label above the top centre; each horizontal edge takes one display per chunk it crosses, and a box needing more than 96 displays with its label is refused with `limit_exceeded`. A `label` is a text display at `at`; a `line` is dust particles every half second from `from` to `to`, with its `text`, when given, as a label half a block above its middle. Annotation text may contain new lines. Displays are spawned only into loaded chunks, are never saved with the world (they carry the tag `buildex_annotation`, which captures leave out), come back when their chunk loads again, and are seen within the server's display tracking range (`entity-tracking-range.display` in `spigot.yml`, 128 blocks by default). Line particles reach players up to 512 blocks away.
+- `tell` sends `[Buildex] TEXT` to the named player (any case) or to every player in the world, spectators and vanished players included. With `teleport`, a gold `[tp]` button follows; its hover shows the eye position, and clicking it moves the clicking player so their standing eyes are at `eye`, keeping their own yaw and pitch unless given. The feet block (eyes minus 1.62, the standing eye height) and the block above it must be passable and inside the world height; if not, the line is sent without the button and the result has `blocked: true`. A click checks again, with the clicking player's own eye height. The button works for 30 minutes. When it cannot teleport, the player sees `World is not loaded`, `Teleport target is blocked` or `Teleport failed` (another plugin cancelled the teleport).
+
+### `/region`
+
+`/region` needs the permission `buildex.region`, which ops have by default. It works on the regions of your world, the same ones `region_list` returns. Paper also registers it as `/buildex:region`; when another plugin such as WorldGuard owns `/region`, use `/buildex:region`. The buttons in its replies always run `/buildex:region`.
+
+- `/region put <name>` stores your WorldEdit cuboid selection (`//pos1` and `//pos2`, or the wand) as the region `<name>` of the selection's world, replacing one of the same name. It needs FastAsyncWorldEdit. Names are 1 to 32 of `a-z`, `0-9`, `_` and `-`, starting with a letter or digit.
+- `/region list [page]` lists the regions, 8 to a page, with `[<<] [<] (n/N) [>] [>>]` below. Hovering a name shows its corners and description; clicking it puts `/buildex:region remove <name>` into the chat box.
+- `/region remove <name>` removes a region. Names complete with Tab.
+
 ## Configuration
 
 `plugins/Buildex/config.yml`:
@@ -46,6 +63,8 @@ A remote listener uses `plugins/Buildex/tls/cert.pem` (certificate chain, PEM) a
 Checkpoints are saved in `plugins/Buildex/history/<world>/`, outside the world save, and survive restarts, as do undone checkpoints until the next new checkpoint on their branch ends redo. A checkpoint file that cannot be read at start is renamed to `.damaged`, named in a warning, and left out of the log.
 
 Worktrees are saved in `plugins/Buildex/worktrees/<world>/<name>/`, also outside the world save, so a restart never puts worktree blocks into the world. Each holds `worktree.json`, the overlay snapshot `overlay.bxo` and the journal `overlay.log` of changes since the snapshot; a change cut short by a crash is dropped at the next start. A worktree whose files cannot be read is named in a warning and left out, and its name cannot be reused until its folder is moved away.
+
+Regions are saved in `plugins/Buildex/regions/<world>/regions.json`, written to a temporary file and renamed over the old one. A file that cannot be read is renamed to `regions.json.damaged`, named in a warning, and the world starts with no regions.
 
 ## Block-entity data in sections
 

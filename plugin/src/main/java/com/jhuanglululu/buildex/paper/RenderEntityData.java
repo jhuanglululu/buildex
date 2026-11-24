@@ -42,8 +42,12 @@ public record RenderEntityData(String id, String type, double x, double y, doubl
     static boolean visible(Entity entity) {
         if (!supported(entity)) return false;
         if (!(entity instanceof Player player)) return true;
-        return player.getGameMode() != GameMode.SPECTATOR && !player.isInvisible() && !vanished(player)
-                && (player.getVehicle() == null || supported(player.getVehicle()));
+        return !hidden(player) && (player.getVehicle() == null || supported(player.getVehicle()));
+    }
+
+    /** A spectator, an invisible player or one a vanish plugin hid; captures and the players list leave them out. */
+    static boolean hidden(Player player) {
+        return player.getGameMode() == GameMode.SPECTATOR || player.isInvisible() || vanished(player);
     }
 
     /** The {@code vanished} metadata vanish plugins set on a hidden player. */

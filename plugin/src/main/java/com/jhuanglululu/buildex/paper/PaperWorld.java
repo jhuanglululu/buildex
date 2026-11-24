@@ -329,7 +329,7 @@ final class PaperWorld implements WorldAccess {
 
         private void entities(Chunk chunk) {
             for (Entity entity : chunk.getEntities()) {
-                if (entity.getScoreboardTags().contains("buildex_annotation")) continue;
+                if (entity.getScoreboardTags().contains(AnnotationDrawing.TAG)) continue;
                 Location location = entity.getLocation();
                 if (!RenderEntityData.visible(entity) || entities.containsKey(entity.getUniqueId())
                         || !inside(location.getBlockX(), location.getBlockY(), location.getBlockZ())) continue;

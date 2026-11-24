@@ -1,9 +1,15 @@
 package com.jhuanglululu.buildex;
 
+import com.jhuanglululu.buildex.comm.Annotations;
+import com.jhuanglululu.buildex.comm.Communication;
+import com.jhuanglululu.buildex.comm.RegionCommand;
+import com.jhuanglululu.buildex.comm.Regions;
 import com.jhuanglululu.buildex.history.DiskHistory;
 import com.jhuanglululu.buildex.worktree.Worktrees;
 import com.jhuanglululu.buildex.message.LifecycleMessages;
+import com.jhuanglululu.buildex.paper.AnnotationDrawing;
 import com.jhuanglululu.buildex.paper.PaperBackend;
+import com.jhuanglululu.buildex.paper.PaperPlayers;
 import com.jhuanglululu.buildex.protocol.ProtocolServer;
 import com.jhuanglululu.buildex.transport.BridgeAuth;
 import com.jhuanglululu.buildex.transport.BridgeConfig;
@@ -26,6 +32,8 @@ public final class BuildexPlugin extends JavaPlugin {
     private PaperBackend backend;
     private ProtocolServer server;
     private ViewFeature viewing;
+    private Annotations annotations;
+    private AnnotationDrawing drawing;
 
     @Override
     public void onEnable() {
@@ -68,8 +76,11 @@ public final class BuildexPlugin extends JavaPlugin {
         BiConsumer<String, Throwable> historyProblem = (problem, cause) -> LifecycleMessages.historyProblem(getComponentLogger(), problem, cause);
         DiskHistory history = new DiskHistory(getDataFolder().toPath().resolve("history"), keep, historyProblem);
         Worktrees worktrees = new Worktrees(getDataFolder().toPath().resolve("worktrees"), history, historyProblem);
+        Regions regions = new Regions(getDataFolder().toPath().resolve("regions"), historyProblem);
+        Annotations marks = new Annotations(Instant::now);
+        Communication communication = new Communication(regions, marks, new PaperPlayers(this));
         ProtocolServer started = new ProtocolServer(worlds, new InetSocketAddress(bind, port), remote, history, worktrees,
-                Instant::now, new ProtocolServer.Log() {
+                communication, Instant::now, new ProtocolServer.Log() {
                     @Override public void refused(InetAddress peer, BridgeAuth.Verdict verdict) {
                         LifecycleMessages.refused(getComponentLogger(), peer, verdict);
                     }
@@ -92,6 +103,9 @@ public final class BuildexPlugin extends JavaPlugin {
         // Assigned only after a successful start, so a failed start prints no "Stopped" line.
         backend = worlds;
         server = started;
+        annotations = marks;
+        drawing = new AnnotationDrawing(this, marks);
+        RegionCommand.register(this, regions, fawe, (what, failure) -> LifecycleMessages.unexpected(getComponentLogger(), what, failure));
         if (remote == null) LifecycleMessages.ready(getComponentLogger(), port);
         else LifecycleMessages.readyRemote(getComponentLogger(), bind, port);
         if (!fawe) LifecycleMessages.commitsNeedFawe(getComponentLogger());
@@ -133,6 +147,12 @@ public final class BuildexPlugin extends JavaPlugin {
         if (viewing != null) {
             viewing.close();
             viewing = null;
+        }
+        if (drawing != null) {
+            drawing.close();
+            annotations.clear();
+            drawing = null;
+            annotations = null;
         }
         if (server != null) {
             server.close();
