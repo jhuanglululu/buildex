@@ -1,0 +1,151 @@
+import CoreGraphics
+import Foundation
+import simd
+
+/// Where a picture is taken from.
+public enum PictureCamera: Sendable {
+  /// A named view fitted to the capture's box.
+  case view(PictureView)
+  /// A perspective camera at `eye` looking at `target`, absolute world coordinates, `fov`
+  /// degrees across the height.
+  case pose(eye: SIMD3<Double>, lookAt: SIMD3<Double>, fov: Double)
+}
+
+/// A capture read from its manifest and the section store, meshed on the GPU the first time a
+/// picture of it is taken.
+public final class Capture {
+  /// The capture's name: the manifest's `name`, or its file name without `.json`.
+  public let name: String
+  let record: SnapshotRecord
+  fileprivate var snapshot: MetalSnapshot?
+
+  init(name: String, record: SnapshotRecord) {
+    self.name = name
+    self.record = record
+  }
+}
+
+/// Takes pictures of captures, headless. One per process: the assets, the GPU context and the
+/// meshes are shared by every capture it reads, so sections that several captures list are read
+/// and decoded once, and meshed once where their neighbours and the box's cut agree.
+public final class CapturePictures {
+  /// Seconds spent so far, for timing a run.
+  public struct Timings: Sendable {
+    /// Making the GPU context: the device, the shader library and the pipelines.
+    public var context = 0.0
+    /// Reading manifests, section files and entities, and lighting them.
+    public var reading = 0.0
+    /// Meshing sections and uploading meshes and their textures (read from the assets as they
+    /// are first named).
+    public var meshing = 0.0
+    /// Drawing and reading back pictures.
+    public var drawing = 0.0
+    /// Encoding pictures as PNG.
+    public var encoding = 0.0
+    /// Section files read and decoded.
+    public var sectionsDecoded = 0
+    /// Section meshes built (sections drawn from meshes already built are not counted).
+    public var sectionsMeshed = 0
+  }
+  public private(set) var timings = Timings()
+
+  private let store: CaptureStore
+  private let context: RenderContext
+  private let assets: AssetCache
+  private let renderer: OffscreenRenderer
+
+  /// The version of Minecraft the assets were extracted from.
+  public let assetsVersion: String
+
+  public struct Failure: LocalizedError {
+    public var reason: String
+    public var errorDescription: String? { reason }
+    public init(reason: String) { self.reason = reason }
+  }
+
+  /// Pictures from the vanilla assets in `assets` (the layout `extract-assets.py` writes) and the
+  /// section store `sections`.
+  public init(assets: URL, sections: URL) throws {
+    let manifest = assets.appendingPathComponent("manifest.json")
+    guard let data = FileManager.default.contents(atPath: manifest.path),
+      let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+      let version = json["version"] as? String
+    else {
+      throw Failure(
+        reason: "\(assets.path) holds no extracted Minecraft assets (no manifest.json with a version).")
+    }
+    var isDirectory: ObjCBool = false
+    guard FileManager.default.fileExists(atPath: sections.path, isDirectory: &isDirectory),
+      isDirectory.boolValue
+    else { throw Failure(reason: "The section store \(sections.path) is not a folder.") }
+    assetsVersion = version
+    VanillaAssets.directory = assets
+    store = CaptureStore(directory: sections)
+    let started = Date()
+    context = try RenderContext.shared()
+    renderer = OffscreenRenderer(context: context)
+    self.assets = try AssetCache.shared(version: version)
+    timings.context = Date().timeIntervalSince(started)
+  }
+
+  /// The capture of the manifest at `url`.
+  public func capture(_ url: URL) throws -> Capture {
+    let started = Date()
+    defer { timings.reading += Date().timeIntervalSince(started) }
+    let manifest = try CaptureManifest.read(url)
+    guard manifest.minecraftVersion == assetsVersion else {
+      throw Failure(
+        reason:
+          "The capture \(url.path) is of Minecraft \(manifest.minecraftVersion), but the assets are of \(assetsVersion)."
+      )
+    }
+    let name = manifest.name ?? url.deletingPathExtension().lastPathComponent
+    guard !name.isEmpty, !name.contains("/") else {
+      throw Failure(reason: "The capture name \"\(name)\" of \(url.path) cannot name a file.")
+    }
+    let record = try store.record(manifest, name: name, path: url.path)
+    timings.sectionsDecoded = store.decodedCount
+    return Capture(name: name, record: record)
+  }
+
+  /// A picture of `capture` from `camera`, `width` × `height` pixels, as PNG.
+  public func picture(_ capture: Capture, camera: PictureCamera, width: Int, height: Int)
+    throws -> Data
+  {
+    try OffscreenRenderer.check(width: width, height: height)
+    if capture.snapshot == nil {
+      let started = Date()
+      let before = RendererCounters.snapshot()
+      capture.snapshot = try MetalSnapshot.build(
+        record: capture.record, context: context, assets: assets)
+      timings.meshing += Date().timeIntervalSince(started)
+      timings.sectionsMeshed += RendererCounters.since(before)[.sectionMeshJobs] ?? 0
+    }
+    let render: RenderCamera
+    switch camera {
+    case .view(let view):
+      render = view.pose(box: capture.record.coreBounds).camera(fov: PictureView.fieldOfView)
+    case .pose(let eye, let target, let fov):
+      guard fov.isFinite, fov > 0, fov < 180 else {
+        throw Failure(reason: "The field of view \(fov) is not between 0 and 180 degrees.")
+      }
+      guard simd_length(target - eye) > 1e-6 else {
+        throw Failure(reason: "The eye and the point it looks at are the same.")
+      }
+      render = CameraPose(eye: eye, lookingAt: target).camera(fov: fov)
+    }
+    var started = Date()
+    let image = try renderer.render(
+      capture.snapshot!, camera: render, width: width, height: height, time: CaptureStore.noon,
+      background: .sky)
+    timings.drawing += Date().timeIntervalSince(started)
+    started = Date()
+    defer { timings.encoding += Date().timeIntervalSince(started) }
+    return try PNGWriter.png(image)
+  }
+
+  /// Blocks and entities a capture's pictures could not draw whole (drawn magenta or left out).
+  public func unsupported(_ capture: Capture) -> [String] {
+    (capture.snapshot?.unsupported ?? []).sorted()
+  }
+}
