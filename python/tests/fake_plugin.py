@@ -217,16 +217,19 @@ class FakePlugin:
             self.world[(x, y, z)] = state
             id = state.split("[", 1)[0]
             palette[id] = palette.get(id, 0) + 1
-        xs, ys, zs = zip(*((x, y, z) for x, y, z, _ in changed)) if changed else ((), (), ())
-        self._checkpoints += 1
         self.commits.append(params)
+        if not changed:
+            # No checkpoint; undone checkpoints stay redoable.
+            return {"checkpoint": None}, []
+        xs, ys, zs = zip(*((x, y, z) for x, y, z, _ in changed))
+        self._checkpoints += 1
         self.undone.clear()
         checkpoint = {
             "id": f"cp-{self._checkpoints}", "branch": params["branch"], "kind": params["kind"],
             "label": params["label"], "origin": params["origin"],
             "time": f"2026-11-16T06:{30 + self._checkpoints:02d}:00Z",
             "placed": len(changed), "replaced": replaced,
-            "box": [min(xs), min(ys), min(zs), max(xs), max(ys), max(zs)] if changed else None,
+            "box": [min(xs), min(ys), min(zs), max(xs), max(ys), max(zs)],
             "palette": palette,
             "request_id": params["request_id"]}
         self.history.append((checkpoint, [((x, y, z), before[(x, y, z)], state)

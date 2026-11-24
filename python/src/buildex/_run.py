@@ -22,28 +22,30 @@ def run(script, origin, branch="main", script_args=()):
     config = _config.require_world(_config.read())
     try:
         with Client(config["url"], config["token"]) as client:
-            checkpoint, status = _session(client, config["world"], script, origin, branch, script_args)
+            committed, checkpoint, status = _session(client, config["world"], script, origin,
+                                                     branch, script_args)
     finally:
         _core.finish()
-    if checkpoint is None:
+    if not committed:
         return status
     sys.stdout.flush()
-    print_checkpoint(checkpoint)
+    print_checkpoint(checkpoint, branch)
     return 0
 
 
-def print_checkpoint(checkpoint):
-    """The checkpoint and palette lines, or one line when the checkpoint changed nothing."""
-    if not checkpoint.get("placed"):
-        # Every placement matched the world already; the checkpoint exists but changed nothing.
-        print(f"{checkpoint['branch']} {checkpoint['id']}  nothing changed")
+def print_checkpoint(checkpoint, branch):
+    """The checkpoint and palette lines, or one line when the commit changed no cell and the
+    plugin made no checkpoint (checkpoint is None)."""
+    if checkpoint is None:
+        # Every placement matched the branch already.
+        print(f"{branch}  nothing changed")
         return
     print(_checkpoint_line(checkpoint))
     print(_palette_line(checkpoint.get("palette") or {}))
 
 
 def _session(client, world, script, origin, branch, script_args):
-    """(checkpoint, 0) after a committed run, or (None, exit status)."""
+    """(True, checkpoint or None, 0) after a commit, else (False, None, exit status)."""
     hello = client.hello(world)
     catalog = client.catalog(_config.store())
     _core.start(client, branch, origin, hello["world"], catalog.get("blocks", []),
@@ -52,15 +54,15 @@ def _session(client, world, script, origin, branch, script_args):
     _core.named_regions = client.region_list()
     status = _execute(script, script_args)
     if status != 0:
-        return None, status
+        return False, None, status
     changes = _core.changes()
     if not changes["cells"]:
         print(f"{branch}  nothing placed")
-        return None, 0
+        return False, None, 0
     checkpoint = client.commit(branch, "run", os.path.basename(script), origin,
                                changes["states"], changes["cells"], changes["reads"],
                                changes["data"])
-    return checkpoint, 0
+    return True, checkpoint, 0
 
 
 def _execute(script, script_args):

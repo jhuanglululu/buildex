@@ -6,8 +6,8 @@ The `buildex` Python package and the `buildex` command. Scripts import `buildex`
 ## Install
 
 ```sh
-uv sync                     # in this folder, for development
-uv tool install ./python    # from the repository root, to put `buildex` on PATH
+uv sync                                # in this folder, for development
+uv tool install --editable ./python    # from the repository root, to put `buildex` on PATH
 ```
 
 ## Test
@@ -43,7 +43,8 @@ Scripts read named regions with `regions.get(name)` and `regions.list()`, in the
 frame; `run` fetches the list once when it starts.
 
 `picture` runs `buildex-render` from `BUILDEX_RENDER`, `PATH`, or this checkout's
-`renderer/.build/`. `assets extract` copies the renderer's vanilla files out of the client jar
+`renderer/.build/`; the checkout is found only from an editable install, as above.
+`assets extract` copies the renderer's vanilla files out of the client jar
 into `~/Library/Application Support/buildex/assets/<version>/`.
 
 `connect` checks the connection and writes `.buildex/config.toml` in the current directory;

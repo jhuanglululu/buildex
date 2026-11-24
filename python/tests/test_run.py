@@ -108,10 +108,13 @@ def test_second_run_reuses_the_stored_catalog(plugin, run, capsys):
         place_block(0, 0, 0, "stone")
     """
     assert run(source, *ORIGIN) == 0
+    capsys.readouterr()
     assert run(source, *ORIGIN) == 0
     haves = [params.get("have") for params in plugin.ops("catalog")]
     assert haves == [None, "0123456789abcdef0123456789abcdef"]
     assert len(plugin.commits) == 2
+    # The rerun changed no cell: the plugin made no checkpoint.
+    assert capsys.readouterr().out.splitlines() == ["main  nothing changed"]
 
 
 def test_block_entities_read_from_sections_place_again(plugin, run):

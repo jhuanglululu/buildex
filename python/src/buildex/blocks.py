@@ -270,7 +270,8 @@ def _copy_json(value):
 
 
 class Banner(Block):
-    """A standing or wall banner with dyed patterns. The only block kind besides heads that carries data."""
+    """A standing or wall banner with dyed patterns. One of the four block kinds that carry
+    data, with heads, shelves and chiseled bookshelves."""
 
     def __new__(cls, color, patterns=(), wall=False, facing="north", rotation=0):
         color = _dye(color, "banner color")

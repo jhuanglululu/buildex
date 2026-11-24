@@ -170,7 +170,8 @@ class Client:
         return result, frames()
 
     def commit(self, branch, kind, label, origin, states, cells, reads, data=None, request_id=None):
-        """Commit staged cells as one checkpoint and return it.
+        """Commit staged cells as one checkpoint and return it, or None when no cell changed
+        (the plugin then makes no checkpoint).
 
         If the connection drops before the reply, the same request_id is sent once more on a
         new connection; the plugin returns the existing checkpoint if the first one landed."""

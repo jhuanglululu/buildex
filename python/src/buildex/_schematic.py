@@ -101,7 +101,7 @@ def place(file, origin, branch, skip_air):
             return 0
         checkpoint = client.commit(branch, "schematic", os.path.basename(file), origin,
                                    commit["states"], commit["cells"], [], commit["data"])
-    print_checkpoint(checkpoint)
+    print_checkpoint(checkpoint, branch)
     return 0
 
 

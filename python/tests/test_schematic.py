@@ -137,9 +137,11 @@ def test_place_commits_once_with_absolute_coordinates(plugin, tmp_path, capsys):
         "main cp-1  placed 2  replaced 0  box 100 64 -20 .. 102 64 -20",
         "palette  red_banner 1  stone 1",
     ]
+    assert main(["schematic", "place", "gate.schem", "--origin", "100", "64", "-20"]) == 0
+    assert capsys.readouterr().out.splitlines() == ["main  nothing changed"]
 
     assert main(["schematic", "place", "gate.schem", "--origin", "0", "64", "0", "--skip-air"]) == 0
-    assert [cell[:3] for cell in plugin.commits[1]["cells"]] == [[0, 64, 0], [2, 64, 0]]
+    assert [cell[:3] for cell in plugin.commits[2]["cells"]] == [[0, 64, 0], [2, 64, 0]]
 
 
 def test_save_reads_the_box_and_refuses_an_existing_file(plugin, tmp_path, capsys):
