@@ -114,6 +114,10 @@ public final class LifecycleMessages {
         log.warn(Component.text("Commits and block-entity data need FastAsyncWorldEdit"));
     }
 
+    public static void viewingNeedsPacketEvents(ComponentLogger log) {
+        log.warn(Component.text("Viewing worktrees in game needs PacketEvents 2.14.0 or later"));
+    }
+
     public static void blockListUnavailable(ComponentLogger log, Throwable cause) {
         log.warn(Component.text("Block list unavailable: " + describe(cause)));
     }

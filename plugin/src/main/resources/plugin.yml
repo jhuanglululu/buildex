@@ -4,4 +4,8 @@ main: com.jhuanglululu.buildex.BuildexPlugin
 description: Lets Claude Code read and build in this server's worlds
 api-version: '26.3'
 authors: [jhuanglululu]
-softdepend: [FastAsyncWorldEdit]
+softdepend: [FastAsyncWorldEdit, packetevents]
+permissions:
+  buildex.worktree.view:
+    description: Use /worktree to view worktrees in game, which gives flight and passes through the world's blocks until the view ends
+    default: op

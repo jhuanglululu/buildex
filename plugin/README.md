@@ -9,9 +9,28 @@ Requires Java 25.
 - `./gradlew build` builds `build/libs/buildex-0.1.0.jar`; copy it into the server's `plugins/` folder.
 - `./gradlew test` runs the tests. They need no server.
 - `./gradlew runFakeServer -Pport=25571` serves the protocol on `ws://127.0.0.1:25571/buildex` over an in-memory world (one world named `world`, y -64 to 319, stone below y 0 and air above) until stopped with Ctrl-C. It is for checking a client without Minecraft; nothing is saved, and each branch keeps 200 checkpoints. Besides the protocol it serves `fake_set` with `at` `[x, y, z]` and `state`, which changes one block without a checkpoint, as a player would, so overriding can be checked. `capture` works there with fixed lighting (air lets all light through, every other state is opaque like stone) and no entities; block-entity data in its sections is the written data after `"powered": false`.
-- `./gradlew runServer` starts a development server in `run/` with FastAsyncWorldEdit and Axiom.
+- `./gradlew runServer` starts a development server in `run/` with FastAsyncWorldEdit, PacketEvents and Axiom.
 
 The build runs Error Prone and treats every warning as an error.
+
+## Viewing a worktree in game
+
+Viewing needs PacketEvents 2.14.0 or later (the first release for 26.3), installed as its own plugin in `plugins/`; Buildex does not bundle it. Without it the plugin runs as before and `/worktree view` answers that PacketEvents is needed.
+
+`/worktree` needs the permission `buildex.worktree.view`, which ops have by default; without it the command is not offered and is refused. A viewer who loses it can still `/worktree leave`.
+
+- `/worktree view <name>` shows the worktree `<name>` of your world in place of the world at the cells it changed, to you alone. Names complete with Tab. Viewing another worktree switches to it; `/worktree view main` is the same as `/worktree leave`.
+- `/worktree leave` shows the world again.
+
+The world is never changed for a view. Your client is sent the worktree's blocks when the view starts, again after every chunk it loads, and whenever the worktree changes (a commit, undo, redo or yield on it); every block packet the server sends you at those cells is rewritten to the worktree's block, and the world's block-entity data and block events there are dropped. A cell the worktree no longer has is sent back as the world's block. A merge changes the world, which then holds the worktree's blocks, so a viewer sees no change. The view ends when you leave, quit, change worlds, when the worktree is removed, and when the plugin stops; after a restart nobody is viewing.
+
+While viewing:
+
+- Nothing you do changes the world: placing, breaking and using blocks, buckets, signs, entities, hanging entities, vehicles, projectiles, and dropping and picking up items are cancelled, and so is stepping on pressure plates, farmland or tripwire. A cancelled action is answered with a chat line at most every 5 seconds.
+- You move as your client shows the worktree: you can fly, and the server accepts moves into or through blocks only the world has (`PlayerFailMoveEvent` clipped into block and moved wrongly). Your game mode is not changed. Damage from the world's blocks where you are (suffocation, cactus, berry bushes, magma, fire, lava, campfires, powder snow, drowning) is cancelled.
+- When the view ends, for any reason, you are put back at the exact place and facing where it started (switching worktrees keeps the first start), so nothing reached through the world's blocks is kept. Your flight is as it was then; after a game mode change while viewing, the new mode's default. When the start's world is no longer loaded, you go to your world's spawn.
+
+The start (flight, game mode, place and facing) is kept in your player data while you view. Quitting while viewing puts you back before your position is saved, and the next join puts you back again; a crash or a stop without Buildex is put right at your next join.
 
 ## Configuration
 

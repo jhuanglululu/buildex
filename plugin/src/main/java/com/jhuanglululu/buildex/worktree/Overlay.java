@@ -8,6 +8,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 
 /**
  * A worktree's sparse overlay: one {@link Entry} per cell it changed, kept by section. Changes are
@@ -27,6 +28,8 @@ public final class Overlay {
     /** One instance per state name, as overlays repeat a few states many times. */
     private final Map<String, String> names = new HashMap<>();
     private int size;
+    /** Told every applied change, in order, while the overlay is locked; it must return quickly. */
+    private volatile Consumer<List<Edit>> applied = edits -> { };
 
     /** {@code files} is null for an overlay kept only in memory. */
     Overlay(OverlayFiles files, List<Edit> saved, BiConsumer<String, Throwable> warn) {
@@ -40,6 +43,9 @@ public final class Overlay {
     }
 
     private static int cellIndex(int x, int y, int z) { return (y & 15) << 8 | (z & 15) << 4 | (x & 15); }
+
+    /** {@code listener} is told the edits of every later {@link #apply}, after they are applied. */
+    void onApply(Consumer<List<Edit>> listener) { applied = listener; }
 
     public synchronized Entry get(int x, int y, int z) {
         Map<Integer, Entry> section = sections.get(sectionKey(x >> 4, y >> 4, z >> 4));
@@ -100,6 +106,7 @@ public final class Overlay {
             }
         }
         for (Edit edit : edits) put(edit);
+        applied.accept(List.copyOf(edits));
         if (files != null && files.wantsCompaction()) {
             try {
                 files.compact(entries());

@@ -19,11 +19,17 @@ repositories {
         name = 'papermc'
         url = uri('https://repo.papermc.io/repository/maven-public/')
     }
+    maven {
+        name = 'codemc'
+        url = uri('https://repo.codemc.io/repository/maven-releases/')
+    }
 }
 
 dependencies {
     compileOnly 'io.papermc.paper:paper-api:26.3.build.194-stable'
     compileOnly 'com.fastasyncworldedit:FastAsyncWorldEdit-Bukkit:2.16.1'
+    // Installed as its own plugin; never shaded.
+    compileOnly 'com.github.retrooper:packetevents-spigot:2.14.0'
     implementation('org.java-websocket:Java-WebSocket:1.6.0') { exclude group: 'org.slf4j' }
     errorprone 'com.google.errorprone:error_prone_core:2.50.0'
     testImplementation 'io.papermc.paper:paper-api:26.3.build.194-stable'
@@ -66,6 +72,7 @@ runServer {
     downloadPlugins {
         modrinth 'axiom-paper-plugin', 'V2yAy4up' // 6.0.1+26.3
         modrinth 'fastasyncworldedit', 'A1gBu4MM' // 2.16.1, Paper
+        modrinth 'packetevents', 'm78nFxYg' // 2.14.0+spigot, for 26.3
     }
 }
 

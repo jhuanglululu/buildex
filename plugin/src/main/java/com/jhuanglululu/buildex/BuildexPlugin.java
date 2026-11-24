@@ -9,6 +9,7 @@ import com.jhuanglululu.buildex.transport.BridgeAuth;
 import com.jhuanglululu.buildex.transport.BridgeConfig;
 import com.jhuanglululu.buildex.transport.BridgeSocket;
 import com.jhuanglululu.buildex.transport.BridgeTls;
+import com.jhuanglululu.buildex.view.ViewFeature;
 import java.io.File;
 import java.io.IOException;
 import java.net.InetAddress;
@@ -24,6 +25,7 @@ public final class BuildexPlugin extends JavaPlugin {
     private static final int MAX_CHECKPOINTS = 100_000;
     private PaperBackend backend;
     private ProtocolServer server;
+    private ViewFeature viewing;
 
     @Override
     public void onEnable() {
@@ -65,8 +67,8 @@ public final class BuildexPlugin extends JavaPlugin {
                 failure -> LifecycleMessages.blockListUnavailable(getComponentLogger(), failure));
         BiConsumer<String, Throwable> historyProblem = (problem, cause) -> LifecycleMessages.historyProblem(getComponentLogger(), problem, cause);
         DiskHistory history = new DiskHistory(getDataFolder().toPath().resolve("history"), keep, historyProblem);
-        ProtocolServer started = new ProtocolServer(worlds, new InetSocketAddress(bind, port), remote, history,
-                new Worktrees(getDataFolder().toPath().resolve("worktrees"), history, historyProblem),
+        Worktrees worktrees = new Worktrees(getDataFolder().toPath().resolve("worktrees"), history, historyProblem);
+        ProtocolServer started = new ProtocolServer(worlds, new InetSocketAddress(bind, port), remote, history, worktrees,
                 Instant::now, new ProtocolServer.Log() {
                     @Override public void refused(InetAddress peer, BridgeAuth.Verdict verdict) {
                         LifecycleMessages.refused(getComponentLogger(), peer, verdict);
@@ -93,6 +95,10 @@ public final class BuildexPlugin extends JavaPlugin {
         if (remote == null) LifecycleMessages.ready(getComponentLogger(), port);
         else LifecycleMessages.readyRemote(getComponentLogger(), bind, port);
         if (!fawe) LifecycleMessages.commitsNeedFawe(getComponentLogger());
+        boolean packetEvents = getServer().getPluginManager().isPluginEnabled("packetevents");
+        viewing = ViewFeature.enable(this, worktrees, fawe, packetEvents,
+                (what, failure) -> LifecycleMessages.unexpected(getComponentLogger(), what, failure));
+        if (!packetEvents) LifecycleMessages.viewingNeedsPacketEvents(getComponentLogger());
     }
 
     /** The token (generated into config.yml when blank) and the TLS files, or null after logging why not. */
@@ -124,6 +130,10 @@ public final class BuildexPlugin extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        if (viewing != null) {
+            viewing.close();
+            viewing = null;
+        }
         if (server != null) {
             server.close();
             backend.close();

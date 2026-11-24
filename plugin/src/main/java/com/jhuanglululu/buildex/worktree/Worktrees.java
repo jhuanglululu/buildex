@@ -41,6 +41,27 @@ public final class Worktrees {
     private final History history;
     private final BiConsumer<String, Throwable> warn;
     private final Map<String, Map<String, Worktree>> worlds = new HashMap<>();
+    private volatile Listener listener = NOT_LISTENING;
+
+    /**
+     * Told every change to a worktree's overlay and every removal, on the thread that made it.
+     * Both calls must return quickly: {@code changed} runs while the overlay is locked.
+     */
+    public interface Listener {
+        /** {@code edits} were applied to {@code worktree}'s overlay, in this order. */
+        void changed(Worktree worktree, List<Overlay.Edit> edits);
+
+        /** {@code worktree} was removed. */
+        void removed(Worktree worktree);
+    }
+
+    private static final Listener NOT_LISTENING = new Listener() {
+        @Override public void changed(Worktree worktree, List<Overlay.Edit> edits) { }
+        @Override public void removed(Worktree worktree) { }
+    };
+
+    /** Replaces the listener told of overlay changes and removals; null stops telling. */
+    public void listen(Listener listener) { this.listener = listener == null ? NOT_LISTENING : listener; }
 
     /** {@code root} is null to keep worktrees in memory only. */
     public Worktrees(Path root, History history, BiConsumer<String, Throwable> warn) {
@@ -94,16 +115,23 @@ public final class Worktrees {
             }
             worktree = new Worktree(world, name, new Overlay(new OverlayFiles(folder), List.of(), warn), folder.resolve("worktree.json"), null, null);
         }
-        worktrees.put(name, worktree);
+        worktrees.put(name, wired(worktree));
+        return worktree;
+    }
+
+    private Worktree wired(Worktree worktree) {
+        worktree.overlay().onApply(edits -> listener.changed(worktree, edits));
         return worktree;
     }
 
     /** Deletes the worktree, its overlay and its history. */
     public synchronized void remove(String world, String name) {
         Map<String, Worktree> worktrees = of(world);
-        if (worktrees.remove(name) == null) return;
+        Worktree gone = worktrees.remove(name);
+        if (gone == null) return;
         if (root == null) {
             history.delete(world, name);
+            listener.removed(gone);
             return;
         }
         Path folder = worldFolder(world).resolve(name), removed = worldFolder(world).resolve(name + ".removed");
@@ -112,10 +140,11 @@ public final class Worktrees {
             Files.move(folder, removed, StandardCopyOption.ATOMIC_MOVE);
             DiskHistory.syncFolder(worldFolder(world));
         } catch (IOException failure) {
-            worktrees.put(name, load(world, folder));
+            worktrees.put(name, gone);
             warn.accept("Could not remove the worktree folder " + folder, failure);
             throw new ProtocolError("write_failed", "Worktree \"" + name + "\" could not be removed; see the server log.");
         }
+        listener.removed(gone);
         finishRemoval(world, name, removed);
     }
 
@@ -181,7 +210,7 @@ public final class Worktrees {
         }
         OverlayFiles files = new OverlayFiles(folder);
         try {
-            return new Worktree(world, name, new Overlay(files, files.load(), warn), record, mergedAt, undoneMerge);
+            return wired(new Worktree(world, name, new Overlay(files, files.load(), warn), record, mergedAt, undoneMerge));
         } catch (IOException | RuntimeException damaged) {
             warn.accept("Worktree \"" + name + "\" of world " + world + " cannot be read and is left out; its files are in " + folder, damaged);
             return null;
