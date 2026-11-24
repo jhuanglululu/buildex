@@ -4,12 +4,14 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.jhuanglululu.buildex.world.Block;
+import com.jhuanglululu.buildex.world.Captured;
 import com.jhuanglululu.buildex.world.CellList;
 import com.jhuanglululu.buildex.world.Change;
 import com.jhuanglululu.buildex.world.Prepared;
 import com.jhuanglululu.buildex.world.Restore;
 import com.jhuanglululu.buildex.world.SectionContent;
 import com.jhuanglululu.buildex.world.SectionPos;
+import com.jhuanglululu.buildex.world.StateLight;
 import com.jhuanglululu.buildex.world.WorldAccess;
 import com.jhuanglululu.buildex.world.Write;
 import com.jhuanglululu.buildex.world.WriteErrors;
@@ -26,12 +28,17 @@ import java.util.regex.Pattern;
  * An in-memory world for running the protocol without Minecraft. Below y 0 it is stone, from y 0
  * up air, and plains everywhere. Any state of the form {@code minecraft:id[key=value,...]} is
  * accepted as written; block-entity data is kept as given on banners, heads, skulls, shelves and
- * chiseled bookshelves.
+ * chiseled bookshelves. Sections show it after a shown field {@code "powered": false}, as a
+ * server shows written data after what the renderer draws. Captures give air no lighting and every
+ * other state the lighting of stone; entities are records added with {@link #addEntity}.
  */
 public final class FakeWorld implements WorldAccess {
     private static final Pattern STATE = Pattern.compile("minecraft:[a-z0-9_./]+(\\[[a-z0-9_]+=[a-z0-9_]+(,[a-z0-9_]+=[a-z0-9_]+)*])?");
     private final String name;
     private final Map<Long, Cell> cells = new HashMap<>();
+    private final List<JsonObject> entities = new ArrayList<>();
+    private static final StateLight AIR = new StateLight(1.0f, false, false, 0, 0, false, false);
+    private static final StateLight OPAQUE = new StateLight(0.2f, true, true, 15, 0, false, false);
 
     private record Cell(String state, JsonObject data) {}
 
@@ -80,12 +87,44 @@ public final class FakeWorld implements WorldAccess {
                     states.add(state);
                     return states.size() - 1;
                 });
-                if (cell.data != null) data.put(i, cell.data);
+                if (cell.data != null) data.put(i, shown(cell.data));
             }
             result.add(new SectionContent(states, values, List.of("minecraft:plains"), new int[SectionContent.QUARTS], data));
         }
         return result;
     }
+
+    @Override public synchronized Captured capture(List<SectionPos> at, int[] box) {
+        List<JsonObject> inside = new ArrayList<>();
+        for (JsonObject entity : entities) {
+            int x = (int) Math.floor(entity.get("x").getAsDouble()), y = (int) Math.floor(entity.get("y").getAsDouble());
+            int z = (int) Math.floor(entity.get("z").getAsDouble());
+            // As on a server, the entities of the chunks the sections are in.
+            boolean listed = at.stream().anyMatch(p -> p.x() == x >> 4 && p.z() == z >> 4);
+            if (listed && x >= box[0] && y >= box[1] && z >= box[2] && x <= box[3] && y <= box[4] && z <= box[5]) {
+                inside.add(entity.deepCopy());
+            }
+        }
+        return new Captured(readSections(at), inside);
+    }
+
+    @Override public StateLight light(String state) {
+        return state.equals("minecraft:air") || state.equals("minecraft:cave_air") || state.equals("minecraft:void_air") ? AIR : OPAQUE;
+    }
+
+    @Override public List<JsonObject> shown(List<Block> blocks) {
+        return blocks.stream().map(block -> block.data() == null ? null : shown(block.data())).toList();
+    }
+
+    private static JsonObject shown(JsonObject written) {
+        JsonObject result = new JsonObject();
+        result.addProperty("powered", false);
+        written.entrySet().forEach(entry -> result.add(entry.getKey(), entry.getValue().deepCopy()));
+        return result;
+    }
+
+    /** Adds an entity record; it needs numbers {@code x}, {@code y} and {@code z}, its origin. */
+    public synchronized void addEntity(JsonObject record) { entities.add(record.deepCopy()); }
 
     @Override public Prepared prepare(Write write) {
         for (int i = 0; i < write.states().size(); i++) {

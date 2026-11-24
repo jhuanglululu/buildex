@@ -9,4 +9,9 @@ import java.util.SortedMap;
  * {@code palette} counts placed cells by block id.
  */
 public record Checkpoint(String id, String branch, String kind, String label, List<Integer> origin, String time,
-        int placed, int replaced, List<Integer> box, SortedMap<String, Integer> palette, String request_id) {}
+        int placed, int replaced, List<Integer> box, SortedMap<String, Integer> palette, String request_id) {
+    public Checkpoint {
+        // worktree_yield was once worktree_take; checkpoints saved then read as yield.
+        if ("take".equals(kind)) kind = "yield";
+    }
+}

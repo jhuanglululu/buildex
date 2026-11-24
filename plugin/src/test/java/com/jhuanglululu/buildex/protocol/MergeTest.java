@@ -20,7 +20,7 @@ import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
-/** Conflicts, take, sync and merge between worktrees and the in-memory world, as the operations run them. */
+/** Conflicts, yield, sync and merge between worktrees and the in-memory world, as the operations run them. */
 class MergeTest {
     private static final String STONE = "minecraft:stone", DIRT = "minecraft:dirt", AIR = "minecraft:air";
     private static final String PLANKS = "minecraft:oak_planks", BANNER = "minecraft:white_banner[rotation=0]";
@@ -48,9 +48,10 @@ class MergeTest {
         return json(WorktreeOps.conflicts(worktrees, main, params("{\"a\":\"" + a + "\",\"b\":\"" + b + "\"" + paging + "}")));
     }
 
-    private JsonObject take(String name, String from, String box) {
-        return json(WorktreeOps.take(worktrees, history, main, params("{\"name\":\"" + name + "\",\"from\":\"" + from + "\",\"box\":" + box + "}"),
-                () -> Instant.EPOCH));
+    /** {@code box} is JSON, or null to leave it out. */
+    private JsonObject yieldTo(String name, String to, String box) {
+        return json(WorktreeOps.yieldTo(worktrees, history, main, params("{\"name\":\"" + name + "\",\"to\":\"" + to + "\""
+                + (box == null ? "" : ",\"box\":" + box) + "}"), () -> Instant.EPOCH));
     }
 
     private JsonObject merge(String name, String requestId) {
@@ -106,19 +107,20 @@ class MergeTest {
     }
 
     @Test
-    void takeDropsTheConflictingEntriesInTheBoxAsACheckpointThatUndoAndRedoFollow() {
+    void yieldDropsTheConflictingEntriesInTheBoxAsACheckpointThatUndoAndRedoFollow() {
         worktrees.create("world", "w");
         commit("w", STONE, new int[] {0, 70, 0}, new int[] {5, 70, 0}, new int[] {1, 70, 0});
         main.set(0, 70, 0, DIRT);
         main.set(5, 70, 0, DIRT);
         Entry entry = worktree("w").overlay().get(0, 70, 0);
 
-        assertEquals(params("{\"dropped\":0}"), take("w", "main", "[10,60,10,20,80,20]"));
+        assertEquals(params("{\"dropped\":0}"), yieldTo("w", "main", "[10,60,10,20,80,20]"));
         assertEquals(1, history.store("world", "w").checkpoints().size());
-        JsonObject taken = take("w", "main", "[2,80,2,-2,60,-2]");
-        assertEquals(1, taken.get("dropped").getAsInt());
-        JsonObject checkpoint = taken.getAsJsonObject("checkpoint");
-        assertEquals("take", checkpoint.get("kind").getAsString());
+        JsonObject yielded = yieldTo("w", "main", "[2,80,2,-2,60,-2]");
+        assertEquals(1, yielded.get("dropped").getAsInt());
+        JsonObject checkpoint = yielded.getAsJsonObject("checkpoint");
+        assertEquals("yield", checkpoint.get("kind").getAsString());
+        assertEquals("main", checkpoint.get("label").getAsString());
         assertEquals("w", checkpoint.get("branch").getAsString());
         assertEquals(1, checkpoint.get("placed").getAsInt());
         assertNull(worktree("w").overlay().get(0, 70, 0));
@@ -203,13 +205,17 @@ class MergeTest {
     }
 
     @Test
-    void twoOverlappingWorktreesAreResolvedWithTakeAndBothMerged() {
+    void twoOverlappingWorktreesAreResolvedWithYieldAndBothMerged() {
         worktrees.create("world", "w1");
         worktrees.create("world", "w2");
         commit("w1", STONE, new int[] {0, 70, 0}, new int[] {1, 70, 0}, new int[] {2, 70, 0}, new int[] {3, 70, 0});
         commit("w2", DIRT, new int[] {2, 70, 0}, new int[] {3, 70, 0}, new int[] {4, 70, 0}, new int[] {5, 70, 0});
         assertEquals(2, conflicts("w1", "w2", "").get("total").getAsInt());
-        assertEquals(2, take("w2", "w1", "[0,70,0,9,70,0]").get("dropped").getAsInt());
+        // Without a box, every conflict is dropped; the origin is the lower corner of the cells dropped.
+        JsonObject yielded = yieldTo("w2", "w1", null);
+        assertEquals(2, yielded.get("dropped").getAsInt());
+        assertEquals(JsonParser.parseString("[2,70,0]"), yielded.getAsJsonObject("checkpoint").get("origin"));
+        assertEquals("w1", yielded.getAsJsonObject("checkpoint").get("label").getAsString());
         assertEquals(0, conflicts("w1", "w2", "").get("total").getAsInt());
 
         merge("w1", UUID.randomUUID().toString());

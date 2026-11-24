@@ -1,6 +1,14 @@
 package com.jhuanglululu.buildex.paper;
 
 import com.google.gson.JsonElement;
+import org.bukkit.entity.Entity;
+import org.bukkit.Location;
+import java.util.concurrent.Callable;
+import java.util.UUID;
+import com.jhuanglululu.buildex.world.StateLight;
+import com.jhuanglululu.buildex.world.Captured;
+import com.jhuanglululu.buildex.world.Block;
+import com.google.gson.JsonObject;
 import com.jhuanglululu.buildex.protocol.ProtocolError;
 import com.jhuanglululu.buildex.world.Change;
 import com.jhuanglululu.buildex.world.Prepared;
@@ -46,9 +54,13 @@ final class PaperWorld implements WorldAccess {
     /** One read at a time across worlds, so two reads never share a chunk ticket. */
     private final Semaphore reading;
     private final SnapshotChunkLoader.Budget budget;
+    /** Null when this Paper build lacks what they read; sections then carry written data only. */
+    private final BlockEntityVisuals visuals;
+    /** Null when this Paper build lacks what it reads; captures then fail. */
+    private final StateLights lights;
 
     PaperWorld(JavaPlugin plugin, String name, int minY, int maxY, FaweEdits edits, Semaphore reading,
-            SnapshotChunkLoader.Budget budget) {
+            SnapshotChunkLoader.Budget budget, BlockEntityVisuals visuals, StateLights lights) {
         this.plugin = plugin;
         this.name = name;
         this.minY = minY;
@@ -56,6 +68,8 @@ final class PaperWorld implements WorldAccess {
         this.edits = edits;
         this.reading = reading;
         this.budget = budget;
+        this.visuals = visuals;
+        this.lights = lights;
     }
 
     @Override public String name() { return name; }
@@ -65,8 +79,60 @@ final class PaperWorld implements WorldAccess {
     /** A chunk copied on the server thread, with the block-entity data of the sections asked for, by section y. */
     private record Copied(ChunkSnapshot snapshot, Map<Integer, SortedMap<Integer, JsonElement>> data) {}
 
+    /** What the server thread copied: the chunks, and the entity records in the box. */
+    private record Copies(Map<SnapshotChunkLoader.ChunkPos, Copied> chunks, List<JsonObject> entities) {}
+
     @Override public List<SectionContent> readSections(List<SectionPos> at) {
-        if (at.isEmpty()) return List.of();
+        return read(at, null).sections();
+    }
+
+    @Override public Captured capture(List<SectionPos> at, int[] box) {
+        if (lights == null) throw unavailable();
+        return read(at, box.clone());
+    }
+
+    @Override public StateLight light(String state) {
+        if (lights == null) throw unavailable();
+        return lights.of(state);
+    }
+
+    /**
+     * Each block made outside the world from its state and written data, on the server thread in
+     * one call; a block of a state without a block entity shows its written data as it is.
+     */
+    @Override public List<JsonObject> shown(List<Block> blocks) {
+        List<JsonObject> result = new ArrayList<>(blocks.size());
+        List<Integer> made = new ArrayList<>();
+        for (int i = 0; i < blocks.size(); i++) {
+            Block block = blocks.get(i);
+            result.add(block.data());
+            if (visuals != null && visuals.hasBlockEntity(block.state())) made.add(i);
+        }
+        if (made.isEmpty()) return result;
+        List<JsonObject> shown = onServerThread(() -> {
+            List<JsonObject> values = new ArrayList<>(made.size());
+            for (int i : made) {
+                Block block = blocks.get(i);
+                String snbt = edits == null ? null : FaweEdits.snbt(block.state(), block.data());
+                values.add(combined(visuals.shown(visuals.detached(block.state(), snbt), false), block.data()));
+            }
+            return values;
+        });
+        for (int k = 0; k < made.size(); k++) result.set(made.get(k), shown.get(k));
+        return result;
+    }
+
+    /** The shown fields, then the written fields; one key order, so equal blocks hash equally. */
+    private static JsonObject combined(JsonObject shown, JsonElement written) {
+        JsonObject result = shown == null ? new JsonObject() : shown;
+        if (written != null && written.isJsonObject()) {
+            for (var entry : written.getAsJsonObject().entrySet()) result.add(entry.getKey(), entry.getValue());
+        }
+        return result.isEmpty() ? null : result;
+    }
+
+    private Captured read(List<SectionPos> at, int[] box) {
+        if (at.isEmpty()) return new Captured(List.of(), List.of());
         Map<SnapshotChunkLoader.ChunkPos, Set<Integer>> wanted = new LinkedHashMap<>();
         for (SectionPos position : at) {
             wanted.computeIfAbsent(new SnapshotChunkLoader.ChunkPos(position.x(), position.z()), key -> new HashSet<>())
@@ -78,10 +144,10 @@ final class PaperWorld implements WorldAccess {
             Thread.currentThread().interrupt();
             throw stopping();
         }
-        Map<SnapshotChunkLoader.ChunkPos, Copied> copies;
-        CompletableFuture<Map<SnapshotChunkLoader.ChunkPos, Copied>> future = new CompletableFuture<>();
+        Copies copies;
+        CompletableFuture<Copies> future = new CompletableFuture<>();
         try {
-            new CopyTask(wanted, future).runTaskTimer(plugin, 0L, 1L);
+            new CopyTask(wanted, box, future).runTaskTimer(plugin, 0L, 1L);
             copies = future.get(READ_SECONDS, TimeUnit.SECONDS);
         } catch (TimeoutException e) {
             throw new ProtocolError("timeout", "Loading the chunks took over " + READ_SECONDS + " s; ask for fewer sections.");
@@ -100,9 +166,9 @@ final class PaperWorld implements WorldAccess {
         List<SectionContent> result = new ArrayList<>(at.size());
         for (SectionPos position : at) {
             result.add(decoded.computeIfAbsent(position, key -> decode(sections,
-                    copies.get(new SnapshotChunkLoader.ChunkPos(key.x(), key.z())), key.y())));
+                    copies.chunks().get(new SnapshotChunkLoader.ChunkPos(key.x(), key.z())), key.y())));
         }
-        return result;
+        return new Captured(result, copies.entities());
     }
 
     private static SectionContent decode(ClientSnapshotSections sections, Copied copied, int sectionY) {
@@ -154,15 +220,20 @@ final class PaperWorld implements WorldAccess {
 
     /** The Bukkit world, looked up on the server thread. */
     private World world() {
+        return onServerThread(() -> {
+            World world = plugin.getServer().getWorld(name);
+            if (world == null) throw notLoaded();
+            return world;
+        });
+    }
+
+    /** {@code work}'s result, run on the server thread within 15 s. */
+    private <T> T onServerThread(Callable<T> work) {
         try {
-            return plugin.getServer().getScheduler().callSyncMethod(plugin, () -> {
-                World world = plugin.getServer().getWorld(name);
-                if (world == null) throw notLoaded();
-                return world;
-            }).get(15, TimeUnit.SECONDS);
+            return plugin.getServer().getScheduler().callSyncMethod(plugin, work).get(15, TimeUnit.SECONDS);
         } catch (ExecutionException e) {
             if (e.getCause() instanceof ProtocolError error) throw error;
-            throw new IllegalStateException("World lookup failed", e.getCause());
+            throw new IllegalStateException("A task on the server thread failed", e.getCause());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw stopping();
@@ -175,24 +246,36 @@ final class PaperWorld implements WorldAccess {
         return new ProtocolError("world_not_found", "World \"" + name + "\" is no longer loaded; send hello again.");
     }
 
+    private static ProtocolError unavailable() {
+        return new ProtocolError("capture_unavailable", "This Paper build lacks the internals captures read lighting from;"
+                + " see the server log.");
+    }
+
     private static ProtocolError stopping() {
         return new ProtocolError("server_stopping", "The server is stopping; reconnect when it is back.");
     }
 
-    /** Copies the wanted chunks on the server thread: at most four per tick, stopping after about 2 ms. */
+    /**
+     * Copies the wanted chunks on the server thread: at most four per tick, stopping after about
+     * 2 ms. With a box it also records the entities of each chunk whose origin is inside it,
+     * waiting up to {@link #ENTITY_TICKS} ticks for a chunk's entities to load.
+     */
     private final class CopyTask extends BukkitRunnable {
+        private static final int ENTITY_TICKS = 40;
         private final Map<SnapshotChunkLoader.ChunkPos, Set<Integer>> wanted;
         private final List<SnapshotChunkLoader.ChunkPos> order;
-        private final CompletableFuture<Map<SnapshotChunkLoader.ChunkPos, Copied>> future;
+        private final int[] box;
+        private final CompletableFuture<Copies> future;
         private final Map<SnapshotChunkLoader.ChunkPos, Copied> copies = new HashMap<>();
+        private final Map<UUID, JsonObject> entities = new LinkedHashMap<>();
         private World world;
         private SnapshotChunkLoader loader;
-        private int next;
+        private int next, waited;
 
-        CopyTask(Map<SnapshotChunkLoader.ChunkPos, Set<Integer>> wanted,
-                CompletableFuture<Map<SnapshotChunkLoader.ChunkPos, Copied>> future) {
+        CopyTask(Map<SnapshotChunkLoader.ChunkPos, Set<Integer>> wanted, int[] box, CompletableFuture<Copies> future) {
             this.wanted = wanted;
             this.order = List.copyOf(new LinkedHashSet<>(wanted.keySet()));
+            this.box = box;
             this.future = future;
         }
 
@@ -211,15 +294,18 @@ final class PaperWorld implements WorldAccess {
                 while (next < order.size() && copied < 4 && System.nanoTime() < deadline) {
                     Chunk chunk = loader.peek();
                     if (chunk == null) return; // Resume after asynchronous loading, never block the tick.
+                    if (box != null && !chunk.isEntitiesLoaded() && waited++ < ENTITY_TICKS) return;
+                    waited = 0;
                     SnapshotChunkLoader.ChunkPos position = order.get(next);
                     copies.put(position, copy(chunk, wanted.get(position)));
+                    if (box != null) entities(chunk);
                     loader.copied();
                     next++;
                     copied++;
                 }
                 if (next == order.size()) {
                     stop();
-                    future.complete(copies);
+                    future.complete(new Copies(copies, List.copyOf(entities.values())));
                 }
             } catch (RuntimeException exception) {
                 stop();
@@ -229,15 +315,30 @@ final class PaperWorld implements WorldAccess {
 
         private Copied copy(Chunk chunk, Set<Integer> sectionYs) {
             Map<Integer, SortedMap<Integer, JsonElement>> data = new HashMap<>();
-            if (edits != null) {
-                for (BlockState tile : chunk.getTileEntities(block -> sectionYs.contains(block.getY() >> 4), false)) {
-                    JsonElement value = edits.readData(world, tile.getX(), tile.getY(), tile.getZ(), tile.getBlockData().getAsString());
-                    if (value == null) continue;
-                    data.computeIfAbsent(tile.getY() >> 4, key -> new TreeMap<>())
-                            .put(SectionContent.cellIndex(tile.getX(), tile.getY(), tile.getZ()), value);
-                }
+            for (BlockState tile : chunk.getTileEntities(block -> sectionYs.contains(block.getY() >> 4), true)) {
+                String state = tile.getBlockData().getAsString();
+                JsonElement written = edits == null ? null : edits.readData(world, tile.getX(), tile.getY(), tile.getZ(), state);
+                JsonObject shown = visuals == null ? null : visuals.shown(tile, tile.getBlock().isBlockIndirectlyPowered());
+                JsonObject value = combined(shown, written);
+                if (value == null) continue;
+                data.computeIfAbsent(tile.getY() >> 4, key -> new TreeMap<>())
+                        .put(SectionContent.cellIndex(tile.getX(), tile.getY(), tile.getZ()), value);
             }
             return new Copied(chunk.getChunkSnapshot(false, true, false, false), data);
+        }
+
+        private void entities(Chunk chunk) {
+            for (Entity entity : chunk.getEntities()) {
+                if (entity.getScoreboardTags().contains("buildex_annotation")) continue;
+                Location location = entity.getLocation();
+                if (!RenderEntityData.visible(entity) || entities.containsKey(entity.getUniqueId())
+                        || !inside(location.getBlockX(), location.getBlockY(), location.getBlockZ())) continue;
+                entities.put(entity.getUniqueId(), BlockEntityVisuals.JSON.toJsonTree(RenderEntityData.capture(entity)).getAsJsonObject());
+            }
+        }
+
+        private boolean inside(int x, int y, int z) {
+            return x >= box[0] && y >= box[1] && z >= box[2] && x <= box[3] && y <= box[4] && z <= box[5];
         }
 
         private void stop() {

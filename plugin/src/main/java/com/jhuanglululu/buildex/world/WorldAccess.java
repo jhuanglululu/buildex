@@ -1,5 +1,6 @@
 package com.jhuanglululu.buildex.world;
 
+import com.google.gson.JsonObject;
 import com.jhuanglululu.buildex.protocol.ProtocolError;
 import java.util.List;
 
@@ -19,6 +20,22 @@ public interface WorldAccess {
 
     /** The sections at {@code at}, in that order, loading chunks as needed. */
     List<SectionContent> readSections(List<SectionPos> at) throws ProtocolError;
+
+    /**
+     * The sections at {@code at}, as {@link #readSections} reads them, and the entity records of
+     * their chunks whose origin is inside {@code box} ({@code [x1, y1, z1, x2, y2, z2]}, lower
+     * corner first). Entities always come from the world itself, never from an overlay.
+     */
+    Captured capture(List<SectionPos> at, int[] box) throws ProtocolError;
+
+    /** The lighting properties of a block state this world's sections hold. */
+    StateLight light(String state);
+
+    /**
+     * The section data each block shows when it is not read from the world but placed from its
+     * state and written data alone, as a worktree's entries are; null for a block that shows none.
+     */
+    List<JsonObject> shown(List<Block> blocks) throws ProtocolError;
 
     /**
      * Checks every state and every data value, then every read against the world, then writes

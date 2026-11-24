@@ -18,7 +18,6 @@ import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -38,7 +37,7 @@ import org.java_websocket.exceptions.WebsocketNotConnectedException;
 /**
  * The protocol over one WebSocket listener: JSON text requests {@code {"id", "op", "params"}},
  * JSON text replies {@code {"id", "ok", "result" | "error"}}, and binary frames only for section
- * data, right after the reply that announces them.
+ * and entity data, right after the reply that announces them.
  *
  * <p>{@code hello} is answered on the listener's thread, so the world it selects holds for every
  * later request of the connection. Commits join their world's queue as they arrive and run one at
@@ -139,6 +138,14 @@ public final class ProtocolServer implements AutoCloseable {
                 reply(session, id, catalog(Envelope.params(message)), null, List.of());
             });
             case "get_sections" -> onPool(session, id, () -> sections(session, id, Envelope.params(message)));
+            case "capture" -> onPool(session, id, () -> {
+                WorldAccess world = world(session);
+                JsonObject params = Envelope.params(message);
+                String branch = branch(world, params);
+                Captures.Result result = Captures.capture(Branches.view(worktrees, world, branch), branch, params, clock.get(),
+                        backend.minecraftVersion());
+                reply(session, id, result.reply(), null, result.frames());
+            });
             case "commit" -> guarded(session, id, () -> commit(session, id, message));
             case "log" -> onPool(session, id, () -> {
                 WorldAccess world = world(session);
@@ -170,8 +177,8 @@ public final class ProtocolServer implements AutoCloseable {
                     WorktreeOps.remove(worktrees, world, params)));
             case "worktree_conflicts" -> guarded(session, id, () -> onQueue(session, id, message, (world, params) ->
                     WorktreeOps.conflicts(worktrees, world, params)));
-            case "worktree_take" -> guarded(session, id, () -> onQueue(session, id, message, (world, params) ->
-                    WorktreeOps.take(worktrees, history, world, params, clock)));
+            case "worktree_yield" -> guarded(session, id, () -> onQueue(session, id, message, (world, params) ->
+                    WorktreeOps.yieldTo(worktrees, history, world, params, clock)));
             case "worktree_sync" -> guarded(session, id, () -> onQueue(session, id, message, (world, params) ->
                     WorktreeOps.sync(worktrees, world, params)));
             case "worktree_merge" -> guarded(session, id, () -> onQueue(session, id, message, (world, params) ->
@@ -183,8 +190,8 @@ public final class ProtocolServer implements AutoCloseable {
                     guarded(session, id, () -> onQueue(session, id, message, extra));
                 } else {
                     reply(session, id, null, new ProtocolError("unknown_op", "Unknown op \"" + op
-                            + "\"; this plugin serves hello, catalog, get_sections, commit, log, diff, undo, redo, worktree_create,"
-                            + " worktree_list, worktree_remove, worktree_conflicts, worktree_take, worktree_sync and worktree_merge."), List.of());
+                            + "\"; this plugin serves hello, catalog, get_sections, capture, commit, log, diff, undo, redo, worktree_create,"
+                            + " worktree_list, worktree_remove, worktree_conflicts, worktree_yield, worktree_sync and worktree_merge."), List.of());
                 }
             }
         }
@@ -260,10 +267,7 @@ public final class ProtocolServer implements AutoCloseable {
         List<byte[]> frames = new ArrayList<>(contents.size());
         for (SectionContent content : contents) {
             SectionBytes.Encoded encoded = SectionBytes.encode(content);
-            byte[] frame = new byte[32 + encoded.bytes().length];
-            System.arraycopy(encoded.hash().getBytes(StandardCharsets.US_ASCII), 0, frame, 0, 32);
-            System.arraycopy(encoded.bytes(), 0, frame, 32, encoded.bytes().length);
-            frames.add(frame);
+            frames.add(Captures.frame(encoded.hash(), encoded.bytes()));
         }
         reply(session, id, Map.of("sent", frames.size()), null, frames);
     }

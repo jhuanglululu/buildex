@@ -3,6 +3,7 @@ package com.jhuanglululu.buildex.protocol;
 import com.google.gson.JsonObject;
 import com.jhuanglululu.buildex.history.Checkpoint;
 import com.jhuanglululu.buildex.history.CheckpointStore;
+import com.jhuanglululu.buildex.world.BlockEntityFields;
 import com.jhuanglululu.buildex.world.CellList;
 import com.jhuanglululu.buildex.world.Change;
 import com.jhuanglululu.buildex.world.WorldAccess;
@@ -100,7 +101,9 @@ final class Commits {
 
     /**
      * The cells with each position once: a position listed twice keeps its last entry, and data
-     * given for a dropped entry is dropped with it. Positions must already be inside the world.
+     * given for a dropped entry is dropped with it. Data keeps only its written fields, so data
+     * read from a section commits unchanged; a value with none (a chest's) is no data. Positions
+     * must already be inside the world.
      */
     static Write lastOfEachPosition(CommitRequest request) {
         CellList cells = request.cells();
@@ -110,14 +113,21 @@ final class Commits {
         Arrays.sort(sorted);
         Set<Long> repeated = new HashSet<>();
         for (int i = 1; i < sorted.length; i++) if (sorted[i] == sorted[i - 1]) repeated.add(sorted[i]);
-        if (repeated.isEmpty()) return new Write(request.states(), cells, request.data(), request.reads());
+        if (repeated.isEmpty()) {
+            Map<Integer, JsonObject> data = new HashMap<>();
+            request.data().forEach((i, value) -> {
+                JsonObject written = BlockEntityFields.written(value);
+                if (written != null) data.put(i, written);
+            });
+            return new Write(request.states(), cells, data, request.reads());
+        }
         Map<Long, Integer> last = new HashMap<>();
         for (int i = 0; i < keys.length; i++) if (repeated.contains(keys[i])) last.put(keys[i], i);
         CellList kept = new CellList();
         Map<Integer, JsonObject> data = new HashMap<>();
         for (int i = 0; i < keys.length; i++) {
             if (repeated.contains(keys[i]) && last.get(keys[i]) != i) continue;
-            JsonObject value = request.data().get(i);
+            JsonObject value = BlockEntityFields.written(request.data().get(i));
             if (value != null) data.put(kept.size(), value);
             kept.add(cells.x(i), cells.y(i), cells.z(i), cells.state(i));
         }

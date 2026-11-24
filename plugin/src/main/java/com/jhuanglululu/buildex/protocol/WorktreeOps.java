@@ -129,42 +129,34 @@ final class WorktreeOps {
     }
 
     /**
-     * {@code worktree_take}: drops the worktree's entries in {@code box} that conflict with
-     * {@code from}, as one {@code take} checkpoint on the worktree.
+     * {@code worktree_yield}: drops the worktree's entries that conflict with {@code to}, only
+     * those inside {@code box} when it is given, as one {@code yield} checkpoint on the worktree.
      */
-    static Map<String, Object> take(Worktrees worktrees, History history, WorldAccess world, JsonObject params, Supplier<Instant> clock) {
+    static Map<String, Object> yieldTo(Worktrees worktrees, History history, WorldAccess world, JsonObject params, Supplier<Instant> clock) {
         Worktree worktree = named(worktrees, world, params);
-        String from = Params.string(params, "from");
-        if (from.equals(worktree.name())) throw ProtocolError.invalidParams("params.from must be another branch than params.name.");
-        int[] box = box(params);
-        List<Conflicts.Conflict> conflicts = Branches.MAIN.equals(from) ? Conflicts.withMain(worktree, world, true)
-                : Conflicts.between(worktree, Branches.worktree(worktrees, world, from));
+        String to = Params.string(params, "to");
+        if (to.equals(worktree.name())) throw ProtocolError.invalidParams("params.to must be another branch than params.name.");
+        int[] box = params.has("box") && !params.get("box").isJsonNull() ? Params.box(params, "box") : null;
+        List<Conflicts.Conflict> conflicts = Branches.MAIN.equals(to) ? Conflicts.withMain(worktree, world, true)
+                : Conflicts.between(worktree, Branches.worktree(worktrees, world, to));
         List<Conflicts.Conflict> inside = new ArrayList<>();
         for (Conflicts.Conflict conflict : conflicts) {
-            if (conflict.x() >= box[0] && conflict.y() >= box[1] && conflict.z() >= box[2]
-                    && conflict.x() <= box[3] && conflict.y() <= box[4] && conflict.z() <= box[5]) inside.add(conflict);
+            if (box == null || (conflict.x() >= box[0] && conflict.y() >= box[1] && conflict.z() >= box[2]
+                    && conflict.x() <= box[3] && conflict.y() <= box[4] && conflict.z() <= box[5])) inside.add(conflict);
         }
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("dropped", inside.size());
         if (inside.isEmpty()) return result;
+        // Without a box, the origin is the lower corner of the cells dropped.
+        List<Integer> origin = box != null ? List.of(box[0], box[1], box[2]) : Conflicts.box(inside).subList(0, 3);
         worktree.changed();
         List<Change> changes = worktree.drop(inside, world);
-        CommitRequest request = new CommitRequest(worktree.name(), UUID.randomUUID().toString(), "take", from,
-                List.of(box[0], box[1], box[2]), List.of(), new CellList(), Map.of(), new CellList());
+        CommitRequest request = new CommitRequest(worktree.name(), UUID.randomUUID().toString(), "yield", to,
+                origin, List.of(), new CellList(), Map.of(), new CellList());
         String time = clock.get().truncatedTo(ChronoUnit.SECONDS).toString();
         Checkpoint checkpoint = history.store(world.name(), worktree.name()).add(id -> Commits.checkpoint(id, request, time, changes), changes);
         result.put("checkpoint", checkpoint);
         return result;
-    }
-
-    /** A box param as min and max corners; the corners may come in either order. */
-    private static int[] box(JsonObject params) {
-        JsonArray value = Params.array(params, "box");
-        int[] corners = new int[6];
-        if (value.size() != 6) throw ProtocolError.invalidParams("params.box must be [x1, y1, z1, x2, y2, z2].");
-        for (int i = 0; i < 6; i++) corners[i] = Params.integer(value.get(i));
-        return new int[] {Math.min(corners[0], corners[3]), Math.min(corners[1], corners[4]), Math.min(corners[2], corners[5]),
-                Math.max(corners[0], corners[3]), Math.max(corners[1], corners[4]), Math.max(corners[2], corners[5])};
     }
 
     /** {@code worktree_sync}: makes {@code main}'s current block the base of every cell in conflict with it. */
@@ -192,7 +184,7 @@ final class WorktreeOps {
             details.put("box", Conflicts.box(conflicts));
             details.put("items", items(conflicts.subList(0, Math.min(CONFLICT_ITEMS, conflicts.size()))));
             throw new ProtocolError("conflicts", "Worktree \"" + worktree.name() + "\" has " + conflicts.size()
-                    + (conflicts.size() == 1 ? " conflict" : " conflicts") + " with main; resolve them with worktree_take,"
+                    + (conflicts.size() == 1 ? " conflict" : " conflicts") + " with main; resolve them with worktree_yield,"
                     + " worktree_sync or a script, then merge again.", details);
         }
         List<Overlay.Located> differing = new ArrayList<>();

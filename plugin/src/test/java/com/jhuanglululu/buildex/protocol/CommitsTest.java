@@ -158,4 +158,18 @@ class CommitsTest {
         assertEquals("minecraft:dirt", world.stateAt(0, 70, 0));
         assertEquals("cp-2", commit(request(List.of("minecraft:stone"), new int[][] {{0, 70, 0, 0}}, new int[0][])).id());
     }
+
+    @Test
+    void dataReadFromASectionCommitsWithOnlyItsWrittenFields() {
+        String banner = "minecraft:white_banner[rotation=0]";
+        JsonObject read = JsonParser.parseString("{\"clientSnbt\":\"{patterns:[]}\",\"powered\":false,"
+                + "\"patterns\":[[\"minecraft:stripe_top\",\"red\"]]}").getAsJsonObject();
+        JsonObject chest = JsonParser.parseString("{\"clientSnbt\":\"{}\",\"powered\":true,"
+                + "\"animation\":{\"kind\":\"chest\",\"openTarget\":false}}").getAsJsonObject();
+        commit(request(UUID.randomUUID().toString(), List.of(banner, "minecraft:chest[facing=north]"),
+                new int[][] {{0, 70, 0, 0}, {1, 70, 0, 1}}, new int[0][], Map.of(0, read, 1, chest)));
+        assertEquals(JsonParser.parseString("{\"patterns\":[[\"minecraft:stripe_top\",\"red\"]]}"), world.dataAt(0, 70, 0));
+        // A chest's data is all shown fields, so it commits as a plain chest; the in-memory world refuses data on one.
+        assertNull(world.dataAt(1, 70, 0));
+    }
 }

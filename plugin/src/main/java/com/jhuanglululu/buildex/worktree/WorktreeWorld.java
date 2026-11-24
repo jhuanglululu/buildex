@@ -1,14 +1,17 @@
 package com.jhuanglululu.buildex.worktree;
 
 import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import com.jhuanglululu.buildex.protocol.ProtocolError;
 import com.jhuanglululu.buildex.world.Block;
+import com.jhuanglululu.buildex.world.Captured;
 import com.jhuanglululu.buildex.world.CellList;
 import com.jhuanglululu.buildex.world.Change;
 import com.jhuanglululu.buildex.world.Prepared;
 import com.jhuanglululu.buildex.world.Restore;
 import com.jhuanglululu.buildex.world.SectionContent;
 import com.jhuanglululu.buildex.world.SectionPos;
+import com.jhuanglululu.buildex.world.StateLight;
 import com.jhuanglululu.buildex.world.WorldAccess;
 import com.jhuanglululu.buildex.world.Write;
 import com.jhuanglululu.buildex.world.WriteErrors;
@@ -19,7 +22,9 @@ import java.io.DataOutputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -43,17 +48,39 @@ final class WorktreeWorld implements WorldAccess {
     @Override public int maxY() { return main.maxY(); }
 
     @Override public List<SectionContent> readSections(List<SectionPos> at) {
-        List<SectionContent> sections = main.readSections(at);
-        List<SectionContent> shown = new ArrayList<>(sections.size());
-        for (int i = 0; i < at.size(); i++) {
-            SectionPos position = at.get(i);
-            shown.add(apply(sections.get(i), worktree.overlay().section(position.x(), position.y(), position.z())));
-        }
-        return shown;
+        return apply(at, main.readSections(at));
     }
 
-    /** {@code section} with {@code entries} over it; the same object when there are none, so it hashes the same. */
-    private static SectionContent apply(SectionContent section, Map<Integer, Entry> entries) {
+    @Override public Captured capture(List<SectionPos> at, int[] box) {
+        Captured captured = main.capture(at, box);
+        return new Captured(apply(at, captured.sections()), captured.entities());
+    }
+
+    @Override public StateLight light(String state) { return main.light(state); }
+
+    @Override public List<JsonObject> shown(List<Block> blocks) { return main.shown(blocks); }
+
+    /**
+     * {@code sections} with the overlay over them. An entry's cell shows the data {@code main}
+     * gives its block when placed alone; a section without entries is the same object, so it
+     * hashes as on {@code main}.
+     */
+    private List<SectionContent> apply(List<SectionPos> at, List<SectionContent> sections) {
+        List<Map<Integer, Entry>> entries = new ArrayList<>(at.size());
+        List<Block> blocks = new ArrayList<>();
+        for (SectionPos position : at) {
+            Map<Integer, Entry> section = worktree.overlay().section(position.x(), position.y(), position.z());
+            entries.add(section);
+            for (Entry entry : section.values()) blocks.add(entry.block());
+        }
+        Iterator<JsonObject> shown = blocks.isEmpty() ? Collections.emptyIterator() : main.shown(blocks).iterator();
+        List<SectionContent> result = new ArrayList<>(sections.size());
+        for (int i = 0; i < at.size(); i++) result.add(apply(sections.get(i), entries.get(i), shown));
+        return result;
+    }
+
+    /** {@code section} with {@code entries} over it, taking each entry's data from {@code shown} in turn. */
+    private static SectionContent apply(SectionContent section, Map<Integer, Entry> entries, Iterator<JsonObject> shown) {
         if (entries.isEmpty()) return section;
         List<String> states = new ArrayList<>(section.states());
         Map<String, Integer> index = new HashMap<>();
@@ -70,7 +97,8 @@ final class WorktreeWorld implements WorldAccess {
                 return states.size() - 1;
             });
             data.remove(each.getKey());
-            if (block.data() != null) data.put(each.getKey(), block.data());
+            JsonObject value = shown.next();
+            if (value != null) data.put(each.getKey(), value);
         }
         return new SectionContent(states, cells, section.biomeNames(), biomes, data);
     }

@@ -1,8 +1,8 @@
 package com.jhuanglululu.buildex.worktree;
 
-import com.google.gson.JsonElement;
 import com.jhuanglululu.buildex.protocol.ProtocolError;
 import com.jhuanglululu.buildex.world.Block;
+import com.jhuanglululu.buildex.world.BlockEntityFields;
 import com.jhuanglululu.buildex.world.SectionContent;
 import com.jhuanglululu.buildex.world.SectionPos;
 import com.jhuanglululu.buildex.world.WorldAccess;
@@ -43,9 +43,9 @@ final class MainBlocks {
             SectionContent section = sections.get(s);
             for (long key : wanted.get(batch.get(s))) {
                 int index = SectionContent.cellIndex(x(key), y(key), z(key));
-                JsonElement data = section.data().get(index);
+                // Only the written fields: what an entry stores and a commit takes.
                 blocks.put(key, new Block(section.states().get(section.cell(index)),
-                        data != null && data.isJsonObject() ? data.getAsJsonObject() : null));
+                        BlockEntityFields.written(section.data().get(index))));
             }
         }
         batch.clear();

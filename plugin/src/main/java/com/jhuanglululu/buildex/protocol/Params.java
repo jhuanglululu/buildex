@@ -61,4 +61,18 @@ final class Params {
         }
         return result;
     }
+
+    /** A box param {@code [x1, y1, z1, x2, y2, z2]} as lower and upper corners; the corners may come in either order. */
+    static int[] box(JsonObject params, String name) {
+        JsonArray value = array(params, name);
+        if (value.size() != 6) throw ProtocolError.invalidParams("params." + name + " must be [x1, y1, z1, x2, y2, z2].");
+        int[] corners = new int[6];
+        for (int i = 0; i < 6; i++) {
+            Integer number = integer(value.get(i));
+            if (number == null) throw ProtocolError.invalidParams("params." + name + " must be [x1, y1, z1, x2, y2, z2] in whole numbers.");
+            corners[i] = number;
+        }
+        return new int[] {Math.min(corners[0], corners[3]), Math.min(corners[1], corners[4]), Math.min(corners[2], corners[5]),
+                Math.max(corners[0], corners[3]), Math.max(corners[1], corners[4]), Math.max(corners[2], corners[5])};
+    }
 }

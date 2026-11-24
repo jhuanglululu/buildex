@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.concurrent.Semaphore;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import org.bukkit.World;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
@@ -26,6 +27,8 @@ public final class PaperBackend implements Backend, AutoCloseable {
     private final Semaphore reading = new Semaphore(1, true);
     private final SnapshotChunkLoader.Budget budget = new SnapshotChunkLoader.Budget();
     private final Map<String, PaperWorld> known = new HashMap<>();
+    private final BlockEntityVisuals visuals;
+    private final StateLights lights;
     private volatile List<WorldAccess> worlds = List.of();
     private volatile Catalog catalog;
     private boolean catalogAttempted;
@@ -41,8 +44,21 @@ public final class PaperBackend implements Backend, AutoCloseable {
         this.catalogFailed = catalogFailed;
         pluginVersion = plugin.getPluginMeta().getVersion();
         minecraftVersion = plugin.getServer().getMinecraftVersion();
+        // Without these, sections carry only written block-entity data, and captures fail.
+        visuals = orNull("Preparing block-entity visuals for sections", BlockEntityVisuals::new, log);
+        lights = orNull("Preparing block-state lighting for captures", StateLights::new, log);
         refreshWorlds();
         refresh = plugin.getServer().getScheduler().runTaskTimer(plugin, this::refreshWorlds, 20L, 20L);
+    }
+
+    /** {@code make}'s result, or null after logging why it failed. */
+    private static <T> T orNull(String what, Supplier<T> make, BiConsumer<String, Throwable> log) {
+        try {
+            return make.get();
+        } catch (IllegalStateException failure) {
+            log.accept(what, failure);
+            return null;
+        }
     }
 
     private void refreshWorlds() {
@@ -67,7 +83,7 @@ public final class PaperBackend implements Backend, AutoCloseable {
         PaperWorld old = known.get(world.getName());
         int minY = world.getMinHeight(), maxY = world.getMaxHeight() - 1;
         if (old != null && old.minY() == minY && old.maxY() == maxY) return old;
-        return new PaperWorld(plugin, world.getName(), minY, maxY, edits, reading, budget);
+        return new PaperWorld(plugin, world.getName(), minY, maxY, edits, reading, budget, visuals, lights);
     }
 
     @Override public String pluginVersion() { return pluginVersion; }
