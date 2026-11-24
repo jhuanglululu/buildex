@@ -18,6 +18,8 @@ ORIGIN = (0, 0, 0)
 
 # The plugin connection of the current run; None outside `buildex run`.
 _client = None
+# The server's Minecraft version during a run, from hello.
+minecraft_version = None
 _branch = "main"
 
 # Frames: a stack of offsets added on top of the world origin.
@@ -70,6 +72,15 @@ def start(client, branch, origin, world, blocks, banner_patterns=None):
     skipped_mask = skipped_region = 0
     from . import _update
     _update.reset()
+
+
+def finish():
+    """End a run: drop the connection and the catalog, so later use in this process is again
+    unconnected and unvalidated, as outside a run."""
+    global _client, minecraft_version
+    _client = None
+    minecraft_version = None
+    catalog.update(blocks={}, banner_patterns=None, present=False)
 
 
 def check_int(n, what):

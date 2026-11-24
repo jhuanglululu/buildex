@@ -141,6 +141,31 @@ def _parser():
     extract.add_argument("--version", metavar="VERSION",
                          help="Minecraft version (default: the connected server's)")
     extract.add_argument("--force", action="store_true", help="extract again even if complete")
+
+    schematic = commands.add_parser("schematic", help="save, inspect and place Sponge .schem files")
+    schematic_actions = schematic.add_subparsers(dest="action", required=True, metavar="ACTION")
+    save = schematic_actions.add_parser(
+        "save", help="write a box of a branch to a .schem file",
+        description="Write a box of a branch to a Sponge version 3 .schem file.")
+    save.add_argument("file", metavar="FILE")
+    save.add_argument("--box", type=int, nargs=6, required=True,
+                      metavar=("X1", "Y1", "Z1", "X2", "Y2", "Z2"),
+                      help="two inclusive corners in absolute world coordinates")
+    save.add_argument("--overwrite", action="store_true", help="replace an existing file")
+    _worktree(save)
+    schematic_actions.add_parser(
+        "info", help="show a .schem file's size, block count and palette",
+    ).add_argument("file", metavar="FILE")
+    place = schematic_actions.add_parser(
+        "place", help="place a .schem file as one checkpoint",
+        description="Place a Sponge version 2 or 3 .schem file with its minimum corner at "
+                    "--origin, as one checkpoint of kind schematic. Air cells are placed too "
+                    "unless --skip-air is given.")
+    place.add_argument("file", metavar="FILE")
+    place.add_argument("--origin", type=int, nargs=3, required=True, metavar=("X", "Y", "Z"),
+                       help="absolute world position of the schematic's minimum corner")
+    place.add_argument("--skip-air", action="store_true", help="leave the file's air cells out")
+    _worktree(place)
     return parser
 
 
@@ -261,6 +286,14 @@ def main(argv=None):
             if options.command == "undo":
                 return _history.undo(options.worktree, options.count, options.keep)
             return _history.redo(options.worktree, options.count, options.keep)
+        if options.command == "schematic":
+            from . import _schematic
+            if options.action == "save":
+                return _schematic.save(options.file, options.box, options.worktree, options.overwrite)
+            if options.action == "info":
+                return _schematic.info(options.file)
+            return _schematic.place(options.file, tuple(options.origin), options.worktree,
+                                    options.skip_air)
         if options.command == "picture":
             return _picture(parser, options)
         if options.command == "assets":

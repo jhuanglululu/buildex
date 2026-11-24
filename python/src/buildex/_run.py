@@ -24,17 +24,22 @@ def run(script, origin, branch="main", script_args=()):
         with Client(config["url"], config["token"]) as client:
             checkpoint, status = _session(client, config["world"], script, origin, branch, script_args)
     finally:
-        _core._client = None
+        _core.finish()
     if checkpoint is None:
         return status
     sys.stdout.flush()
+    print_checkpoint(checkpoint)
+    return 0
+
+
+def print_checkpoint(checkpoint):
+    """The checkpoint and palette lines, or one line when the checkpoint changed nothing."""
     if not checkpoint.get("placed"):
         # Every placement matched the world already; the checkpoint exists but changed nothing.
         print(f"{checkpoint['branch']} {checkpoint['id']}  nothing changed")
-        return 0
+        return
     print(_checkpoint_line(checkpoint))
     print(_palette_line(checkpoint.get("palette") or {}))
-    return 0
 
 
 def _session(client, world, script, origin, branch, script_args):
@@ -43,6 +48,7 @@ def _session(client, world, script, origin, branch, script_args):
     catalog = client.catalog(_config.store())
     _core.start(client, branch, origin, hello["world"], catalog.get("blocks", []),
                 catalog.get("banner_patterns"))
+    _core.minecraft_version = hello.get("minecraft_version")
     status = _execute(script, script_args)
     if status != 0:
         return None, status

@@ -31,6 +31,7 @@ CATALOG = [
     _entry("minecraft:oak_fence",
            {side: ["false", "true"] for side in (*_SIDES, "waterlogged")},
            tags=("minecraft:fences", "minecraft:wooden_fences")),
+    _entry("minecraft:red_banner", {"rotation": [str(n) for n in range(16)]}),
 ]
 
 

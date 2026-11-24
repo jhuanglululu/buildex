@@ -10,11 +10,11 @@ from ._update import update
 from .transform import shifted, rotated, mirrored
 from .errors import (BuildexError, BlockError, RegionError, MaskError, LimitError, FileError,
                      PluginError)
-from . import catalog
+from . import catalog, schematics
 
 __all__ = [
     "get_block", "get_blocks", "place_block", "place_blocks",
-    "Block", "Banner", "Head", "Shelf", "Bookshelf", "Region", "catalog",
+    "Block", "Banner", "Head", "Shelf", "Bookshelf", "Region", "catalog", "schematics",
     "offset", "region", "mask", "batch", "mirror", "symmetry", "repeat", "update",
     "shifted", "rotated", "mirrored",
     "BuildexError", "BlockError", "RegionError", "MaskError", "LimitError", "FileError",

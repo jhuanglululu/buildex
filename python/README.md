@@ -30,6 +30,8 @@ buildex undo --count 2                                 # each takes --worktree N
 buildex capture before --box 118 64 -32 130 95 -20
 buildex assets extract                                 # once per Minecraft version
 buildex picture before --views iso-ne,top
+buildex schematic save gate.schem --box 120 64 -30 126 70 -30
+buildex schematic place gate.schem --origin 200 64 -30
 ```
 
 `picture` runs `buildex-render` from `BUILDEX_RENDER`, `PATH`, or this checkout's
