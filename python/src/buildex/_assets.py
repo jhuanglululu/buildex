@@ -5,6 +5,7 @@ with a `manifest.json` that names the version."""
 import hashlib
 import json
 import os
+import re
 import shutil
 import zipfile
 from pathlib import Path, PurePosixPath
@@ -31,8 +32,20 @@ PREFIXES = (
 SUFFIXES = (".json", ".png", ".mcmeta")
 
 
+_VERSION = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,63}")
+
+
+def check_version(version):
+    """The version as a safe single folder name. It comes from a jar, a server or a capture
+    file, and is used in paths, so anything that could leave the assets folder is refused."""
+    if not isinstance(version, str) or not _VERSION.fullmatch(version) or ".." in version:
+        raise BuildexError(f"Minecraft version {version!r} is not usable as a folder name; "
+                           f"expected something like 26.3")
+    return version
+
+
 def directory(version):
-    return Path.home() / "Library" / "Application Support" / "buildex" / "assets" / version
+    return Path.home() / "Library" / "Application Support" / "buildex" / "assets" / check_version(version)
 
 
 def complete(folder):
@@ -49,6 +62,7 @@ def complete(folder):
 
 
 def jar_candidates(version):
+    check_version(version)
     home = Path.home()
     return [home / "Library" / "Application Support" / "minecraft" / "versions" / version / f"{version}.jar",
             home / ".gradle" / "caches" / "fabric-loom" / version / "minecraft-client.jar"]
