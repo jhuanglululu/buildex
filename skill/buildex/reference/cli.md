@@ -413,6 +413,16 @@ buildex assets extract [--jar PATH] [--version VERSION] [--force]
 
 Copies the vanilla files the renderer reads out of a Minecraft client jar into `~/Library/Application Support/buildex/assets/VERSION/`. Needed once per Minecraft version. Without `--jar`, it looks for the jar of the connected server's version (or `--version`) at `~/Library/Application Support/minecraft/versions/VERSION/VERSION.jar`, then in the Modrinth app's `~/Library/Application Support/ModrinthApp/meta/versions/` and `~/Library/Application Support/com.modrinth.theseus/meta/versions/` (folders named `VERSION` or `VERSION-*`, jar `<folder>.jar`), then `~/.gradle/caches/fabric-loom/VERSION/minecraft-client.jar`. A jar whose own `version.json` names another version is skipped. `--force` extracts again even when the folder is complete. Output: `assets 26.3 extracted  N files  PATH`, or `assets 26.3 already extracted  N files  PATH  (--force extracts again)`.
 
+After extracting, and also when the assets were already extracted but `face-colors.json` is missing or for another version, it runs `buildex-render face-colors` (found as for `picture`) to write `PATH/face-colors.json`, the face colors `catalog.query(color=...)` searches. A second line reports it:
+
+```
+face colors 26.3 computed  PATH/face-colors.json
+face colors not computed: buildex-render was not found; color search (catalog.query(color=...)) needs the renderer built. Build it with `swift build -c release` in renderer/, or set BUILDEX_RENDER to its path.
+face colors not computed: RENDERER is too old to compute them; color search (catalog.query(color=...)) needs the renderer built again. Build it with ...
+```
+
+The extraction succeeds (exit 0) in every case; only color search waits for the file. When the file is already there and current, nothing is printed about it.
+
 ## schematic
 
 Sponge `.schem` files at ordinary paths, relative to the current directory. The path must end in `.schem`.
@@ -454,7 +464,7 @@ main cp-10  placed 33  replaced 0  box 120 0 100 .. 122 4 102
 palette  stone 32  oak_stairs 1
 ```
 
-Only banners, heads, shelves and chiseled bookshelves keep their block-entity data through a schematic. Chests, signs and other block entities are placed as empty blocks.
+Only banners, heads, shelves, chiseled bookshelves and signs keep their block-entity data through a schematic. A sign keeps its text as plain text: `schematic save` writes it as vanilla sign data that WorldEdit loads, and `schematic place` of a file saved by WorldEdit places its signs with the plain text of each line, without colours, formatting or click events. Chests and other block entities are placed as empty blocks.
 
 ## players
 

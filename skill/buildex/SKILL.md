@@ -22,6 +22,7 @@ Check, in order:
 1. `buildex log` prints checkpoints or `main  no checkpoints`. If it says no world is configured, ask the owner for the world name and URL and run `buildex connect --world NAME` (add `--url ws://HOST:PORT/buildex` for a port other than 25570, and `--token` only for a remote server). If it cannot connect, the Minecraft server or plugin is not running; ask the owner to start it. Do not start a server yourself.
 2. Pictures need the renderer and the vanilla assets. The first `buildex picture` tells you if either is missing:
    - `No complete Minecraft VERSION assets`: the owner runs `buildex assets extract` (it looks for the client jar of the server's version in the Minecraft launcher's and the Modrinth app's folders; otherwise `--jar PATH`).
+   - `catalog.query(color=...)` needs the same renderer: `buildex assets extract` computes the face colors with it. When extraction printed `face colors not computed`, the owner builds the renderer and runs `buildex assets extract` again.
    - `Cannot find buildex-render`: the owner builds it with `swift build -c release` in the checkout's `renderer/` folder (macOS only). `buildex` finds that build when it runs from the checkout (`uv run --project <checkout>/python`) or from an editable install (`uv tool install --editable ./python` in the checkout). After a non-editable install, set `BUILDEX_RENDER=<checkout>/renderer/.build/release/buildex-render` or put `buildex-render` on PATH.
 
 ## Conventions
@@ -153,9 +154,10 @@ buildex picture house-v1 house-v2 --views iso-ne,iso-sw,top
 
 ## What the tools cannot do
 
-- Scripts can write block-entity data only for banners, heads, shelves and chiseled bookshelves. Chests, barrels, signs, pots and every other block entity are placed empty: no contents, no sign text, no sherds. Copying blocks with `get_blocks`/`place_blocks` or a schematic empties them in the copy.
-- A chest written by a script is empty and a sign has no text, on `main` and in a worktree (also in captures and `/worktree view` of the worktree), because scripts cannot write that data. Banners, heads, shelves and chiseled bookshelves written in a worktree show with their data.
-- `catalog.query(color=...)` is not available. Choose blocks by name, tags and properties, and judge color in pictures.
+- Scripts can write block-entity data only for banners, heads, shelves, chiseled bookshelves and signs. Chests, barrels, pots and every other block entity are placed empty: no contents, no sherds. Copying blocks with `get_blocks`/`place_blocks` or a schematic empties them in the copy.
+- Sign text is plain text only: `Sign(...)` takes strings, and a sign read from the world reads as its plain text, without colours, formatting or click events.
+- A chest written by a script is empty, on `main` and in a worktree (also in captures and `/worktree view` of the worktree), because scripts cannot write that data. Banners, heads, shelves, chiseled bookshelves and signs written in a worktree show with their data.
+- `catalog.query(color=...)` finds blocks by the average color of their textures, before biome tint: grass tops and leaves count as grey. Use it to find candidates, then judge the colors in pictures. It needs `face-colors.json`, written by `buildex assets extract` with the renderer built; without it the query raises an error that says so.
 - No entities can be placed or edited: no mobs, item frames, armor stands or displays.
 - Pictures draw only these entities: displays, armor stands, item frames, paintings, players, mannequins, boats, minecarts, end crystals and cushions. No mobs. Players get a name label above the head, and so do mannequins whose custom name is always shown (in captures taken with a current plugin). Skins are downloaded as described above; a player, mannequin or player head whose profile has only a name and no texture keeps the default skin, and so does any skin that failed to download or was skipped with `--no-skins`. Entities in any capture come from `main`, also in a worktree capture.
 - The renderer computes its own light, at noon under a clear sky: sky light comes from above the captured sections, and no light enters or leaves through their sides or bottom. Pictures are close to the game but not identical.
@@ -166,5 +168,5 @@ buildex picture house-v1 house-v2 --views iso-ne,iso-sw,top
 
 ## Reference files
 
-- [reference/python-api.md](reference/python-api.md): every public name in `buildex` with signatures, the contexts (`offset`, `region`, `mask`, `batch`, `mirror`, `symmetry`, `repeat`, `update`), `Region` helpers, `Banner`/`Head`/`Shelf`/`Bookshelf`, `catalog`, `regions`, `schematics`, errors and limits.
+- [reference/python-api.md](reference/python-api.md): every public name in `buildex` with signatures, the contexts (`offset`, `region`, `mask`, `batch`, `mirror`, `symmetry`, `repeat`, `update`), `Region` helpers, `Banner`/`Head`/`Shelf`/`Bookshelf`/`Sign`, `catalog`, `regions`, `schematics`, errors and limits.
 - [reference/cli.md](reference/cli.md): every command with flags and real output, including `schematic`, `capture list/remove`, `assets extract`, and the in-game commands.

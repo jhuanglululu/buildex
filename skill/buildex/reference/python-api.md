@@ -7,7 +7,7 @@ Every public name of the `buildex` package, with its exact signature.
 - [How a script runs](#how-a-script-runs)
 - [Reading and placing](#reading-and-placing)
 - [Block](#block)
-- [Blocks with data: Banner, Head, Shelf, Bookshelf](#blocks-with-data-banner-head-shelf-bookshelf)
+- [Blocks with data: Banner, Head, Shelf, Bookshelf, Sign](#blocks-with-data-banner-head-shelf-bookshelf-sign)
 - [Region](#region)
 - [Contexts: offset, region, mask, batch](#contexts-offset-region-mask-batch)
 - [Copy contexts: mirror, symmetry, repeat](#copy-contexts-mirror-symmetry-repeat)
@@ -21,7 +21,7 @@ Every public name of the `buildex` package, with its exact signature.
 
 ```python
 from buildex import (get_block, get_blocks, place_block, place_blocks,
-                     Block, Banner, Head, Shelf, Bookshelf, Region,
+                     Block, Banner, Head, Shelf, Bookshelf, Sign, Region,
                      offset, region, mask, batch, mirror, symmetry, repeat, update,
                      shifted, rotated, mirrored, catalog, regions, schematics,
                      BuildexError, BlockError, RegionError, MaskError, LimitError, FileError,
@@ -67,7 +67,7 @@ palette  stone 24  oak_stairs 1
 
 ## Reading and placing
 
-A record is a dict `{"x": int, "y": int, "z": int, "state": str}` with an optional `"data"` key for the four kinds of block that carry data.
+A record is a dict `{"x": int, "y": int, "z": int, "state": str}` with an optional `"data"` key for the five kinds of block that carry data.
 
 | Signature | Behaviour |
 | --- | --- |
@@ -79,7 +79,7 @@ A record is a dict `{"x": int, "y": int, "z": int, "state": str}` with an option
 ```python
 from buildex import get_blocks, place_blocks, shifted, Region
 
-# Copy a 5x4x5 box 10 blocks east. Chests and signs lose their contents (see Block data).
+# Copy a 5x4x5 box 10 blocks east. Chests lose their contents (see Block data).
 records = get_blocks(Region(0, 0, 0, 4, 3, 4))
 place_blocks(shifted(records, 10, 0, 0))
 ```
@@ -93,11 +93,11 @@ Positions outside the world height raise `ValueError("Block y outside world heig
 | Signature | Behaviour |
 | --- | --- |
 | `Block(id, **props)` | `Block("oak_stairs", facing="east")` is `"minecraft:oak_stairs[facing=east,half=bottom,shape=straight,waterlogged=false]"`. The `minecraft:` prefix is optional; other namespaces raise `BlockError`. Values may be `str`, `int` or `bool`. Unknown ids, properties and values raise `BlockError` naming the valid choices. |
-| `Block.parse(state, data=None, validate=True)` | Parses `"oak_stairs[facing=west]"` into a `Block`, filling defaults. Returns a `Banner`, `Head`, `Shelf` or `Bookshelf` for those ids. |
+| `Block.parse(state, data=None, validate=True)` | Parses `"oak_stairs[facing=west]"` into a `Block`, filling defaults. Returns a `Banner`, `Head`, `Shelf`, `Bookshelf` or `Sign` for those ids. |
 | `.id` | `"minecraft:oak_stairs"` |
 | `.name` | `"oak_stairs"` |
 | `.props` | `{"facing": "east", "half": "bottom", ...}` (a copy; values are strings) |
-| `.data` | Block-entity data as a dict for the four data kinds, else `None`. |
+| `.data` | Block-entity data as a dict for the five data kinds, else `None`. |
 | `.tags` | `frozenset` of block tags, for example `{"minecraft:stairs", "minecraft:wooden_stairs", ...}`. |
 | `.is_air` | True for air, cave air and void air. |
 | `.is_(id)` | `block.is_("oak_stairs")` compares the id, ignoring properties. |
@@ -119,11 +119,11 @@ Stairs `facing` is the direction the stair rises toward: its full-height back is
 
 ### Block data
 
-Scripts can write block-entity data for four kinds only: banners, heads, shelves and chiseled bookshelves. Reading a block of one of those kinds returns its data, and placing it again places an exact copy. Every other block entity (chests, barrels, signs, pots, spawners and the rest) reads as a plain block: placing it writes the block with no contents, no text and no sherds. Copying a room with `get_blocks` and `place_blocks` therefore empties its chests and blanks its signs in the copy.
+Scripts can write block-entity data for five kinds only: banners, heads, shelves, chiseled bookshelves and signs. Reading a block of one of those kinds returns its data, and placing it again places an exact copy (a sign's text as plain text, see Sign). Every other block entity (chests, barrels, pots, spawners and the rest) reads as a plain block: placing it writes the block with no contents and no sherds. Copying a room with `get_blocks` and `place_blocks` therefore empties its chests in the copy.
 
-## Blocks with data: Banner, Head, Shelf, Bookshelf
+## Blocks with data: Banner, Head, Shelf, Bookshelf, Sign
 
-All four are `Block` subclasses and can be passed to `place_block` and stored in records.
+All five are `Block` subclasses and can be passed to `place_block` and stored in records.
 
 ### Banner
 
@@ -179,6 +179,26 @@ place_block(0, 1, 0, Shelf("spruce", facing="east", items=[
 
 ```python
 place_block(0, 1, 0, Bookshelf(items=["book", None, "enchanted_book"], facing="west"))
+```
+
+### Sign
+
+`Sign(wood="oak", front=(), back=(), wall=False, hanging=False, facing="north", rotation=0, color="black", glowing=False, back_color=None, back_glowing=None, waxed=False)`
+
+- The kind: a standing sign by default, with `rotation` 0 to 15 (0 faces south, 4 west, 8 north, 12 east; the front text faces that way). `wall=True` gives a wall sign with `facing`, the direction its front faces. `hanging=True` gives a hanging sign hung from the block above, with `rotation`; `hanging=True, wall=True` gives a wall hanging sign with `facing`.
+- `wood`: the wood type, such as `"oak"`, `"spruce"`, `"cherry"`, `"bamboo"`, `"crimson"`. Checked against the server's blocks during a run: `BlockError: Unknown hanging sign wood 'stone'; valid: acacia, bamboo, ...`.
+- `front`, `back`: the text of each side, a string (one line) or a list of up to 4 strings. Fewer lines are filled with empty lines at the bottom. Each line is at most 256 characters.
+- Text is plain strings only. Dicts, JSON text components and other non-strings raise `BlockError`, and so do the formatting sign `§` and control characters such as a newline (use a separate line instead). A sign placed by a script never carries formatting or a click event, so it cannot run a command when clicked.
+- `color`: the dye color of the front text, one of the 16 dye colors (see Banner); `glowing=True` makes it glow. `back_color` and `back_glowing` default to the front's. `waxed=True` stops players from editing it.
+- How much text fits on one line depends on the letters: about 15 characters on a sign and about 10 on a hanging sign. The game and pictures cut off the part of a line that does not fit.
+- Read back: `.wood`, `.front` and `.back` (tuples of 4 strings), `.wall`, `.hanging`, `.color`, `.glowing`, `.back_color`, `.back_glowing`, `.waxed`, `.data` (`{"front": {"lines": [...4], "color": "black", "glowing": False}, "back": {...}, "waxed": False}`).
+- `get_block` on a sign in the world returns a `Sign`. Text that was formatted in game (colours, bold, click events) reads as its plain text, so placing that `Sign` elsewhere writes the plain text only. Placing it back where it was read changes nothing.
+
+```python
+place_block(0, 1, 0, Sign(front=["Welcome", "to the", "harbour"], back="Closed",
+                          color="blue", glowing=True, rotation=8))
+place_block(2, 2, 0, Sign("spruce", wall=True, facing="south", front=["", "Shop"]))
+place_block(4, 3, 0, Sign("cherry", hanging=True, front="Tea"))
 ```
 
 ## Region
@@ -349,16 +369,26 @@ The server's block registry. Results are metadata, never placements.
  'tags': ['minecraft:base_stone_overworld'], 'sturdy': 'all', 'cover': 'all'}
 ```
 
-`properties` maps each property to its allowed values. `sturdy` and `cover` are face data that `update()` uses.
+`properties` maps each property to its allowed values. `sturdy` and `cover` are face data that `update()` uses. In a run with face colors (see below), an entry also has `faces`.
 
-`catalog.query(name=None, *, tags=(), properties=None, color=None, face="all", limit=20) -> list[dict]`: entries whose id contains `name` (case-insensitive), that have every tag in `tags` (a string or a list; `"logs"`, `"minecraft:logs"` and `"#minecraft:logs"` are the same), and that allow every `{property: value}` in `properties`. Each result is an entry plus `"score"`; results are sorted by id. `limit` is 1 to 4096.
+`catalog.query(name=None, *, tags=(), properties=None, color=None, face="all", limit=20) -> list[dict]`: entries whose id contains `name` (case-insensitive), that have every tag in `tags` (a string or a list; `"logs"`, `"minecraft:logs"` and `"#minecraft:logs"` are the same), and that allow every `{property: value}` in `properties`. Each result is an entry plus `"score"`; results are sorted by score, then id (without `color` every score is 0). `limit` is 1 to 4096.
 
 ```python
 [e["id"] for e in catalog.query("stair", tags="wooden_stairs", limit=50)]
 catalog.query(tags=["minecraft:logs"], properties={"axis": "y"})
 ```
 
-`color` and `face` are not usable: the plugin's catalog has no face colors, so `catalog.query(color=...)` raises `BuildexError("Color search is not available yet: ...")`. Choose blocks by name, tags and properties, and check colors in pictures.
+`color` searches by the average color of a block face: an `(r, g, b)` triple of numbers 0 to 255, or `"#RRGGBB"`. `face` is `all` (every face of the block together, the default), `up`, `down`, `north`, `south`, `east` or `west`. Only blocks that have that face are returned, nearest first. `score` is the RGB distance divided by its largest possible value: 0 is the same color, 1 is black against white.
+
+```python
+# Five blocks nearest a sandy beige, by their top face.
+for e in catalog.query(color="#d8c89a", face="up", limit=5):
+    print(e["id"], e["faces"]["up"]["color"], round(e["score"], 3))
+```
+
+Each matching entry has `faces`: `{face: {"color": [r, g, b], "variation": v}}`. The colors are measured from the vanilla textures of the block's default state, before biome tint and lighting, so tinted blocks (grass block tops, leaves, grass, vines, lily pads) have the grey of their texture, not the green seen in game. `variation` (0 for a flat color, about 0.04 for stone, more for patterned textures) is how much the texture's pixels differ from the average; it is not a recommendation. Blocks drawn from their block entity without a model face, and fluids, have no faces and are never returned. Results are candidates to look at: check the chosen blocks in a picture.
+
+The colors come from `face-colors.json`, which `buildex assets extract` writes beside the vanilla assets with the renderer; `buildex run` reads it for the server's Minecraft version. Without it, `catalog.query(color=...)` raises `BuildexError("Color search is not available: there are no face colors for Minecraft 26.3 ... Run `buildex assets extract` with the renderer built ...")`; the owner runs that command once. Searching by name, tags and properties works without it.
 
 ## regions
 
@@ -386,7 +416,7 @@ Sponge `.schem` files at ordinary paths (relative to the working directory). Pat
 | `schematics.load(path) -> list[dict]` | Records for every cell, air included, with the minimum corner at `(0, 0, 0)`, in x, then z, then y order. Reads Sponge versions 2 and 3. Places nothing. States are validated against the catalog inside a run. |
 | `schematics.save(path, records, overwrite=False)` | Writes the records as a Sponge version 3 file, moved so the minimum corner is `(0, 0, 0)`. Cells no record names are air. An existing file raises `FileError` unless `overwrite=True`. |
 
-Only banners, heads, shelves and chiseled bookshelves keep their data through a file; other block entities load as plain blocks.
+Only banners, heads, shelves, chiseled bookshelves and signs keep their data through a file; other block entities load as plain blocks. Signs keep their text as plain text: a sign in a file saved by WorldEdit loads with the plain text of each line, without colours, formatting or click events.
 
 ```python
 from buildex import schematics, place_blocks, shifted
@@ -400,7 +430,7 @@ All Buildex errors derive from `BuildexError`. Messages name the bad value and t
 
 | Error | Raised when |
 | --- | --- |
-| `BuildexError` | World access outside `buildex run`; a `batch` left open; `update()` without the plugin's face data or with more than 4096 rewrites from one placement; `catalog.query(color=...)`. |
+| `BuildexError` | World access outside `buildex run`; a `batch` left open; `update()` without the plugin's face data or with more than 4096 rewrites from one placement; `catalog.query(color=...)` without face colors. |
 | `BlockError` (also `ValueError`) | Unknown block id, property, value, banner pattern, dye color, head kind, or invalid block data. |
 | `RegionError` | A placement outside a `region(..., violation="error")`; an unknown name in `regions.get`. |
 | `MaskError` | A placement rejected by a `mask(..., violation="error")`. |
