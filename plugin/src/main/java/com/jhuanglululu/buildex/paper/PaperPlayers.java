@@ -1,5 +1,6 @@
 package com.jhuanglululu.buildex.paper;
 
+import com.jhuanglululu.buildex.comm.BlockRay;
 import com.jhuanglululu.buildex.comm.Players;
 import com.jhuanglululu.buildex.comm.Teleport;
 import com.jhuanglululu.buildex.message.TellMessages;
@@ -16,17 +17,16 @@ import net.kyori.adventure.text.Component;
 import org.bukkit.FluidCollisionMode;
 import org.bukkit.Location;
 import org.bukkit.World;
-import org.bukkit.attribute.Attribute;
-import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.block.Block;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.util.RayTraceResult;
+import org.bukkit.util.Vector;
 
 /** The players of the server's worlds, read and told on the server thread. */
 public final class PaperPlayers implements Players {
-    /** Reach when a player has no block interaction range attribute, as in survival. */
-    private static final double DEFAULT_REACH = 4.5;
+    /** How far a player's view is followed to find the block they look at. */
+    static final double TARGET_DISTANCE = 128;
     private final JavaPlugin plugin;
 
     public PaperPlayers(JavaPlugin plugin) { this.plugin = plugin; }
@@ -46,14 +46,32 @@ public final class PaperPlayers implements Players {
         });
     }
 
-    /** The block in reach the player looks at; fluids are looked through, as the player sees the block behind them. */
+    /**
+     * The block the player looks at within {@link #TARGET_DISTANCE}, hit on its outline as the
+     * crosshair picks it; fluids are looked through, as the player sees the block behind them.
+     * The ray walks block by block and stops at the first chunk that is not loaded, so it never
+     * loads one (the world's own ray trace would).
+     */
     private static Target target(Player player) {
-        AttributeInstance range = player.getAttribute(Attribute.BLOCK_INTERACTION_RANGE);
-        RayTraceResult hit = player.rayTraceBlocks(range == null ? DEFAULT_REACH : range.getValue(), FluidCollisionMode.NEVER);
-        if (hit == null || hit.getHitBlock() == null || hit.getHitBlockFace() == null) return null;
-        Block block = hit.getHitBlock();
-        return new Target(List.of(block.getX(), block.getY(), block.getZ()), hit.getHitBlockFace().name().toLowerCase(Locale.ROOT),
-                block.getBlockData().getAsString());
+        World world = player.getWorld();
+        Location eye = player.getEyeLocation();
+        Vector direction = eye.getDirection();
+        Target[] found = new Target[1];
+        BlockRay.walk(eye.getX(), eye.getY(), eye.getZ(), direction.getX(), direction.getY(), direction.getZ(), TARGET_DISTANCE,
+                (x, y, z) -> {
+                    // Above or below the world: go on only while the ray heads back into it.
+                    if (y < world.getMinHeight()) return direction.getY() > 0;
+                    if (y >= world.getMaxHeight()) return direction.getY() < 0;
+                    if (!world.isChunkLoaded(x >> 4, z >> 4)) return false;
+                    Block block = world.getBlockAt(x, y, z);
+                    if (block.getType().isAir()) return true;
+                    RayTraceResult hit = block.rayTrace(eye, direction, TARGET_DISTANCE, FluidCollisionMode.NEVER);
+                    if (hit == null || hit.getHitBlockFace() == null) return true;
+                    found[0] = new Target(List.of(x, y, z), hit.getHitBlockFace().name().toLowerCase(Locale.ROOT),
+                            block.getBlockData().getAsString());
+                    return false;
+                });
+        return found[0];
     }
 
     @Override public Told tell(String worldName, String text, String player, Teleport teleport) {

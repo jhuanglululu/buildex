@@ -39,6 +39,9 @@ class AnnotationRequestTest {
                 {"id":"l","kind":"line","from":[0.5,64.0,0.5],"to":[3.0,65.5,3.0],"text":"","color":"light_blue",
                  "expires":"2026-11-25T12:00:00Z"}"""), Json.GSON.toJsonTree(line));
         assertEquals(List.of(1.0, 320.0, -2.5), put("{\"id\":\"top\",\"kind\":\"label\",\"at\":[1,320,-2.5],\"text\":\"Roof\"}").at());
+        // A label is drawn exactly at its decimal point, not at a block corner.
+        assertEquals(List.of(new AnnotationParts.Part(-3.25, 64.75, 0.5, -1, 0, 0)),
+                AnnotationParts.of(put("{\"id\":\"door\",\"kind\":\"label\",\"at\":[-3.25,64.75,0.5],\"text\":\"Door\"}")));
     }
 
     @Test

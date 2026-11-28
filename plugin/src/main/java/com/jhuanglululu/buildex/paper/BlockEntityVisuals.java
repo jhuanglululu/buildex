@@ -13,7 +13,6 @@ import org.bukkit.Bukkit;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.Shelf;
 import org.bukkit.block.TileState;
-import org.bukkit.block.data.BlockData;
 
 /**
  * What the renderer draws of a block entity, in the old plugin's capture format: the SNBT Paper
@@ -43,6 +42,12 @@ final class BlockEntityVisuals {
     private final Method hasBlockEntity;
     private final Method parseSnbt;
     private final Method detachedState;
+    private final Method containsTag;
+    private final Method putString;
+    private final Method entityType;
+    private final Method typeHolder;
+    private final Method holderKey;
+    private final Method keyIdentifier;
     private final Class<?> compound;
     private final Class<?> chest;
     private final Class<?> enderChest;
@@ -59,6 +64,8 @@ final class BlockEntityVisuals {
     private final Field bellShaking;
     private final Field bellDirection;
     private final Map<String, Boolean> hasEntity = new ConcurrentHashMap<>();
+    /** The block-entity type id of each state {@link #detached} was asked for, such as {@code minecraft:banner}. */
+    private final Map<String, String> typeIds = new ConcurrentHashMap<>();
 
     BlockEntityVisuals() {
         try {
@@ -73,6 +80,12 @@ final class BlockEntityVisuals {
             hasBlockEntity = nms.getMethod("hasBlockEntity");
             parseSnbt = Class.forName("net.minecraft.nbt.TagParser").getMethod("parseCompoundFully", String.class);
             detachedState = Class.forName("org.bukkit.craftbukkit.block.CraftBlockStates").getMethod("getBlockState", nms, compound);
+            containsTag = compound.getMethod("contains", String.class);
+            putString = compound.getMethod("putString", String.class, String.class);
+            entityType = Class.forName("net.minecraft.world.level.block.entity.BlockEntity").getMethod("getType");
+            typeHolder = Class.forName("net.minecraft.world.level.block.entity.BlockEntityType").getMethod("builtInRegistryHolder");
+            holderKey = Class.forName("net.minecraft.core.Holder$Reference").getMethod("key");
+            keyIdentifier = Class.forName("net.minecraft.resources.ResourceKey").getMethod("identifier");
             chest = Class.forName("net.minecraft.world.level.block.entity.ChestBlockEntity");
             enderChest = Class.forName("net.minecraft.world.level.block.entity.EnderChestBlockEntity");
             shulker = Class.forName("net.minecraft.world.level.block.entity.ShulkerBoxBlockEntity");
@@ -137,13 +150,34 @@ final class BlockEntityVisuals {
      */
     BlockState detached(String state, String snbt) {
         try {
-            BlockData data = Bukkit.createBlockData(state);
-            Object tag = snbt == null ? null : parseSnbt.invoke(null, snbt);
-            BlockState result = (BlockState) detachedState.invoke(null, nmsState.invoke(data), tag);
+            Object nms = nmsState.invoke(Bukkit.createBlockData(state));
+            Object tag = null;
+            if (snbt != null) {
+                tag = parseSnbt.invoke(null, snbt);
+                // BlockEntity.loadStatic reads the type from "id". Without it, it logs "Skipping block entity with
+                // invalid type: null" and loads nothing, and the block gets an empty block entity instead. Saved data
+                // as WorldEdit places it has no id, since placing into the world sets the type from the block.
+                if (!(boolean) containsTag.invoke(tag, "id")) putString.invoke(tag, "id", typeId(state, nms));
+            }
+            BlockState result = (BlockState) detachedState.invoke(null, nms, tag);
             if (!(result instanceof TileState)) throw new IllegalStateException("State " + state + " has no block entity");
             return result;
         } catch (ReflectiveOperationException exception) {
             throw new IllegalStateException("Making a block entity for " + state + " failed", exception);
+        }
+    }
+
+    /** The id of the block-entity type blocks of {@code state} have, from an empty one made for it. */
+    private String typeId(String state, Object nms) {
+        String known = typeIds.get(state);
+        if (known != null) return known;
+        try {
+            Object empty = blockEntity.invoke(detachedState.invoke(null, nms, null));
+            String id = keyIdentifier.invoke(holderKey.invoke(typeHolder.invoke(entityType.invoke(empty)))).toString();
+            typeIds.put(state, id);
+            return id;
+        } catch (ReflectiveOperationException exception) {
+            throw new IllegalStateException("Reading the block-entity type of " + state + " failed", exception);
         }
     }
 

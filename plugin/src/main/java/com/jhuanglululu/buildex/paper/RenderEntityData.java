@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.entity.ArmorStand;
@@ -24,8 +25,12 @@ import org.bukkit.entity.Painting;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.EquipmentSlot;
 
-/** Immutable, bounded rendering data; captured only on the server thread. */
-public record RenderEntityData(String id, String type, double x, double y, double z,
+/**
+ * Immutable, bounded rendering data; captured only on the server thread. {@code name} is the
+ * label drawn above a player or a mannequin, null for other entities and for a mannequin whose
+ * custom name is not shown.
+ */
+public record RenderEntityData(String id, String type, String name, double x, double y, double z,
         float yaw, float pitch, float bodyYaw, String pose, String snbt,
         List<String> textures, Map<String, String> equipment, String displayBlock, Integer displayOffset,
         FrameAppearance frame, boolean riding, String bedFacing, String mainArm,
@@ -55,6 +60,19 @@ public record RenderEntityData(String id, String type, double x, double y, doubl
     private static boolean vanished(Player player) {
         for (var value : player.getMetadata("vanished")) if (value.asBoolean()) return true;
         return false;
+    }
+
+    /**
+     * A player's name; a mannequin's custom name as plain text when it is set and always shown,
+     * as the game then draws it; otherwise null.
+     */
+    private static String name(Entity entity) {
+        if (entity instanceof Player player) return player.getName();
+        if (entity instanceof Mannequin && entity.isCustomNameVisible() && entity.customName() != null) {
+            String name = PlainTextComponentSerializer.plainText().serialize(entity.customName());
+            return name.codePointCount(0, name.length()) > 256 ? name.substring(0, name.offsetByCodePoints(0, 256)) : name;
+        }
+        return null;
     }
 
     static boolean supported(Entity entity) {
@@ -111,7 +129,7 @@ public record RenderEntityData(String id, String type, double x, double y, doubl
                 }
             }
         }
-        return new RenderEntityData(entity.getUniqueId().toString(), entity.getType().getKey().asString(),
+        return new RenderEntityData(entity.getUniqueId().toString(), entity.getType().getKey().asString(), name(entity),
                 rider == null ? location.getX() : rider.x(), rider == null ? location.getY() : rider.y(),
                 rider == null ? location.getZ() : rider.z(), rider == null ? location.getYaw() : rider.headYaw(), location.getPitch(),
                 rider != null ? rider.bodyYaw() : entity instanceof LivingEntity living ? living.getBodyYaw() : location.getYaw(),
