@@ -1,12 +1,15 @@
 """`buildex assets extract`: copy the vanilla client data the renderer reads out of a client jar.
 
 The folder is `~/Library/Application Support/buildex/assets/<version>/`, in the jar's own layout,
-with a `manifest.json` that names the version."""
+with a `manifest.json` that names the version. Beside them, `face-colors.json` holds the average
+colour of every block's faces, which the renderer computes from these assets for
+`catalog.query(color=...)`."""
 import hashlib
 import json
 import os
 import re
 import shutil
+import subprocess
 import zipfile
 from pathlib import Path, PurePosixPath
 
@@ -30,6 +33,9 @@ PREFIXES = (
     "data/minecraft/map_decoration_type/", "data/minecraft/tags/block/",
 )
 SUFFIXES = (".json", ".png", ".mcmeta")
+FACE_COLORS = "face-colors.json"
+# The face-colors.json format the renderer writes and `buildex run` reads.
+FACE_COLORS_VERSION = 1
 
 
 _VERSION = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,63}")
@@ -57,7 +63,8 @@ def complete(folder):
         return None
     if manifest.get("extraction_version") != EXTRACTION_VERSION:
         return None
-    files = sum(1 for path in folder.rglob("*") if path.is_file()) - 1
+    files = sum(1 for path in folder.rglob("*")
+                if path.is_file() and path.relative_to(folder).as_posix() not in ("manifest.json", FACE_COLORS))
     return manifest if files == manifest.get("files") else None
 
 
@@ -135,6 +142,8 @@ def extract(jar, version=None, force=False):
         if manifest and manifest.get("sha256") == digest and not force:
             print(f"assets {found} already extracted  {manifest['files']} files  {target}  "
                   f"(--force extracts again)")
+            if face_colors(found) is None:
+                make_face_colors(found)
             return 0
         entries = []
         for entry in archive.infolist():
@@ -166,4 +175,43 @@ def extract(jar, version=None, force=False):
         finally:
             shutil.rmtree(partial, ignore_errors=True)
     print(f"assets {found} extracted  {len(entries)} files  {target}")
+    make_face_colors(found)
     return 0
+
+
+def face_colors(version):
+    """{block id: faces} from the version's face-colors.json, or None when it is missing,
+    unreadable, or of another format or Minecraft version."""
+    try:
+        document = json.loads((directory(version) / FACE_COLORS).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if (not isinstance(document, dict) or document.get("version") != FACE_COLORS_VERSION
+            or document.get("minecraft_version") != version
+            or not isinstance(document.get("blocks"), dict)):
+        return None
+    return document["blocks"]
+
+
+def make_face_colors(version):
+    """Has the renderer write the version's face-colors.json and prints one line. A missing or
+    too old renderer, or one that fails, leaves color search unavailable but is no error."""
+    from ._picture import BUILD_HINT, _renderer
+    target = directory(version) / FACE_COLORS
+    try:
+        renderer = _renderer()
+    except BuildexError:
+        print(f"face colors not computed: buildex-render was not found; color search "
+              f"(catalog.query(color=...)) needs the renderer built. {BUILD_HINT}")
+        return
+    finished = subprocess.run([renderer, "face-colors", "--assets", str(directory(version)),
+                               "--out", str(target)], capture_output=True, text=True)
+    if finished.returncode == 0 and face_colors(version) is not None:
+        print(f"face colors {version} computed  {target}")
+    elif finished.returncode == 2:
+        print(f"face colors not computed: {renderer} is too old to compute them; color search "
+              f"(catalog.query(color=...)) needs the renderer built again. {BUILD_HINT}")
+    else:
+        reason = (finished.stderr.strip().splitlines() or ["no face-colors.json was written"])[-1]
+        print(f"face colors not computed: {reason}; color search (catalog.query(color=...)) "
+              f"is unavailable until `buildex assets extract` succeeds in computing them")

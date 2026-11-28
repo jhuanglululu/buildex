@@ -35,8 +35,11 @@ def query(name=None, *, tags=(), properties=None, color=None, face="all", limit=
     if not isinstance(properties, dict):
         raise TypeError("properties must be a dict")
     if color is not None and not any("faces" in entry for entry in _core.catalog["blocks"].values()):
-        raise BuildexError(f"Color search is not available yet: the plugin's catalog has no face "
-                           f"colors (color={color!r}). Search by name, tags or properties instead.")
+        version = _core.minecraft_version or "the server's version"
+        raise BuildexError(f"Color search is not available: there are no face colors for "
+                           f"Minecraft {version} (color={color!r}). Run `buildex assets extract` "
+                           f"with the renderer built (`swift build -c release` in renderer/), "
+                           f"then run the script again; or search by name, tags or properties.")
     if isinstance(color, str):
         if len(color) != 7 or not color.startswith("#"):
             raise ValueError("color must be #RRGGBB or an RGB triple")

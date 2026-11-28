@@ -3,6 +3,8 @@ import hashlib
 import json
 import zipfile
 
+import pytest
+
 from buildex.cli import main
 
 KEPT = ["assets/minecraft/blockstates/stone.json", "assets/minecraft/models/block/stone.json",
@@ -33,7 +35,9 @@ def test_extract_keeps_the_renderer_layout(home, tmp_path, capsys):
     jar = _jar(tmp_path / "client.jar")
     folder = _assets(home)
     assert main(["assets", "extract", "--jar", str(jar)]) == 0
-    assert capsys.readouterr().out.splitlines() == [f"assets 26.3 extracted  7 files  {folder}"]
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == f"assets 26.3 extracted  7 files  {folder}"
+    assert lines[1].startswith("face colors not computed: buildex-render was not found")
     files = sorted(str(path.relative_to(folder)) for path in folder.rglob("*") if path.is_file())
     assert files == sorted(KEPT + ["manifest.json"])
     assert (folder / KEPT[0]).read_text() == KEPT[0]
@@ -77,3 +81,59 @@ def test_extract_finds_a_modrinth_jar_whose_version_json_matches(home, capsys):
     err = capsys.readouterr().err
     assert "No Minecraft 26.3 client jar found" in err
     assert "26.3-0.20.1.jar is Minecraft 26.2" in err
+
+
+RENDERER = """#!/usr/bin/env python3
+import json, os, sys
+args = sys.argv[1:]
+with open(os.environ["STAND_IN_LOG"], "a") as log:
+    log.write(json.dumps(args) + "\\n")
+status = int(os.environ.get("STAND_IN_STATUS", "0"))
+if status == 0:
+    with open(args[args.index("--out") + 1], "w") as out:
+        json.dump({"version": 1, "minecraft_version": "26.3",
+                   "blocks": {"minecraft:stone": {"all": {"color": [126, 126, 126], "variation": 0.04}}}}, out)
+sys.exit(status)
+"""
+
+
+@pytest.fixture
+def face_renderer(home, tmp_path, monkeypatch):
+    """A stand-in renderer that writes a face-colors.json, or exits with STAND_IN_STATUS;
+    returns the file its argument lists are logged to."""
+    script = tmp_path / "stand-in"
+    script.write_text(RENDERER)
+    script.chmod(0o755)
+    log = tmp_path / "stand-in.log"
+    monkeypatch.setenv("BUILDEX_RENDER", str(script))
+    monkeypatch.setenv("STAND_IN_LOG", str(log))
+    return log
+
+
+def test_extract_has_the_renderer_compute_face_colors_when_they_are_missing(
+        home, tmp_path, monkeypatch, face_renderer, capsys):
+    jar = _jar(tmp_path / "client.jar")
+    folder = _assets(home)
+    monkeypatch.setenv("STAND_IN_STATUS", "2")          # a renderer without face-colors
+    assert main(["assets", "extract", "--jar", str(jar)]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert out[1].startswith("face colors not computed: ") and "too old" in out[1]
+    assert len(out) == 2 and not (folder / "face-colors.json").exists()
+
+    monkeypatch.setenv("STAND_IN_STATUS", "0")
+    assert main(["assets", "extract", "--jar", str(jar)]) == 0
+    assert capsys.readouterr().out.splitlines()[1] == (
+        f"face colors 26.3 computed  {folder / 'face-colors.json'}")
+    assert json.loads(face_renderer.read_text().splitlines()[-1]) == [
+        "face-colors", "--assets", str(folder), "--out", str(folder / "face-colors.json")]
+    # The assets stay complete with the file beside them, and a current file is not made again.
+    assert main(["assets", "extract", "--jar", str(jar)]) == 0
+    assert capsys.readouterr().out.startswith("assets 26.3 already extracted  7 files")
+    assert len(face_renderer.read_text().splitlines()) == 2
+
+    # A file for another Minecraft version is made again.
+    (folder / "face-colors.json").write_text(json.dumps({"version": 1, "minecraft_version": "26.2",
+                                                         "blocks": {}}))
+    assert main(["assets", "extract", "--jar", str(jar)]) == 0
+    assert len(face_renderer.read_text().splitlines()) == 3
+    assert json.loads((folder / "face-colors.json").read_text())["minecraft_version"] == "26.3"

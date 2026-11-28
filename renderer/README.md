@@ -20,6 +20,7 @@ buildex-render --assets DIR --sections DIR --out DIR [--width N] [--height N]
                (--views NAME[,NAME...] | --eye X Y Z --look-at X Y Z [--fov DEGREES])
                MANIFEST...
 buildex-render skins --sections DIR MANIFEST...
+buildex-render face-colors --assets DIR --out FILE
 ```
 
 - `--assets`: the extracted vanilla assets (see below).
@@ -50,6 +51,21 @@ A player whose entity record has a `name` gets a name label above its head, as t
 The renderer does no networking. `buildex-render skins --sections DIR MANIFEST...` prints, one per line, sorted and each once, the texture URL of every skin and cape the captures' pictures need, exactly as written in the textures properties (the base64 JSON whose `textures` holds `SKIN` and `CAPE` with a `url`). It looks in the profiles and textures of players and mannequins, the cape of a player's appearance, player head blocks, head items on shelves, worn or held by an entity, in item frames and item displays, and any other textures property in an entity's SNBT; only blocks and entities inside each manifest's box count. Only `http(s)://textures.minecraft.net/texture/<hex>` URLs are taken. It reads the manifests, their sections and entities, and needs no assets. With nothing needed it prints nothing and exits 0.
 
 Something else downloads each URL into a folder as `<hex>.png`, `<hex>` being the URL's last part, and passes the folder as `--skins`. A file that is there, at most 1 MiB, a PNG 64 pixels wide and 32 or 64 high, is used; a file that is missing or unreadable leaves that skin as the default one (with `BUILDEX_RENDER_TIMING=1` it is reported among the unsupported things). A skin's `metadata.model` of `slim` gives slim arms. A profile with only a name or id and no textures property is not looked up: it keeps the default skin.
+
+## Face colors
+
+`buildex-render face-colors --assets DIR --out FILE` writes the average colour of every block's faces, for colour search in the Python catalog, and prints the file's path and the number of blocks. It needs no GPU.
+
+```
+{"version": 1, "minecraft_version": "26.3",
+ "blocks": {"minecraft:stone": {"all": {"color": [126, 126, 126], "variation": 0.0423}, "up": {...}, ...}}}
+```
+
+- Every block with a block state file in the assets is a candidate. It is measured in its default state. The assets do not name the default state, so each property takes the value vanilla's default state has for most blocks: `axis` y, `facing` north, the lower or bottom half, slab `type` bottom, `shape` straight, booleans false, sides `none`, numbers their smallest; walls have `up` true, mushroom blocks every side true, campfires `lit` true, a hopper faces down, an observer south, and end rods, lightning rods, amethyst buds and clusters and shulker boxes up.
+- Each face of the model is sampled over its texture's UV rectangle, in the texture's own colours: the first frame of an animated texture, before biome tint and before lighting. Tinted textures (grass, leaves, vines, water and the like) count with their grey pixels as the file holds them, so a grass block's top is grey. Pixels weigh by their alpha, so transparent pixels count for nothing and a half-transparent pixel counts half with its colour undarkened; faces weigh by their area, and random variants by their weight.
+- A face counts for `up`, `down`, `north`, `south`, `east` or `west`, the side its normal points to most, and for `all`. A side the model has no face for is left out.
+- `color` is the weighted mean `[r, g, b]`, 0 to 255; `variation` is the root mean square of the three channels' standard deviations divided by 255 (0 for a flat colour), to four decimals.
+- Blocks with no faces (air, fluids, and blocks drawn from their block entity whose model has no elements) and blocks whose model does not load are left out.
 
 ## Vanilla assets
 

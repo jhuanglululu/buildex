@@ -47,8 +47,10 @@ def tokyo():
 
 @pytest.fixture
 def home(tmp_path, monkeypatch):
-    """An empty home folder, so assets and client jars are looked for there."""
+    """An empty home folder, so assets and client jars are looked for there, and no renderer:
+    BUILDEX_RENDER names a file that does not exist, so the checkout's renderer is not run."""
     folder = tmp_path / "home"
     folder.mkdir()
     monkeypatch.setenv("HOME", str(folder))
+    monkeypatch.setenv("BUILDEX_RENDER", str(folder / "no-renderer"))
     return folder

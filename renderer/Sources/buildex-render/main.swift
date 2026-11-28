@@ -7,6 +7,7 @@ let usage = """
                         (--views NAME[,NAME...] | --eye X Y Z --look-at X Y Z [--fov DEGREES])
                         MANIFEST...
          buildex-render skins --sections DIR MANIFEST...
+         buildex-render face-colors --assets DIR --out FILE
   views: \(PictureView.allCases.map(\.rawValue).joined(separator: " "))
   """
 
@@ -159,6 +160,37 @@ if arguments.first == "skins" {
     for url in try CapturePictures.skinURLs(sections: sections, manifests: manifests) {
       print(url)
     }
+  } catch {
+    fail(error.localizedDescription, code: 1)
+  }
+  exit(0)
+}
+
+// The average colour of every block's faces in the assets, as JSON, for colour search.
+if arguments.first == "face-colors" {
+  var assets: URL?
+  var out: URL?
+  var rest = arguments.dropFirst()
+  while let argument = rest.popFirst() {
+    switch argument {
+    case "--assets", "--out":
+      guard let next = rest.popFirst() else { fail("\(argument) needs a value.\n\(usage)", code: 2) }
+      if argument == "--assets" {
+        assets = URL(fileURLWithPath: next, isDirectory: true)
+      } else {
+        out = URL(fileURLWithPath: next)
+      }
+    case "-h", "--help":
+      print(usage)
+      exit(0)
+    default: fail("Unknown argument \(argument).\n\(usage)", code: 2)
+    }
+  }
+  guard let assets else { fail("--assets is required.\n\(usage)", code: 2) }
+  guard let out else { fail("--out is required.\n\(usage)", code: 2) }
+  do {
+    let count = try FaceColors.write(assets: assets, out: out)
+    print("\(out.path)  \(count) blocks")
   } catch {
     fail(error.localizedDescription, code: 1)
   }

@@ -51,6 +51,7 @@ def _session(client, world, script, origin, branch, script_args):
     _core.start(client, branch, origin, hello["world"], catalog.get("blocks", []),
                 catalog.get("banner_patterns"))
     _core.minecraft_version = hello.get("minecraft_version")
+    _merge_face_colors(_core.minecraft_version)
     _core.named_regions = client.region_list()
     status = _execute(script, script_args)
     if status != 0:
@@ -63,6 +64,21 @@ def _session(client, world, script, origin, branch, script_args):
                                changes["states"], changes["cells"], changes["reads"],
                                changes["data"])
     return True, checkpoint, 0
+
+
+def _merge_face_colors(version):
+    """Adds `faces` from the assets' face-colors.json for the server's version to the catalog
+    entries, for `catalog.query(color=...)`. Without the file the entries stay as they are."""
+    from . import _assets
+    from .errors import BuildexError
+    try:
+        faces = _assets.face_colors(version) if isinstance(version, str) else None
+    except BuildexError:
+        faces = None
+    for id, entry in _core.catalog["blocks"].items() if faces else ():
+        found = faces.get(id)
+        if isinstance(found, dict) and found:
+            entry["faces"] = found
 
 
 def _execute(script, script_args):
