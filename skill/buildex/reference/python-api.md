@@ -147,7 +147,7 @@ place_block(0, 2, 0, Banner("red", [("stripe_top", "white"), ("border", "black")
 - Player heads only: `texture` is the base64 `textures` profile value (at most 4096 characters); `player` is a player name (1 to 16 characters). Other kinds raise `BlockError` when given either.
 - `wall=True` gives the wall variant with `facing`; otherwise `rotation` 0 to 15.
 - Read back: `.kind`, `.texture`, `.player`, `.wall`.
-- Pictures draw every player head with the default skin; the renderer does not fetch skins.
+- In pictures, a player head given a `texture` is drawn with that skin (`buildex picture` downloads it from textures.minecraft.net). The renderer draws skins only from texture data: a head whose data holds only a `player` name and no texture is drawn with the default skin.
 
 ```python
 place_block(0, 1, 0, Head("player", player="Notch", rotation=8))

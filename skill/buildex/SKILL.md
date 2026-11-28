@@ -21,7 +21,7 @@ Check, in order:
 
 1. `buildex log` prints checkpoints or `main  no checkpoints`. If it says no world is configured, ask the owner for the world name and URL and run `buildex connect --world NAME` (add `--url ws://HOST:PORT/buildex` for a port other than 25570, and `--token` only for a remote server). If it cannot connect, the Minecraft server or plugin is not running; ask the owner to start it. Do not start a server yourself.
 2. Pictures need the renderer and the vanilla assets. The first `buildex picture` tells you if either is missing:
-   - `No complete Minecraft VERSION assets`: the owner runs `buildex assets extract` (it looks for the client jar of the server's version in the Minecraft launcher folder; otherwise `--jar PATH`).
+   - `No complete Minecraft VERSION assets`: the owner runs `buildex assets extract` (it looks for the client jar of the server's version in the Minecraft launcher's and the Modrinth app's folders; otherwise `--jar PATH`).
    - `Cannot find buildex-render`: the owner builds it with `swift build -c release` in the checkout's `renderer/` folder (macOS only). `buildex` finds that build when it runs from the checkout (`uv run --project <checkout>/python`) or from an editable install (`uv tool install --editable ./python` in the checkout). After a non-editable install, set `BUILDEX_RENDER=<checkout>/renderer/.build/release/buildex-render` or put `buildex-render` on PATH.
 
 ## Conventions
@@ -30,6 +30,7 @@ Check, in order:
 - Coordinates on the command line are absolute world coordinates.
 - Coordinates in a script are relative to the run's `--origin`: the script's `(0, 0, 0)` is the origin. Write every script at its own `(0, 0, 0)` and choose the place with `--origin`. The same script then builds the same thing anywhere, can be rerun at a new spot, and needs no world-coordinate arithmetic.
 - A pose position is the eye position: `buildex players` reports eyes, and `buildex tell --tp X Y Z` and `picture --eye X Y Z` take eye positions. A standing player's eyes are 1.62 above their feet.
+- Angles are Minecraft's, as `buildex players` prints them: yaw 0 faces south (+z), 90 west (-x), 180 north, -90 east; pitch is positive looking down, from -90 to 90.
 - `y` is up; north is `-z`, east is `+x`.
 - `main` is the real world. A worktree is a named branch that exists only in the plugin.
 
@@ -39,7 +40,7 @@ Check, in order:
 2. **Picture the site before building.** `buildex capture site-before --box ...` then `buildex picture site-before --views iso-ne,top`. Look at the pictures (open the PNG files with the Read tool). Note the ground height and what is already there.
 3. **Write the script in a file.** You decide the shape, proportions, materials and details; the API only does bookkeeping (validation, offsets, boxes, masks, copies, connection updates). Use `region(...)` to keep placements inside the planned box and `mask(...)` to avoid overwriting what should stay. Put tunable sizes behind `argparse` so you can rerun with new values.
 4. **Run it.** `buildex run house.py --origin X Y Z`. Read the output: `placed`, `replaced`, the `box` of changed cells and the `palette`. Check that the box is where you meant and that `replaced` is not unexpectedly large (it counts non-air blocks you overwrote).
-5. **Look at it.** A successful run only means the blocks were written. It says nothing about whether the build looks right or matches what the user asked for. Capture a tight box around the build and picture it from several views (below), and look at every picture.
+5. **Look at it.** A successful run only means the blocks were written. It says nothing about whether the build looks right or matches what the user asked for. Capture a tight box around the build and picture it from several views (below), and look at every picture. To see it as the player sees it, render from their own view: `--eye <their eye> --yaw <their yaw> --pitch <their pitch>`, with the numbers from `buildex players`.
 6. **Refine.** To change the design, `buildex undo`, edit the script, and run it again. For small additions, a second script on top is fine. Capture again under a new name and compare with the earlier pictures. Repeat until it looks right.
 7. **Report.** Tell the user what you built and where, show the final pictures, and if useful point the player at it with `buildex tell "house done" --tp X Y Z` or an annotation.
 
@@ -124,7 +125,9 @@ The main agent resolves conflicts; an agent working inside a worktree reports to
 
 - Pictures are rendered from a capture: a frozen copy of a box. Capture again after every change you want to see; an old capture never updates.
 - Capture a tight box: the build plus one block of ground below and a little margin. Views are fitted to the capture box including its empty air, so a loose box makes the build small in the picture.
-- Take several views. `iso-ne,iso-sw` show all four sides between them, `top` shows the plan, and `north`/`south`/`east`/`west` are level views of one side, named for the side the camera stands on. For interiors or a player's view, use `--eye X Y Z --look-at X Y Z`. Look at each picture before deciding the build is done.
+- Take several views. `iso-ne,iso-sw` show all four sides between them, `top` shows the plan, and `north`/`south`/`east`/`west` are level views of one side, named for the side the camera stands on. For interiors, use `--eye X Y Z --look-at X Y Z`. Look at each picture before deciding the build is done.
+- To see what a player sees, take their eye, yaw and pitch from `buildex players` and render `buildex picture NAME --eye X Y Z --yaw DEG --pitch DEG`. Capture a box that holds both the player and what they look at.
+- `picture` downloads the skins of players in the capture from textures.minecraft.net into `.buildex/skins/` before rendering. A failed download prints a warning and that player is drawn with the default skin. `--no-skins` skips the downloads.
 - Compare before and after with two capture names (`house-v1`, `house-v2`) and the same views. Pictures are named `<capture>-<view>.png` and overwritten, so a reused capture name loses the earlier picture.
 - For a worktree, add `--worktree NAME` to `capture`.
 
@@ -137,16 +140,16 @@ buildex picture house-v1 house-v2 --views iso-ne,iso-sw,top
 
 - `buildex players`: who is in the world, their eye position, facing, and the block they look at. Use it to find where the player wants something ("build it where I'm looking").
 - `buildex region put NAME --box ...` names a box; players make regions in game with `/region put NAME` from a WorldEdit selection. `buildex region list` shows them; scripts read them with `regions.get(NAME)` in script coordinates; and `--region NAME` replaces `--box` in `capture`, `schematic save`, `worktree yield` and `annotate put`.
-- `buildex annotate put ID (--box ... | --region NAME | --line X1 Y1 Z1 X2 Y2 Z2 | --at X Y Z) [--text TEXT] [--color NAME] [--ttl SECONDS]` draws a marker in the world that only players see; it is never part of the world or of pictures. Use it to show a planned footprint or ask "here?".
+- `buildex annotate put ID (--box ... | --region NAME | --line X1 Y1 Z1 X2 Y2 Z2 | --at X Y Z) [--text TEXT] [--color NAME] [--ttl SECONDS]` draws a marker in the world that only players see; it is never part of the world or of pictures. Use it to show a planned footprint or ask "here?". In `--line` and `--at`, a coordinate written as a whole number means the centre of that block (`--at 3 64 -12` is the point 3.5 64.5 -11.5); one written with a decimal point is exact (`--at 3.0 65.25 -12.0`). `--box` and `--region` cover whole blocks.
 - `buildex tell TEXT [--player NAME] [--tp X Y Z]` sends one chat line of at most 45 characters. `--tp` adds a `[tp]` button that puts the player's eyes at that position.
 
 ## What the tools cannot do
 
 - Scripts can write block-entity data only for banners, heads, shelves and chiseled bookshelves. Chests, barrels, signs, pots and every other block entity are placed empty: no contents, no sign text, no sherds. Copying blocks with `get_blocks`/`place_blocks` or a schematic empties them in the copy.
-- A chest or sign written in a worktree is empty there, also in captures of the worktree, and is placed empty on `main` when merged.
+- A chest written by a script is empty and a sign has no text, on `main` and in a worktree (also in captures and `/worktree view` of the worktree), because scripts cannot write that data. Banners, heads, shelves and chiseled bookshelves written in a worktree show with their data.
 - `catalog.query(color=...)` is not available. Choose blocks by name, tags and properties, and judge color in pictures.
 - No entities can be placed or edited: no mobs, item frames, armor stands or displays.
-- Pictures draw only these entities: displays, armor stands, item frames, paintings, players (with the default skin), mannequins, boats, minecarts, end crystals and cushions. No mobs. Player heads are drawn with the default skin. Entities in any capture come from `main`, also in a worktree capture.
+- Pictures draw only these entities: displays, armor stands, item frames, paintings, players, mannequins, boats, minecarts, end crystals and cushions. No mobs. Players get a name label above the head, and so do mannequins whose custom name is always shown (in captures taken with a current plugin). Skins are downloaded as described above; a player, mannequin or player head whose profile has only a name and no texture keeps the default skin, and so does any skin that failed to download or was skipped with `--no-skins`. Entities in any capture come from `main`, also in a worktree capture.
 - The renderer computes its own light, at noon under a clear sky: sky light comes from above the captured sections, and no light enters or leaves through their sides or bottom. Pictures are close to the game but not identical.
 - A capture box is at most 400 × 384 × 400.
 - `tell` sends at most 45 characters per line.

@@ -357,13 +357,15 @@ tower-taller removed  (1 section freed)
 ## picture
 
 ```
-buildex picture CAPTURE... (--views LIST | --eye X Y Z --look-at X Y Z [--fov N]) [--width N] [--height N]
+buildex picture CAPTURE... (--views LIST | --eye X Y Z (--look-at X Y Z | --yaw DEG --pitch DEG) [--fov N]) [--width N] [--height N] [--no-skins]
 ```
 
 Renders one or more captures and prints the path of each picture, relative to the current directory. Pictures are PNG files in `.buildex/pictures/`, named `<capture>-<view>.png`, or `<capture>-pose.png` for `--eye`. A later picture with the same capture and view replaces the file.
 
 - `--views`: comma-separated, from `top north south east west iso-ne iso-nw iso-se iso-sw`. Side views are level and named for the side the camera stands on (`north` looks south at the north face). `iso-*` views look 35° down from the named corner. `top` looks straight down with north at the top of the picture. Each view is fitted to the capture's box, including the air in it.
 - `--eye X Y Z --look-at X Y Z`: a perspective camera at absolute world coordinates (decimals allowed). `--fov` is the vertical field of view in degrees, default 70.
+- `--eye X Y Z --yaw DEG --pitch DEG`: the same camera pointed by Minecraft angles, as `buildex players` prints them: yaw 0 looks south (+z), 90 west (-x), 180 north, -90 east; positive pitch looks down. `--pitch` must be from -90 to 90; a pitch steeper than 89.9 is drawn at 89.9. Passing a player's eye, yaw and pitch gives a picture of what that player sees.
+- `--no-skins`: do not download skins. Without it, `picture` first asks the renderer which skins the captures need (players, mannequins, player heads, head items) and downloads the missing ones from `https://textures.minecraft.net/texture/<hash>` into `.buildex/skins/`. A failed download prints `warning: Skin HASH not downloaded (...); that player gets the default skin.` and the picture is still rendered. A profile with only a name and no texture keeps the default skin.
 - `--width`, `--height`: pixels, default 1024 × 768.
 
 ```
@@ -375,13 +377,24 @@ $ buildex picture tower-before tower-taller --views iso-ne,north
 
 $ buildex picture tower-before --eye 110.5 6 95.5 --look-at 101 2 101 --fov 60
 .buildex/pictures/tower-before-pose.png
+
+$ buildex players
+Alex  eye 101.5 5.6 92.5  yaw 0.0  pitch 20.0
+$ buildex picture tower-before --eye 101.5 5.62 92.5 --yaw 0 --pitch 20
+.buildex/pictures/tower-before-pose.png
 ```
+
+Players, and mannequins whose custom name is always shown, get a name label above the head.
 
 Open the PNG files with the Read tool to look at them.
 
 Errors:
 
 ```
+buildex: error: --eye needs either --look-at X Y Z or --yaw DEG --pitch DEG
+buildex: error: --yaw and --pitch go together
+buildex: error: --look-at, --yaw, --pitch and --fov go with --eye
+error: --pitch must be between -90 and 90, got 95
 error: Unknown view 'front'; views: top north south east west iso-ne iso-nw iso-se iso-sw (comma separated)
 error: No capture is named 'nope'; captures: tower-before, tower-taller.
 error: No complete Minecraft 26.3 assets at PATH. Run `buildex assets extract`.
@@ -398,7 +411,7 @@ The renderer is found through the environment variable `BUILDEX_RENDER`, then `b
 buildex assets extract [--jar PATH] [--version VERSION] [--force]
 ```
 
-Copies the vanilla files the renderer reads out of a Minecraft client jar into `~/Library/Application Support/buildex/assets/VERSION/`. Needed once per Minecraft version. Without `--jar`, it looks for the jar of the connected server's version (or `--version`) at `~/Library/Application Support/minecraft/versions/VERSION/VERSION.jar` and in `~/.gradle/caches/fabric-loom/VERSION/minecraft-client.jar`. `--force` extracts again even when the folder is complete. Output: `assets 26.3 extracted  N files  PATH`, or `assets 26.3 already extracted  N files  PATH  (--force extracts again)`.
+Copies the vanilla files the renderer reads out of a Minecraft client jar into `~/Library/Application Support/buildex/assets/VERSION/`. Needed once per Minecraft version. Without `--jar`, it looks for the jar of the connected server's version (or `--version`) at `~/Library/Application Support/minecraft/versions/VERSION/VERSION.jar`, then in the Modrinth app's `~/Library/Application Support/ModrinthApp/meta/versions/` and `~/Library/Application Support/com.modrinth.theseus/meta/versions/` (folders named `VERSION` or `VERSION-*`, jar `<folder>.jar`), then `~/.gradle/caches/fabric-loom/VERSION/minecraft-client.jar`. A jar whose own `version.json` names another version is skipped. `--force` extracts again even when the folder is complete. Output: `assets 26.3 extracted  N files  PATH`, or `assets 26.3 already extracted  N files  PATH  (--force extracts again)`.
 
 ## schematic
 
@@ -451,7 +464,7 @@ Alex   eye 101.5 5.6 96.3  yaw -12.5  pitch 20.0
 Steve  eye 0.5 1.6 0.5     yaw 0.0    pitch 0.0
 ```
 
-The players in the connected world with their eye position (rounded to 0.1), yaw and pitch in Minecraft degrees. When a player looks at a block within reach (4.5 blocks in survival, 5 in creative), the line ends with `looking at X Y Z BLOCK FACE`, for example `looking at 101 4 101 stone up`: the block's position, its id without properties, and the face looked at. Spectators, invisible players and vanished players are left out. `no players` when there are none. Yaw 0 faces south (+z), 90 west, 180 north, -90 east; pitch 90 looks straight down.
+The players in the connected world with their eye position (rounded to 0.1), yaw and pitch in Minecraft degrees. When a player looks at a block within 128 blocks, the line ends with `looking at X Y Z BLOCK FACE`, for example `looking at 101 4 101 stone up`: the block's position, its id without properties, and the face looked at. The lookup goes only through loaded chunks: a player looking into unloaded chunks has no `looking at`. Spectators, invisible players and vanished players are left out. `no players` when there are none. Yaw 0 faces south (+z), 90 west, 180 north, -90 east; pitch is positive looking down, 90 straight down. `buildex picture --eye ... --yaw ... --pitch ...` takes these numbers as printed.
 
 ## region
 
@@ -486,8 +499,9 @@ buildex annotate remove ID
 ```
 
 - `--box` / `--region`: the twelve edges drawn as thin glowing bars, with `--text` as a label above the top centre. A box that needs more than 96 displays is refused with `limit_exceeded`.
-- `--line`: dust particles from the first position to the second, with `--text` as a label above its middle.
-- `--at`: a text label at a position; needs `--text`.
+- `--line`: dust particles from the first point to the second, with `--text` as a label half a block above its middle.
+- `--at`: a text label at a point; needs `--text`.
+- Points in `--line` and `--at`: a coordinate written as a whole number (`3`, `-12`) is the centre of that block on that axis and is sent as `3.5`, `-11.5`. A coordinate written with a decimal point (`3.0`, `65.25`) is sent exactly. Other forms such as `1e3` are refused. `--box` and `--region` always cover whole blocks.
 - `--text`: at most 256 characters. `--color`: one of the 16 dye colors `white orange magenta light_blue yellow lime pink gray light_gray cyan purple blue brown green red black`, default `orange`. `--ttl`: 1 to 86400 seconds, default 1800.
 - IDs are 1 to 64 of `A-Z`, `a-z`, `0-9`, `_`, `-`. Putting an existing ID replaces that annotation.
 
@@ -495,13 +509,15 @@ buildex annotate remove ID
 $ buildex annotate put door --box 101 0 99 101 1 99 --text "door here" --color yellow
 door  box 101 0 99 .. 101 1 99  yellow  "door here"  expires 15:39
 $ buildex annotate put path --line 100 0 90 100 0 99 --ttl 600
-path  line 100 0 90 .. 100 0 99  orange  expires 15:19
+path  line 100.5 0.5 90.5 .. 100.5 0.5 99.5  orange  expires 02:16
 $ buildex annotate put note --at 101 5 101 --text "roof" --color light_blue
-note  at 101 5 101  light_blue  "roof"  expires 15:39
+note  at 101.5 5.5 101.5  light_blue  "roof"  expires 02:36
+$ buildex annotate put exact --at 101.0 5.25 101 --text "x"
+exact  at 101 5.25 101.5  orange  "x"  expires 02:36
 $ buildex annotate list
-door       box 101 0 99 .. 101 1 99    yellow      "door here"  expires 15:39
-note       at 101 5 101                light_blue  "roof"       expires 15:39
-path       line 100 0 90 .. 100 0 99   orange                   expires 15:19
+exact  at 101 5.25 101.5                      orange      "x"     expires 02:36
+note   at 101.5 5.5 101.5                     light_blue  "roof"  expires 02:36
+path   line 100.5 0.5 90.5 .. 100.5 0.5 99.5  orange              expires 02:16
 $ buildex annotate remove path
 path removed
 ```
