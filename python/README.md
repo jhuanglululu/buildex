@@ -35,7 +35,8 @@ buildex schematic place gate.schem --origin 200 64 -30
 buildex players                                        # eye positions and the block looked at
 buildex region put courtyard --box 100 64 -50 140 64 -10
 buildex capture yard --region courtyard                # --region NAME wherever --box goes
-buildex annotate put door --box 124 65 -30 124 66 -30 --text "door here" --color yellow
+buildex annotate put door --box 124 65 -30 124 66 -30 --color yellow
+buildex annotate put door-label --at 124 67 -30 --text "door here"   # whole numbers: block centres
 buildex tell "door marked" --tp 124.5 66.6 -32.5
 ```
 

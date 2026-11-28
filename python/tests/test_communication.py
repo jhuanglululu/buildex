@@ -53,17 +53,17 @@ def test_region_put_list_remove(plugin, capsys):
 def test_annotate_put_shapes(plugin, capsys, tokyo):
     plugin.regions["door"] = {"name": "door", "box": [124, 66, -30, 124, 65, -30], "description": ""}
     plugin.script("annotation_put", {"annotation": {
-        "id": "door", "kind": "box", "box": [124, 65, -30, 124, 66, -30], "text": "door here",
+        "id": "door", "kind": "box", "box": [124, 65, -30, 124, 66, -30], "text": "",
         "color": "yellow", "expires": "2026-11-24T06:31:20Z"}})
-    assert main(["annotate", "put", "door", "--region", "door", "--text", "door here",
-                 "--color", "yellow", "--ttl", "600"]) == 0
-    assert _out(capsys) == ['door  box 124 65 -30 .. 124 66 -30  yellow  "door here"  expires 15:31']
+    assert main(["annotate", "put", "door", "--region", "door", "--color", "yellow",
+                 "--ttl", "600"]) == 0
+    assert _out(capsys) == ["door  box 124 65 -30 .. 124 66 -30  yellow  expires 15:31"]
     assert [op for op, _ in plugin.requests] == ["hello", "region_list", "annotation_put"]
 
     plugin.script("annotation_put", {"annotation": {
         "id": "path", "kind": "line", "from": [0, 64, 0], "to": [10, 64, 5], "text": "",
         "color": "orange", "expires": "2026-11-24T15:00:00Z"}})
-    # Whole numbers are block centres; numbers with a decimal point are sent as written.
+    # Line points are sent as written; --at whole numbers below are block centres.
     assert main(["annotate", "put", "path", "--line", "0", "64", "-12", "10.0", "64.25", "5"]) == 0
     assert _out(capsys) == ["path  line 0 64 0 .. 10 64 5  orange  expires 00:00"]
 
@@ -74,9 +74,9 @@ def test_annotate_put_shapes(plugin, capsys, tokyo):
     assert _out(capsys) == ['here  at 3 70 -2  orange  "put the well here"  expires 15:00']
 
     assert plugin.ops("annotation_put") == [
-        {"id": "door", "kind": "box", "box": [124, 65, -30, 124, 66, -30], "text": "door here",
-         "color": "yellow", "ttl_seconds": 600},
-        {"id": "path", "kind": "line", "from": [0.5, 64.5, -11.5], "to": [10.0, 64.25, 5.5]},
+        {"id": "door", "kind": "box", "box": [124, 65, -30, 124, 66, -30], "color": "yellow",
+         "ttl_seconds": 600},
+        {"id": "path", "kind": "line", "from": [0, 64, -12], "to": [10.0, 64.25, 5]},
         {"id": "here", "kind": "label", "at": [3.5, 70.5, -1.5], "text": "put the well here"},
     ]
 
@@ -88,6 +88,15 @@ def test_annotate_put_refused_before_sending(plugin, capsys):
     errors = capsys.readouterr().err.splitlines()
     assert errors[0] == "error: An annotation placed with --at is a label and needs --text."
     assert errors[1].startswith("error: Unknown color 'teal'. Colors: white, orange, ")
+    assert plugin.requests == []
+
+
+@pytest.mark.parametrize("shape", [["--box", "0", "0", "0", "1", "1", "1"], ["--region", "door"],
+                                   ["--line", "0", "64", "0", "1", "64", "0"]])
+def test_annotate_put_refuses_text_off_a_label(plugin, capsys, shape):
+    with pytest.raises(SystemExit):
+        main(["annotate", "put", "door", *shape, "--text", "door here"])
+    assert "add a separate label with --at" in capsys.readouterr().err
     assert plugin.requests == []
 
 

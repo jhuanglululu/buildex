@@ -207,19 +207,22 @@ def _parser():
         usage="buildex annotate put ID (--box X1 Y1 Z1 X2 Y2 Z2 | --region NAME | "
               "--line X1 Y1 Z1 X2 Y2 Z2 | --at X Y Z) [--text TEXT] [--color NAME] "
               "[--ttl SECONDS]",
-        description="Draw an annotation. --box and --region are whole blocks. A --line or --at "
+        description="Draw an annotation. --box and --region are whole blocks. --line points are "
+                    "sent exactly as written, so a line can run along any block face. An --at "
                     "coordinate written as a whole number (3, -12) is the centre of that block "
                     "on that axis and is sent as 3.5, -11.5; one written with a decimal point "
-                    "(3.0, 3.25) is sent exactly.")
+                    "(3.0, 3.25) is sent exactly. Only a label (--at) has --text; to name a box "
+                    "or line, add a separate label with --at.")
     mark.add_argument("id", metavar="ID")
     shape = mark.add_mutually_exclusive_group(required=True)
-    _box(shape, "a box drawn as glowing edges, with --text as a label at its top")
+    _box(shape, "a box drawn as glowing edges")
     _region(shape)
-    shape.add_argument("--line", type=_point, nargs=6, metavar=("X1", "Y1", "Z1", "X2", "Y2", "Z2"),
-                       help="a line between two points (see below)")
+    shape.add_argument("--line", type=_exact, nargs=6, metavar=("X1", "Y1", "Z1", "X2", "Y2", "Z2"),
+                       help="a line between two points, sent exactly as written")
     shape.add_argument("--at", type=_point, nargs=3, metavar=("X", "Y", "Z"),
-                       help="a label at a point (see below); needs --text")
-    mark.add_argument("--text", metavar="TEXT", help="label text, at most 256 characters")
+                       help="a label at a point (see above); needs --text")
+    mark.add_argument("--text", metavar="TEXT",
+                      help="the label's text (with --at only), at most 256 characters")
     mark.add_argument("--color", metavar="NAME",
                       help=f"one of the 16 dye colors (default orange): {' '.join(DYE_COLORS)}")
     mark.add_argument("--ttl", type=_positive, metavar="SECONDS",
@@ -263,15 +266,21 @@ def _number(text):
     return text
 
 
-def _point(text):
-    """An annotation coordinate: a whole number means the centre of that block on the axis
-    (n + 0.5); a number with a decimal point is taken exactly."""
+def _exact(text):
+    """A --line coordinate, as written: a whole number or a number with a decimal point."""
     if re.fullmatch(r"[+-]?[0-9]+", text):
-        return int(text) + 0.5
+        return int(text)
     if re.fullmatch(r"[+-]?([0-9]+\.[0-9]*|\.[0-9]+)", text):
         return float(text)
-    raise argparse.ArgumentTypeError(f"expected a whole number (a block centre) or a number with "
-                                     f"a decimal point, got {text!r}")
+    raise argparse.ArgumentTypeError(f"expected a whole number or a number with a decimal point, "
+                                     f"got {text!r}")
+
+
+def _point(text):
+    """An --at coordinate: a whole number means the centre of that block on the axis
+    (n + 0.5); a number with a decimal point is taken exactly."""
+    value = _exact(text)
+    return value + 0.5 if isinstance(value, int) else value
 
 
 def _positive(text):
@@ -347,6 +356,9 @@ def _communicate(parser, options):
         return c.region_remove(options.name)
     if options.command == "annotate":
         if options.action == "put":
+            if options.text is not None and options.at is None:
+                parser.error("only a label has text: --text goes with --at X Y Z; to name a box "
+                             "or line, add a separate label with --at")
             return c.annotation_put(options.id, options.box, options.region, options.line,
                                     options.at, options.text, options.color, options.ttl)
         if options.action == "list":
