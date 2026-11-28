@@ -19,7 +19,9 @@ def get(name):
 def query(name=None, *, tags=(), properties=None, color=None, face="all", limit=20):
     """Retrieve ranked candidates by name substring, all tags, allowed properties and face RGB.
 
-    color is RGB 0..255 or #RRGGBB. Lower score means closer RGB; ties sort by id.
+    color is RGB 0..255 or #RRGGBB. score is the distance in the Oklab color space, which
+    follows how different two colors look: 0 is the same color, 1 is black against white.
+    Lower is closer; ties sort by id.
     Faces describe default-state vanilla textures before biome tint or lighting.
     variation is normalized RMS texture channel deviation, not a construction recommendation.
     """
@@ -52,6 +54,7 @@ def query(name=None, *, tags=(), properties=None, color=None, face="all", limit=
             type(v) not in (int, float) or not math.isfinite(v) or not 0 <= v <= 255 for v in color
         ):
             raise ValueError("color channels must be finite numbers in 0..255")
+    wanted = _oklab(color) if color is not None else None
     results = []
     for entry in _core.catalog["blocks"].values():
         if name is not None and name.lower() not in entry["id"].lower():
@@ -65,8 +68,23 @@ def query(name=None, *, tags=(), properties=None, color=None, face="all", limit=
             rgb = entry.get("faces", {}).get(face, {}).get("color")
             if rgb is None:
                 continue
-            score = math.sqrt(sum((a - b) ** 2 for a, b in zip(color, rgb))) / (255 * math.sqrt(3))
+            score = math.dist(wanted, _oklab(rgb))
         result = copy.deepcopy(entry)
         result["score"] = score
         results.append(result)
     return sorted(results, key=lambda entry: (entry["score"], entry["id"]))[:limit]
+
+
+def _oklab(rgb):
+    """sRGB 0..255 to Oklab (L, a, b), by Björn Ottosson's published matrices."""
+    r, g, b = (_linear(channel / 255) for channel in rgb)
+    l = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b) ** (1 / 3)
+    m = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b) ** (1 / 3)
+    s = (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b) ** (1 / 3)
+    return (0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+            1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+            0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s)
+
+
+def _linear(channel):
+    return channel / 12.92 if channel <= 0.04045 else ((channel + 0.055) / 1.055) ** 2.4

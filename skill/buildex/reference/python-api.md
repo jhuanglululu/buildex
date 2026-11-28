@@ -378,7 +378,7 @@ The server's block registry. Results are metadata, never placements.
 catalog.query(tags=["minecraft:logs"], properties={"axis": "y"})
 ```
 
-`color` searches by the average color of a block face: an `(r, g, b)` triple of numbers 0 to 255, or `"#RRGGBB"`. `face` is `all` (every face of the block together, the default), `up`, `down`, `north`, `south`, `east` or `west`. Only blocks that have that face are returned, nearest first. `score` is the RGB distance divided by its largest possible value: 0 is the same color, 1 is black against white.
+`color` searches by the average color of a block face: an `(r, g, b)` triple of numbers 0 to 255, or `"#RRGGBB"`. `face` is `all` (every face of the block together, the default), `up`, `down`, `north`, `south`, `east` or `west`. Only blocks that have that face are returned, nearest first. `score` is the distance in the Oklab color space, which follows how different two colors look to a person: 0 is the same color, 1 is black against white.
 
 ```python
 # Five blocks nearest a sandy beige, by their top face.
