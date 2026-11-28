@@ -140,7 +140,15 @@ buildex picture house-v1 house-v2 --views iso-ne,iso-sw,top
 
 - `buildex players`: who is in the world, their eye position, facing, and the block they look at. Use it to find where the player wants something ("build it where I'm looking").
 - `buildex region put NAME --box ...` names a box; players make regions in game with `/region put NAME` from a WorldEdit selection. `buildex region list` shows them; scripts read them with `regions.get(NAME)` in script coordinates; and `--region NAME` replaces `--box` in `capture`, `schematic save`, `worktree yield` and `annotate put`.
-- `buildex annotate put ID (--box ... | --region NAME | --line X1 Y1 Z1 X2 Y2 Z2 | --at X Y Z) [--text TEXT] [--color NAME] [--ttl SECONDS]` draws a marker in the world that only players see; it is never part of the world or of pictures. Use it to show a planned footprint or ask "here?". In `--line` and `--at`, a coordinate written as a whole number means the centre of that block (`--at 3 64 -12` is the point 3.5 64.5 -11.5); one written with a decimal point is exact (`--at 3.0 65.25 -12.0`). `--box` and `--region` cover whole blocks.
+- `buildex annotate put ID (--box ... | --region NAME | --line X1 Y1 Z1 X2 Y2 Z2 | --at X Y Z --text TEXT) [--color NAME] [--ttl SECONDS]` draws a marker in the world that only players see; it is never part of the world or of pictures. Use it to show a planned footprint or ask "here?".
+  - Only a label (`--at`) has text. A box or line has no caption; to name one, put a separate label next to it:
+
+    ```
+    buildex annotate put plan --box 120 64 -30 128 70 -22 --color yellow
+    buildex annotate put plan-label --at 124 71 -26 --text "house here?" --color yellow
+    ```
+
+  - `--box` and `--region` cover whole blocks. `--line` points are used exactly as written, so a line can run along a block edge: `--line 0 65 0 5 65 0` runs along the top north edge of the blocks at y 64, z 0, x 0 to 4 (from the north-west top corner of the block at 0 64 0 to x 5). In `--at`, a whole number means the centre of that block (`--at 3 64 -12` is the point 3.5 64.5 -11.5) and a number with a decimal point is exact (`--at 3.0 65.25 -12.0`).
 - `buildex tell TEXT [--player NAME] [--tp X Y Z]` sends one chat line of at most 45 characters. `--tp` adds a `[tp]` button that puts the player's eyes at that position.
 
 ## What the tools cannot do

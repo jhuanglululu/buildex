@@ -498,26 +498,33 @@ buildex annotate list
 buildex annotate remove ID
 ```
 
-- `--box` / `--region`: the twelve edges drawn as thin glowing bars, with `--text` as a label above the top centre. A box that needs more than 96 displays is refused with `limit_exceeded`.
-- `--line`: dust particles from the first point to the second, with `--text` as a label half a block above its middle.
-- `--at`: a text label at a point; needs `--text`.
-- Points in `--line` and `--at`: a coordinate written as a whole number (`3`, `-12`) is the centre of that block on that axis and is sent as `3.5`, `-11.5`. A coordinate written with a decimal point (`3.0`, `65.25`) is sent exactly. Other forms such as `1e3` are refused. `--box` and `--region` always cover whole blocks.
-- `--text`: at most 256 characters. `--color`: one of the 16 dye colors `white orange magenta light_blue yellow lime pink gray light_gray cyan purple blue brown green red black`, default `orange`. `--ttl`: 1 to 86400 seconds, default 1800.
+- `--box` / `--region`: the twelve edges drawn as thin glowing bars, covering whole blocks. A box that needs more than 96 displays is refused with `limit_exceeded`.
+- `--line`: dust particles from the first point to the second. The six numbers are used exactly as written, whole or decimal, so a line can run along any face or edge of a block: `--line 0 65 0 5 65 0` runs along the top north edge of the blocks at y 64, z 0, x 0 to 4 (from the north-west top corner of the block at 0 64 0 to x 5).
+- `--at`: a text label at a point; needs `--text`. A coordinate written as a whole number (`3`, `-12`) is the centre of that block on that axis and is sent as `3.5`, `-11.5`; one written with a decimal point (`3.0`, `65.25`) is sent exactly.
+- In `--line` and `--at`, other number forms such as `1e3` are refused.
+- `--text`: only with `--at`, at most 256 characters. Boxes and lines have no caption; to name one, put a separate label annotation next to it (see the example below). `--color`: one of the 16 dye colors `white orange magenta light_blue yellow lime pink gray light_gray cyan purple blue brown green red black`, default `orange`. `--ttl`: 1 to 86400 seconds, default 1800.
 - IDs are 1 to 64 of `A-Z`, `a-z`, `0-9`, `_`, `-`. Putting an existing ID replaces that annotation.
 
 ```
-$ buildex annotate put door --box 101 0 99 101 1 99 --text "door here" --color yellow
-door  box 101 0 99 .. 101 1 99  yellow  "door here"  expires 15:39
+$ buildex annotate put door --box 101 0 99 101 1 99 --color yellow
+door  box 101 0 99 .. 101 1 99  yellow  expires 03:38
+$ buildex annotate put door-label --at 101 2 99 --text "door here" --color yellow
+door-label  at 101.5 2.5 99.5  yellow  "door here"  expires 03:38
 $ buildex annotate put path --line 100 0 90 100 0 99 --ttl 600
-path  line 100.5 0.5 90.5 .. 100.5 0.5 99.5  orange  expires 02:16
+path  line 100 0 90 .. 100 0 99  orange  expires 03:18
+$ buildex annotate put edge --line 0 65 0 5 65 0
+edge  line 0 65 0 .. 5 65 0  orange  expires 03:38
 $ buildex annotate put note --at 101 5 101 --text "roof" --color light_blue
-note  at 101.5 5.5 101.5  light_blue  "roof"  expires 02:36
+note  at 101.5 5.5 101.5  light_blue  "roof"  expires 03:39
 $ buildex annotate put exact --at 101.0 5.25 101 --text "x"
-exact  at 101 5.25 101.5  orange  "x"  expires 02:36
+exact  at 101 5.25 101.5  orange  "x"  expires 03:39
 $ buildex annotate list
-exact  at 101 5.25 101.5                      orange      "x"     expires 02:36
-note   at 101.5 5.5 101.5                     light_blue  "roof"  expires 02:36
-path   line 100.5 0.5 90.5 .. 100.5 0.5 99.5  orange              expires 02:16
+door        box 101 0 99 .. 101 1 99    yellow                   expires 03:38
+door-label  at 101.5 2.5 99.5           yellow      "door here"  expires 03:38
+edge        line 0 65 0 .. 5 65 0       orange                   expires 03:38
+exact       at 101 5.25 101.5           orange      "x"          expires 03:39
+note        at 101.5 5.5 101.5          light_blue  "roof"       expires 03:39
+path        line 100 0 90 .. 100 0 99   orange                   expires 03:18
 $ buildex annotate remove path
 path removed
 ```
@@ -525,6 +532,7 @@ path removed
 `no annotations` when there are none. Errors:
 
 ```
+buildex: error: only a label has text: --text goes with --at X Y Z; to name a box or line, add a separate label with --at
 error: An annotation placed with --at is a label and needs --text.
 error: Unknown color 'teal'. Colors: white, orange, magenta, ...
 error annotation_not_found: Annotation "zz" not found in world world (it may have expired); the world has no annotations.
