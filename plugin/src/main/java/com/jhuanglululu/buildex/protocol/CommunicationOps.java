@@ -105,13 +105,18 @@ final class CommunicationOps {
                 if (wanted && !given) throw invalid("A " + kind + " annotation needs params." + key + ".");
             }
         }
-        String text = params.has("text") && !params.get("text").isJsonNull() ? text(params, "text") : "";
+        boolean hasText = params.has("text") && !params.get("text").isJsonNull();
+        if (hasText && !kind.equals(Annotation.LABEL)) {
+            throw invalid("A " + kind + " annotation has no text; put a caption as a separate label annotation.");
+        }
+        String text = hasText ? text(params, "text") : "";
         if (text == null || text.codePointCount(0, text.length()) > MAX_ANNOTATION_TEXT
                 || text.codePoints().anyMatch(c -> (Character.isISOControl(c) && c != '\n') || c == '§')) {
             throw invalid("params.text must be text of at most " + MAX_ANNOTATION_TEXT
                     + " characters, without control characters other than new lines, or §.");
         }
         if (kind.equals(Annotation.LABEL) && text.isBlank()) throw invalid("A label annotation needs params.text.");
+        if (!kind.equals(Annotation.LABEL)) text = null;
         String color = params.has("color") && !params.get("color").isJsonNull() ? text(params, "color") : DEFAULT_COLOR;
         if (color == null || !Annotation.COLORS.contains(color)) {
             throw invalid("params.color must be one of " + String.join(", ", Annotation.COLORS) + ".");
@@ -146,7 +151,7 @@ final class CommunicationOps {
         if (parts > AnnotationParts.MAX_DISPLAYS) {
             List<Integer> box = annotation.box();
             throw new ProtocolError("limit_exceeded", "This box needs more than " + AnnotationParts.MAX_DISPLAYS
-                    + " displays to draw (each edge takes one per chunk it crosses); " + (box.get(3) - box.get(0) + 1) + " × "
+                    + " edge displays to draw (each edge takes one per chunk it crosses); " + (box.get(3) - box.get(0) + 1) + " × "
                     + (box.get(4) - box.get(1) + 1) + " × " + (box.get(5) - box.get(2) + 1) + " blocks is too large.");
         }
         return annotation;

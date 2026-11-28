@@ -6,13 +6,12 @@ import java.util.List;
 /**
  * The display entities an annotation is drawn with. A label is one text display. A box is thin
  * bars along its twelve edges, each horizontal edge split at chunk borders so every bar is
- * tracked from the chunk it lies in, then a label at its top centre when it has text. A line is
- * drawn with particles; its only part is a label half a block above its middle when it has text.
+ * tracked from the chunk it lies in. A line is drawn with particles and has no parts.
  */
 public final class AnnotationParts {
     /** Bar thickness in blocks. */
     public static final float EDGE = 0.06f;
-    /** Displays one box may use, bars and label together. */
+    /** Bars one box may use. */
     public static final int MAX_DISPLAYS = 96;
 
     /**
@@ -32,13 +31,7 @@ public final class AnnotationParts {
         switch (annotation.kind()) {
             case Annotation.LABEL -> parts.add(new Part(annotation.at().get(0), annotation.at().get(1), annotation.at().get(2), -1, 0, 0));
             case Annotation.BOX -> box(annotation, parts);
-            default -> {
-                if (!annotation.text().isEmpty()) {
-                    List<Double> from = annotation.from(), to = annotation.to();
-                    parts.add(new Part((from.get(0) + to.get(0)) / 2, (from.get(1) + to.get(1)) / 2 + 0.5,
-                            (from.get(2) + to.get(2)) / 2, -1, 0, 0));
-                }
-            }
+            default -> { }
         }
         return parts;
     }
@@ -54,9 +47,6 @@ public final class AnnotationParts {
                 edge(at, axis, low[axis], high[axis], parts);
                 if (parts.size() > MAX_DISPLAYS) return;
             }
-        }
-        if (!annotation.text().isEmpty()) {
-            parts.add(new Part((low[0] + high[0]) / 2, high[1] + 0.5, (low[2] + high[2]) / 2, -1, 0, 0));
         }
     }
 
