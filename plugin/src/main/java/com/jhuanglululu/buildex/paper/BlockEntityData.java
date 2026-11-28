@@ -1,6 +1,8 @@
 package com.jhuanglululu.buildex.paper;
 
+import com.jhuanglululu.buildex.protocol.Json;
 import com.jhuanglululu.buildex.protocol.ProtocolError;
+import com.jhuanglululu.buildex.world.SignData;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -34,11 +36,13 @@ import org.enginehub.linbus.tree.LinStringTag;
 import org.enginehub.linbus.tree.LinTagType;
 
 /**
- * The only block-entity data scripts may read or place: banner patterns and head profiles.
+ * The only block-entity data scripts may read or place: banner patterns, head profiles, shelf and
+ * chiseled bookshelf items, and sign text.
  *
  * <p>Layout confirmed against paper-26.3: {@code BannerBlockEntity} stores {@code patterns} as a list of
  * {@code {pattern: "minecraft:stripe_top", color: "white"}} and {@code SkullBlockEntity} stores {@code profile}
- * as a compound with optional {@code name} and {@code properties: [{name: "textures", value: "..."}]}.
+ * as a compound with optional {@code name} and {@code properties: [{name: "textures", value: "..."}]}. Signs are
+ * described in {@link SignNbt}.
  */
 final class BlockEntityData {
     static final int MAX_PATTERNS = 16;
@@ -47,18 +51,25 @@ final class BlockEntityData {
 
     private BlockEntityData() {}
 
-    enum Kind { NONE, BANNER, HEAD, SHELF, BOOKSHELF }
+    enum Kind { NONE, BANNER, HEAD, SHELF, BOOKSHELF, SIGN }
 
     record Item(String id, int count, JsonObject components) {
         Item(String id, int count) { this(id, count, new JsonObject()); }
     }
-    /** Explicit wire format for banners, heads, shelves and chiseled bookshelves. */
+    /** Explicit wire format for banners, heads, shelves, chiseled bookshelves and signs. */
     @JsonAdapter(DataAdapter.class)
     record Data(List<List<String>> patterns, String texture, String player, List<Item> items,
+                Boolean align_items_to_bottom, Integer last_interacted_slot, SignData.Sign sign) {
+        Data(List<List<String>> patterns, String texture, String player, List<Item> items,
                 Boolean align_items_to_bottom, Integer last_interacted_slot) {
+            this(patterns, texture, player, items, align_items_to_bottom, last_interacted_slot, null);
+        }
+
         Data(List<List<String>> patterns, String texture, String player) {
             this(patterns, texture, player, null, null, null);
         }
+
+        static Data of(SignData.Sign sign) { return new Data(null, null, null, null, null, null, sign); }
     }
 
     /** Registry snapshots are immutable after server start, so one lazy read serves every worker thread. */
@@ -91,6 +102,7 @@ final class BlockEntityData {
         int bracket = state.indexOf('[');
         String id = bracket < 0 ? state : state.substring(0, bracket);
         if (id.equals("minecraft:chiseled_bookshelf")) return Kind.BOOKSHELF;
+        if (SignData.isSign(id)) return Kind.SIGN;
         if (id.endsWith("_shelf")) return Kind.SHELF;
         if (id.endsWith("_banner")) return Kind.BANNER;
         if (id.equals("minecraft:piston_head")) return Kind.NONE;
@@ -100,6 +112,7 @@ final class BlockEntityData {
 
     /** The value a cell of this kind reads back as when the world holds no block-entity data. */
     static Data empty(Kind kind) {
+        if (kind == Kind.SIGN) return Data.of(SignData.EMPTY);
         if (kind == Kind.SHELF || kind == Kind.BOOKSHELF) {
             return new Data(null, null, null, Collections.nCopies(kind == Kind.SHELF ? 3 : 6, null),
                     kind == Kind.SHELF ? false : null, kind == Kind.BOOKSHELF ? -1 : null);
@@ -111,6 +124,7 @@ final class BlockEntityData {
         LinCompoundTag nbt = block.getNbt();
         if (nbt == null) return empty(kind);
         if (kind == Kind.SHELF || kind == Kind.BOOKSHELF) return readStorage(kind, nbt);
+        if (kind == Kind.SIGN) return Data.of(SignNbt.read(nbt));
         if (kind == Kind.BANNER) return new Data(patterns(nbt), null, null);
         LinStringTag shorthand = nbt.findTag("profile", LinTagType.stringTag());
         if (shorthand != null) return new Data(null, null, shorthand.value());
@@ -173,6 +187,7 @@ final class BlockEntityData {
     static BaseBlock place(BlockState state, Kind kind, Data data) {
         if (kind == Kind.NONE || data == null) return state.toBaseBlock();
         if (kind == Kind.SHELF || kind == Kind.BOOKSHELF) return placeStorage(state, kind, data);
+        if (kind == Kind.SIGN) return data.sign() == null ? state.toBaseBlock() : tile(state, SignNbt.nbt(data.sign()));
         if (kind == Kind.BANNER) {
             List<List<String>> patterns = data.patterns() == null ? List.of() : data.patterns();
             if (patterns.isEmpty()) return state.toBaseBlock();
@@ -199,6 +214,12 @@ final class BlockEntityData {
 
     static void validate(Kind kind, Data data) {
         if (data == null) return;
+        if (kind == Kind.SIGN) {
+            // The sign itself was checked when it was read from JSON.
+            if (data.sign() == null) throw new ProtocolError("invalid_data", "Sign data takes front, back and waxed.");
+            return;
+        }
+        if (data.sign() != null) throw new ProtocolError("invalid_data", "Fields front, back and waxed are only taken by signs.");
         if (kind == Kind.SHELF || kind == Kind.BOOKSHELF) {
             validateStorage(kind, data);
             return;
@@ -206,7 +227,7 @@ final class BlockEntityData {
         if (data.items() != null || data.align_items_to_bottom() != null || data.last_interacted_slot() != null) {
             throw new ProtocolError("invalid_data", "Storage data requires a shelf or chiseled bookshelf.");
         }
-        if (kind == Kind.NONE) throw new ProtocolError("invalid_data", "Field data is only valid on banners and heads.");
+        if (kind == Kind.NONE) throw new ProtocolError("invalid_data", "Field data is only valid on banners, heads, shelves, chiseled bookshelves and signs.");
         if (kind == Kind.BANNER) {
             if (data.texture() != null || data.player() != null) throw new ProtocolError("invalid_data", "Banner data takes patterns only.");
             if (data.patterns() == null) throw new ProtocolError("invalid_data", "Missing field patterns.");
@@ -344,6 +365,11 @@ final class BlockEntityData {
             }
             boolean nulls = out.getSerializeNulls();
             out.setSerializeNulls(true);
+            if (value.sign() != null) {
+                Json.GSON.toJson(SignData.json(value.sign()), out);
+                out.setSerializeNulls(nulls);
+                return;
+            }
             out.beginObject();
             if (value.items() != null) {
                 out.name("items").beginArray();
@@ -381,6 +407,7 @@ final class BlockEntityData {
             if (element.isJsonNull()) return null;
             if (!element.isJsonObject()) throw new ProtocolError("invalid_data", "Field data must be an object.");
             JsonObject object = element.getAsJsonObject();
+            if (SignData.looksLikeSign(object)) return Data.of(SignData.parse(object));
             if (object.has("items")) return parseStorage(object);
             if (!object.has("patterns") || object.get("patterns").isJsonNull()) {
                 return new Data(null, string(object, "texture"), string(object, "player"));

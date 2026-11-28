@@ -3,7 +3,7 @@
 Scripts run with `buildex run SCRIPT --origin X Y Z`; their placements are committed as one
 checkpoint when the script finishes without an exception."""
 from .api import get_block, get_blocks, place_block, place_blocks
-from .blocks import Block, Banner, Head, Shelf, Bookshelf
+from .blocks import Block, Banner, Head, Shelf, Bookshelf, Sign
 from ._region import Region
 from .contexts import offset, region, mask, batch, mirror, symmetry, repeat
 from ._update import update
@@ -14,7 +14,7 @@ from . import catalog, regions, schematics
 
 __all__ = [
     "get_block", "get_blocks", "place_block", "place_blocks",
-    "Block", "Banner", "Head", "Shelf", "Bookshelf", "Region", "catalog", "regions", "schematics",
+    "Block", "Banner", "Head", "Shelf", "Bookshelf", "Sign", "Region", "catalog", "regions", "schematics",
     "offset", "region", "mask", "batch", "mirror", "symmetry", "repeat", "update",
     "shifted", "rotated", "mirrored",
     "BuildexError", "BlockError", "RegionError", "MaskError", "LimitError", "FileError",

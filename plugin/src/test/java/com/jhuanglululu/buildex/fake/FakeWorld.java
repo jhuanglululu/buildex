@@ -3,6 +3,7 @@ package com.jhuanglululu.buildex.fake;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.jhuanglululu.buildex.protocol.ProtocolError;
 import com.jhuanglululu.buildex.world.Block;
 import com.jhuanglululu.buildex.world.Captured;
 import com.jhuanglululu.buildex.world.CellList;
@@ -11,6 +12,7 @@ import com.jhuanglululu.buildex.world.Prepared;
 import com.jhuanglululu.buildex.world.Restore;
 import com.jhuanglululu.buildex.world.SectionContent;
 import com.jhuanglululu.buildex.world.SectionPos;
+import com.jhuanglululu.buildex.world.SignData;
 import com.jhuanglululu.buildex.world.StateLight;
 import com.jhuanglululu.buildex.world.WorldAccess;
 import com.jhuanglululu.buildex.world.Write;
@@ -28,7 +30,7 @@ import java.util.regex.Pattern;
  * An in-memory world for running the protocol without Minecraft. Below y 0 it is stone, from y 0
  * up air, and plains everywhere. Any state of the form {@code minecraft:id[key=value,...]} is
  * accepted as written; block-entity data is kept as given on banners, heads, skulls, shelves and
- * chiseled bookshelves. Sections show it after a shown field {@code "powered": false}, as a
+ * chiseled bookshelves, and on signs after the checks a server makes ({@link SignData#parse}). Sections show it after a shown field {@code "powered": false}, as a
  * server shows written data after what the renderer draws. Captures give air no lighting and every
  * other state the lighting of stone; entities are records added with {@link #addEntity}.
  */
@@ -70,7 +72,7 @@ public final class FakeWorld implements WorldAccess {
     private static boolean takesData(String state) {
         String id = state.indexOf('[') < 0 ? state : state.substring(0, state.indexOf('['));
         return id.endsWith("_banner") || id.endsWith("_head") || id.endsWith("_skull") || id.endsWith("_shelf")
-                || id.equals("minecraft:chiseled_bookshelf");
+                || id.equals("minecraft:chiseled_bookshelf") || SignData.isSign(id);
     }
 
     @Override public synchronized List<SectionContent> readSections(List<SectionPos> at) {
@@ -133,7 +135,14 @@ public final class FakeWorld implements WorldAccess {
         CellList list = write.cells();
         for (int i : write.data().keySet()) {
             if (!takesData(write.states().get(list.state(i)))) {
-                throw WriteErrors.invalidData(list.position(i), "data is only taken by banners, heads, shelves and chiseled bookshelves.");
+                throw WriteErrors.invalidData(list.position(i), "data is only taken by banners, heads, shelves, chiseled bookshelves and signs.");
+            }
+            if (SignData.isSign(write.states().get(list.state(i)))) {
+                try {
+                    SignData.parse(write.data().get(i));
+                } catch (ProtocolError invalid) {
+                    throw WriteErrors.invalidData(list.position(i), invalid.getMessage());
+                }
             }
         }
         List<Block> blocks = new ArrayList<>(list.size());

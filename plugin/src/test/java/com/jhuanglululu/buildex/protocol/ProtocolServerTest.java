@@ -104,7 +104,7 @@ class ProtocolServerTest {
         // A reply large enough to be compressed arrives intact.
         hello();
         JsonObject catalog = client.call("{\"id\":2,\"op\":\"catalog\",\"params\":{}}");
-        assertEquals(3, catalog.getAsJsonObject("result").getAsJsonArray("blocks").size());
+        assertEquals(6, catalog.getAsJsonObject("result").getAsJsonArray("blocks").size());
     }
 
     @Test

@@ -49,7 +49,11 @@ rendering it downloads the player skins the captures need from `textures.minecra
 `.buildex/skins/` (`--no-skins` skips this). `--eye X Y Z --yaw DEG --pitch DEG` takes the angles
 `buildex players` prints, in place of `--look-at`.
 `assets extract` copies the renderer's vanilla files out of the client jar
-into `~/Library/Application Support/buildex/assets/<version>/`.
+into `~/Library/Application Support/buildex/assets/<version>/`, then has `buildex-render
+face-colors` write `face-colors.json` there (also when the assets were already extracted and the
+file is missing or of another format or version). Without a renderer that has the command, the
+extraction still succeeds and prints one line saying so. `run` adds the file's colours to the
+catalog of the server's Minecraft version, for `catalog.query(color=...)`.
 
 `connect` checks the connection and writes `.buildex/config.toml` in the current directory;
 `run` reads it. Script coordinates are relative to `--origin`. Everything after `--` is the

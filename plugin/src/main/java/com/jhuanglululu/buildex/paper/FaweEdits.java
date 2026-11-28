@@ -118,7 +118,7 @@ final class FaweEdits {
             if (kind == BlockEntityData.Kind.NONE) {
                 if (given != null) {
                     throw WriteErrors.invalidData(cells.position(i),
-                            "data is only taken by banners, heads, shelves and chiseled bookshelves.");
+                            "data is only taken by banners, heads, shelves, chiseled bookshelves and signs.");
                 }
                 placements[i] = plain.computeIfAbsent(state, key -> new Placement(key, null, key.toBaseBlock()));
                 continue;
@@ -127,7 +127,7 @@ final class FaweEdits {
             try {
                 data = given == null ? BlockEntityData.empty(kind) : Json.GSON.fromJson(given, BlockEntityData.Data.class);
                 BlockEntityData.validate(kind, data);
-                // A banner or head cell without data clears any data already there, so record the empty payload.
+                // A cell of these kinds without data clears any data already there, so record the empty payload.
                 data = BlockEntityData.canonical(kind, data);
             } catch (ProtocolError invalid) {
                 throw WriteErrors.invalidData(cells.position(i), invalid.getMessage());

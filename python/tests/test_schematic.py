@@ -164,7 +164,7 @@ def test_save_reads_the_box_and_refuses_an_existing_file(plugin, tmp_path, capsy
     loaded = {(r["x"], r["y"], r["z"]): r for r in schematics.load("gate.schem")}
     assert loaded[(0, 0, 0)] == {"x": 0, "y": 0, "z": 0, "state": BANNER, "data": STRIPE}
     assert loaded[(1, 0, 0)] == {"x": 1, "y": 0, "z": 0, "state": chest}
-    _, _, entities = schematics.read_file("gate.schem")
+    _, _, entities, _ = schematics.read_file("gate.schem")
     assert entities[1] == {}                            # the chest's block entity, from "{}"
 
     assert main(["schematic", "save", "gate.schem", *box]) == 1

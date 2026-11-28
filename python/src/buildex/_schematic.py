@@ -71,7 +71,7 @@ def _box_size(box):
 
 
 def info(file):
-    size, states, _ = schematics.read_file(file)
+    size, states, _, _ = schematics.read_file(file)
     print(_summary(file, size, states))
     palette = {}
     for state in states:
@@ -84,7 +84,7 @@ def info(file):
 
 def place(file, origin, branch, skip_air):
     """Commit the schematic with its minimum corner at origin as one checkpoint."""
-    size, states, entities = schematics.read_file(file)
+    size, states, entities, data_version = schematics.read_file(file)
     config = _config.require_world(_config.read())
     with Client(config["url"], config["token"]) as client:
         hello = client.hello(config["world"])
@@ -93,7 +93,7 @@ def place(file, origin, branch, skip_air):
             # The catalog validates the file's states the way a script's are.
             _core.start(client, branch, origin, hello["world"], catalog.get("blocks", []),
                         catalog.get("banner_patterns"))
-            commit = _cells(size, states, entities, origin, skip_air)
+            commit = _cells(size, states, entities, origin, skip_air, data_version)
         finally:
             _core.finish()
         if not commit["cells"]:
@@ -105,7 +105,7 @@ def place(file, origin, branch, skip_air):
     return 0
 
 
-def _cells(size, states, entities, origin, skip_air):
+def _cells(size, states, entities, origin, skip_air, data_version=None):
     width, _, length = size
     canonical = {}
     indices = {}
@@ -114,7 +114,7 @@ def _cells(size, states, entities, origin, skip_air):
         if skip_air and _block_id(state) in _AIR:
             continue
         nbt = entities.get(index)
-        written = schematics.written_from_nbt(state, nbt) if nbt is not None else None
+        written = schematics.written_from_nbt(state, nbt, data_version) if nbt is not None else None
         if written is None:
             text = canonical.get(state)
             if text is None:

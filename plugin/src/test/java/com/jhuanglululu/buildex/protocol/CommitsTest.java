@@ -12,6 +12,8 @@ import com.jhuanglululu.buildex.history.Checkpoint;
 import com.jhuanglululu.buildex.history.CheckpointStore;
 import com.jhuanglululu.buildex.history.MemoryHistory;
 import com.jhuanglululu.buildex.world.CellList;
+import com.jhuanglululu.buildex.world.SectionContent;
+import com.jhuanglululu.buildex.world.SectionPos;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -112,6 +114,28 @@ class CommitsTest {
     }
 
     @Test
+    void aSignCommitsAndReadsBackAndBadSignTextIsRefusedAtItsCell() {
+        String sign = "minecraft:oak_wall_sign[facing=north,waterlogged=false]";
+        JsonObject text = JsonParser.parseString("{\"front\":{\"lines\":[\"Shop\",\"\",\"\",\"\"],\"color\":\"red\",\"glowing\":true},"
+                + "\"back\":{\"lines\":[\"\",\"\",\"\",\"\"],\"color\":\"black\",\"glowing\":false},\"waxed\":true}").getAsJsonObject();
+        commit(request(UUID.randomUUID().toString(), List.of(sign), new int[][] {{0, 70, 0, 0}}, new int[0][], Map.of(0, text)));
+        JsonObject read = world.readSections(List.of(new SectionPos(0, 4, 0))).getFirst().data().get(SectionContent.cellIndex(0, 70, 0))
+                .getAsJsonObject();
+        JsonObject expected = text.deepCopy();
+        expected.addProperty("powered", false);
+        assertEquals(expected, read);
+        // Read back and committed unchanged: nothing changes.
+        assertNull(commit(request(UUID.randomUUID().toString(), List.of(sign), new int[][] {{0, 70, 0, 0}}, new int[0][], Map.of(0, read))));
+        JsonObject styled = text.deepCopy();
+        styled.getAsJsonObject("back").getAsJsonArray("lines").set(0, JsonParser.parseString("{\"text\":\"x\"}"));
+        ProtocolError failure = refused(request(UUID.randomUUID().toString(), List.of(sign), new int[][] {{3, 70, 0, 0}}, new int[0][],
+                Map.of(0, styled)));
+        assertEquals("invalid_data", failure.code());
+        assertEquals("Invalid block-entity data at [3, 70, 0]: Line 1 of back must be a plain string.", failure.getMessage());
+        assertEquals("minecraft:air", world.stateAt(3, 70, 0));
+    }
+
+    @Test
     void aReadThatNoLongerHoldsNamesTheFirstSuchPositionAndChangesNothing() {
         world.set(5, 70, 5, "minecraft:dirt");
         world.set(6, 70, 5, "minecraft:dirt");
@@ -144,7 +168,7 @@ class CommitsTest {
                 new Case(request(UUID.randomUUID().toString(), List.of("minecraft:stone"), new int[][] {{0, 70, 0, 0}},
                         new int[0][], Map.of(0, new JsonObject())),
                         "invalid_data", "Invalid block-entity data at [0, 70, 0]: data is only taken by banners, heads,"
-                                + " shelves and chiseled bookshelves."),
+                                + " shelves, chiseled bookshelves and signs."),
                 new Case(request(UUID.randomUUID().toString(), List.of("minecraft:stone"), new int[][] {{0, 70, 0, 0}},
                         new int[0][], Map.of(1, new JsonObject())),
                         "invalid_params", "params.data names cell 1, but cells has 1 entries."))) {

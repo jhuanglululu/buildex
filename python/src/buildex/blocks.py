@@ -1,4 +1,7 @@
-"""Block states as validated canonical strings, plus Banner and Head factories."""
+"""Block states as validated canonical strings, plus the Banner, Head, Shelf, Bookshelf and Sign
+factories."""
+import unicodedata
+
 from . import _core
 from .errors import BlockError
 
@@ -119,6 +122,8 @@ class Block(str):
                 target = Bookshelf
             elif id.endswith("_shelf"):
                 target = Shelf
+            elif id.endswith("_sign"):
+                target = Sign
         data = _written(data)
         if target is Bookshelf and data is None:
             data = {"items": ["book" if values.get(f"slot_{i}_occupied") == "true" else None for i in range(6)]}
@@ -235,8 +240,8 @@ class Block(str):
 
 # Block-entity fields the plugin adds to section data for the renderer. A commit never takes
 # them, so reading drops them: the written fields that remain (banner patterns, head profile,
-# shelf and chiseled bookshelf items) place an exact copy, and other block entities (chests,
-# signs) read as plain blocks.
+# shelf and chiseled bookshelf items, sign text) place an exact copy, and other block entities
+# (chests, pots) read as plain blocks.
 _SHOWN = frozenset({"clientSnbt", "powered", "animation", "shelfItems"})
 
 
@@ -270,8 +275,8 @@ def _copy_json(value):
 
 
 class Banner(Block):
-    """A standing or wall banner with dyed patterns. One of the four block kinds that carry
-    data, with heads, shelves and chiseled bookshelves."""
+    """A standing or wall banner with dyed patterns. One of the five block kinds that carry
+    data, with heads, shelves, chiseled bookshelves and signs."""
 
     def __new__(cls, color, patterns=(), wall=False, facing="north", rotation=0):
         color = _dye(color, "banner color")
@@ -492,4 +497,168 @@ def _patterns(patterns, validate=True):
         result.append([pattern, _dye(color, "pattern color") if validate else color])
     if len(result) > 16:
         raise BlockError("A banner takes at most 16 patterns")
+    return result
+
+
+SIGN_LINES = 4
+MAX_SIGN_LINE = 256
+_SIGN_SUFFIXES = ("_wall_hanging_sign", "_hanging_sign", "_wall_sign", "_sign")
+
+
+class Sign(Block):
+    """A standing, wall or hanging sign with plain text on its front and back.
+
+    Each side takes up to four lines of plain strings (a single string is one line), a dye color
+    and a glowing flag; the back takes the front's color and glow unless given. Text is plain
+    only: no formatting, no click events. wall=True makes a wall sign facing `facing`;
+    hanging=True a hanging sign, hung from the ceiling with `rotation` or, with wall=True, from
+    a wall facing `facing`. A standing sign takes `rotation` 0-15."""
+
+    def __new__(cls, wood="oak", front=(), back=(), wall=False, hanging=False, facing="north",
+                rotation=0, color="black", glowing=False, back_color=None, back_glowing=None,
+                waxed=False):
+        for name, value in (("wall", wall), ("hanging", hanging), ("glowing", glowing),
+                            ("waxed", waxed)):
+            if type(value) is not bool:
+                raise BlockError(f"Sign {name} must be True or False, got {value!r}")
+        if back_glowing is not None and type(back_glowing) is not bool:
+            raise BlockError(f"Sign back_glowing must be True, False or None, got {back_glowing!r}")
+        suffix = ("_wall_hanging_sign" if wall else "_hanging_sign") if hanging else (
+            "_wall_sign" if wall else "_sign")
+        id = "minecraft:" + _sign_wood(wood, suffix) + suffix
+        color = _dye(color, "sign color")
+        data = {"front": _sign_side(front, color, glowing, "front"),
+                "back": _sign_side(back, color if back_color is None else _dye(back_color, "sign back_color"),
+                                   glowing if back_glowing is None else back_glowing, "back"),
+                "waxed": waxed}
+        props = {"facing": facing} if wall else {"rotation": rotation}
+        return Block._build(id, props, data, True)
+
+    @staticmethod
+    def _normalize_data(id, data, validate):
+        if data is None:
+            data = {"front": _sign_side((), "black", False, "front"),
+                    "back": _sign_side((), "black", False, "back"), "waxed": False}
+        return _sign_data(data, validate)
+
+    @property
+    def wood(self):
+        name = self.name
+        for suffix in _SIGN_SUFFIXES:
+            if name.endswith(suffix):
+                return name[:-len(suffix)]
+        return name
+
+    @property
+    def front(self):
+        """The four front lines."""
+        return tuple(self._data["front"]["lines"])
+
+    @property
+    def back(self):
+        """The four back lines."""
+        return tuple(self._data["back"]["lines"])
+
+    @property
+    def wall(self):
+        return "_wall_" in self._id
+
+    @property
+    def hanging(self):
+        return self._id.endswith("_hanging_sign")
+
+    @property
+    def color(self):
+        """The dye color of the front text."""
+        return self._data["front"]["color"]
+
+    @property
+    def glowing(self):
+        """Whether the front text glows."""
+        return self._data["front"]["glowing"]
+
+    @property
+    def back_color(self):
+        return self._data["back"]["color"]
+
+    @property
+    def back_glowing(self):
+        return self._data["back"]["glowing"]
+
+    @property
+    def waxed(self):
+        return self._data["waxed"]
+
+
+def _sign_wood(wood, suffix):
+    if not isinstance(wood, str) or not wood:
+        raise BlockError(f"Sign wood must be a wood name such as 'oak', got {wood!r}")
+    wood = wood.removeprefix("minecraft:")
+    if not _core.catalog["present"]:
+        return wood
+    blocks = _core.catalog["blocks"]
+    if "minecraft:" + wood + suffix not in blocks:
+        woods = sorted(id.removeprefix("minecraft:")[:-len(suffix)] for id in blocks
+                       if id.endswith(suffix) and (suffix != "_sign" or not id.endswith(_SIGN_SUFFIXES[:3]))
+                       and (suffix != "_hanging_sign" or not id.endswith("_wall_hanging_sign")))
+        kind = suffix.strip("_").replace("_", " ")
+        raise BlockError(f"Unknown {kind} wood {wood!r}; valid: {', '.join(woods) or 'none'}")
+    return wood
+
+
+def _sign_side(lines, color, glowing, side):
+    if isinstance(lines, str):
+        lines = (lines,)
+    if not isinstance(lines, (list, tuple)):
+        raise BlockError(f"Sign {side} is a string or a list of up to {SIGN_LINES} strings, "
+                         f"got {type(lines).__name__}")
+    if len(lines) > SIGN_LINES:
+        raise BlockError(f"Sign {side} has {len(lines)} lines; a side holds at most {SIGN_LINES}")
+    for number, line in enumerate(lines, 1):
+        _sign_line(line, side, number)
+    return {"lines": [str(line) for line in lines] + [""] * (SIGN_LINES - len(lines)),
+            "color": color, "glowing": glowing}
+
+
+def _sign_line(line, side, number):
+    if not isinstance(line, str):
+        raise BlockError(f"Sign {side} line {number} must be a plain string, got "
+                         f"{type(line).__name__}; sign text takes no components or click events")
+    if len(line) > MAX_SIGN_LINE:
+        raise BlockError(f"Sign {side} line {number} has {len(line)} characters; "
+                         f"at most {MAX_SIGN_LINE}")
+    for char in line:
+        if char == "\u00a7":
+            raise BlockError(f"Sign {side} line {number} holds the formatting sign \u00a7; "
+                             f"sign text is plain, without formatting codes")
+        if unicodedata.category(char) == "Cc":
+            raise BlockError(f"Sign {side} line {number} holds the control character "
+                             f"U+{ord(char):04X}; each line is one line of plain text")
+
+
+def _sign_data(data, validate):
+    """Sign data in the commit's shape: {front: {lines, color, glowing}, back: {...}, waxed}."""
+    if not isinstance(data, dict) or set(data) != {"front", "back", "waxed"}:
+        raise BlockError("Sign data must be {'front': side, 'back': side, 'waxed': bool}")
+    result = {}
+    for side in ("front", "back"):
+        value = data[side]
+        if not isinstance(value, dict) or set(value) != {"lines", "color", "glowing"}:
+            raise BlockError(f"Sign data {side} must be {{'lines': [4 strings], 'color': dye, "
+                             f"'glowing': bool}}")
+        lines = value["lines"]
+        if not isinstance(lines, (list, tuple)) or len(lines) != SIGN_LINES:
+            raise BlockError(f"Sign data {side} lines must be a list of {SIGN_LINES} strings")
+        for number, line in enumerate(lines, 1):
+            if validate:
+                _sign_line(line, side, number)
+            elif not isinstance(line, str):
+                raise BlockError(f"Sign {side} line {number} must be a plain string")
+        if type(value["glowing"]) is not bool:
+            raise BlockError(f"Sign data {side} glowing must be True or False")
+        color = _dye(value["color"], f"sign {side} color") if validate else value["color"]
+        result[side] = {"lines": list(lines), "color": color, "glowing": value["glowing"]}
+    if type(data["waxed"]) is not bool:
+        raise BlockError("Sign data waxed must be True or False")
+    result["waxed"] = data["waxed"]
     return result

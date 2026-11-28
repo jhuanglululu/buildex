@@ -1,12 +1,14 @@
 """Sponge schematic files (`.schem`, gzip-compressed NBT) as lists of records.
 
 `load` reads Sponge versions 2 and 3; `save` writes version 3. Records are
-`{x, y, z, state, data?}` with the minimum corner at 0 0 0. Banners, heads, shelves and
-chiseled bookshelves keep their data through a file; other block entities read as plain
-blocks."""
+`{x, y, z, state, data?}` with the minimum corner at 0 0 0. Banners, heads, shelves, chiseled
+bookshelves and signs keep their data through a file (a sign's text as plain text); other block
+entities read as plain blocks."""
 import gzip
+import json
 import os
 import time
+import unicodedata
 import zlib
 from pathlib import Path
 
@@ -19,6 +21,9 @@ MAX_INFLATED = 256 * 1024 * 1024
 # Minecraft's data version per release, written as the file's DataVersion.
 DATA_VERSIONS = {"26.3": 5023}
 DEFAULT_DATA_VERSION = DATA_VERSIONS["26.3"]
+# Minecraft 1.21.5, the first release that saves text components as NBT; files from before it
+# hold sign text as JSON strings.
+_NBT_TEXT_DATA_VERSION = 4325
 AIR = "minecraft:air"
 _VISUAL_COMPONENTS = {"profile", "dyed_color", "enchantment_glint_override", "item_model",
                       "banner_patterns", "base_color", "pot_decorations"}
@@ -27,14 +32,14 @@ _VISUAL_COMPONENTS = {"profile", "dyed_color", "enchantment_glint_override", "it
 def load(path):
     """Records for every cell of the schematic, air included, in x, then z, then y order.
     Places nothing. States are checked against the catalog when one is loaded."""
-    size, states, entities = read_file(path)
+    size, states, entities, data_version = read_file(path)
     width, _, length = size
     parsed = {}
     records = []
     for index, state in enumerate(states):
         x, z, y = index % width, index // width % length, index // (width * length)
         nbt = entities.get(index)
-        written = written_from_nbt(state, nbt) if nbt is not None else None
+        written = written_from_nbt(state, nbt, data_version) if nbt is not None else None
         if written is None:
             block = parsed.get(state)
             if block is None:
@@ -97,7 +102,8 @@ def check_size(size):
 
 
 def read_file(path):
-    """((width, height, length), states in x, z, y order, {cell index: block-entity NBT})."""
+    """((width, height, length), states in x, z, y order, {cell index: block-entity NBT}, the
+    file's DataVersion or None)."""
     path = check_path(path)
     try:
         raw = path.read_bytes()
@@ -120,6 +126,7 @@ def _parse(raw):
     _, root = _nbt.read(raw)
     schematic = root["Schematic"] if isinstance(root.get("Schematic"), dict) else root
     version = int(schematic.get("Version", 1))
+    data_version = int(schematic["DataVersion"]) if "DataVersion" in schematic else None
     if version not in (2, 3):
         raise FileError(f"Sponge schematic version {version}; Buildex reads versions 2 and 3")
     size = tuple(int(schematic[key]) & 0xFFFF for key in ("Width", "Height", "Length"))
@@ -160,7 +167,7 @@ def _parse(raw):
         payload = entry.get("Data") if version == 3 else entry
         if isinstance(payload, dict):
             entities[x + z * size[0] + y * size[0] * size[2]] = payload
-    return size, states, entities
+    return size, states, entities, data_version
 
 
 def write_file(path, size, states, entities, data_version, overwrite):
@@ -226,6 +233,8 @@ def _kind(block_id):
         return "bookshelf"
     if block_id.endswith("_shelf"):
         return "shelf"
+    if block_id.endswith("_sign"):
+        return "sign"
     return None
 
 
@@ -262,7 +271,8 @@ def entity_id(block_id):
 
 def nbt_from_data(block_id, data, base):
     """(entity id, NBT) for a block's data: `base` (the parsed client tag, or empty) with the
-    written fields of the four writable kinds laid over it."""
+    written fields of the five writable kinds laid over it. A sign's lines are string tags,
+    plain text components without style, click or hover events."""
     nbt = dict(base)
     kind = _kind(block_id)
     if kind == "banner" and "patterns" in data:
@@ -291,6 +301,13 @@ def nbt_from_data(block_id, data, base):
             nbt["align_items_to_bottom"] = _nbt.Byte(bool(data.get("align_items_to_bottom")))
         else:
             nbt["last_interacted_slot"] = _nbt.Int(data.get("last_interacted_slot", -1))
+    elif kind == "sign" and "front" in data:
+        for side, key in (("front", "front_text"), ("back", "back_text")):
+            value = data[side]
+            nbt[key] = {"messages": _nbt.List(str(line) for line in value["lines"]),
+                        "color": value["color"],
+                        "has_glowing_text": _nbt.Byte(bool(value["glowing"]))}
+        nbt["is_waxed"] = _nbt.Byte(bool(data.get("waxed")))
     return entity_id(block_id), nbt
 
 
@@ -307,9 +324,10 @@ def nbt_from_section(block_id, data):
     return nbt_from_data(block_id, data, base)
 
 
-def written_from_nbt(state, nbt):
+def written_from_nbt(state, nbt, data_version=None):
     """The written fields of a writable block from its block-entity NBT, or None for other
-    blocks (they place as plain blocks)."""
+    blocks (they place as plain blocks). Sign text is flattened to plain text; data_version
+    (the file's) below 1.21.5's means its text components are JSON strings."""
     kind = _kind(state.split("[", 1)[0] if ":" in state else "minecraft:" + state.split("[", 1)[0])
     if kind == "banner":
         patterns = []
@@ -356,7 +374,79 @@ def written_from_nbt(state, nbt):
         if kind == "shelf":
             return {"items": items, "align_items_to_bottom": bool(nbt.get("align_items_to_bottom", 0))}
         return {"items": items, "last_interacted_slot": int(nbt.get("last_interacted_slot", -1))}
+    if kind == "sign":
+        json_text = data_version is not None and data_version < _NBT_TEXT_DATA_VERSION
+        if "front_text" not in nbt and any(f"Text{n}" in nbt for n in range(1, 5)):
+            # Before 1.20 a sign had one side, Text1 to Text4, as JSON strings.
+            front = {"messages": [nbt.get(f"Text{n}", "") for n in range(1, 5)],
+                     "color": nbt.get("Color", "black"), "has_glowing_text": nbt.get("GlowingText", 0)}
+            return {"front": _sign_side(front, True), "back": _sign_side(None, False),
+                    "waxed": False}
+        return {"front": _sign_side(nbt.get("front_text"), json_text),
+                "back": _sign_side(nbt.get("back_text"), json_text),
+                "waxed": bool(nbt.get("is_waxed", 0))}
     return None
+
+
+def _sign_side(side, json_text):
+    """One side of sign NBT in the commit's shape, its lines as plain text."""
+    side = side if isinstance(side, dict) else {}
+    messages = side.get("messages")
+    lines = []
+    for message in messages if isinstance(messages, list) else []:
+        if json_text and isinstance(message, str):
+            try:
+                message = json.loads(message)
+            except ValueError:
+                pass
+        parts = []
+        _plain_text(message, parts, 0)
+        lines.append(_writable("".join(parts)))
+    lines = (lines + [""] * 4)[:4]
+    color = side.get("color")
+    return {"lines": lines, "color": color if color in _core.DYE_COLORS else "black",
+            "glowing": bool(side.get("has_glowing_text", 0))}
+
+
+def _plain_text(component, out, depth):
+    """Append a text component's plain text: its text and that of its extra parts, without
+    styles or events. A translation reads as its fallback, else its key; a key bind as its key."""
+    if depth > 32:
+        return
+    if isinstance(component, str):
+        out.append(component)
+    elif isinstance(component, list):
+        for part in component:
+            _plain_text(part, out, depth + 1)
+    elif isinstance(component, dict):
+        if set(component) == {""}:
+            # A list of mixed tags wraps each tag that is not a compound under the empty key.
+            _plain_text(component[""], out, depth + 1)
+            return
+        if isinstance(component.get("text"), str):
+            out.append(component["text"])
+        elif isinstance(component.get("translate"), str):
+            fallback = component.get("fallback")
+            out.append(fallback if isinstance(fallback, str) else component["translate"])
+        elif isinstance(component.get("keybind"), str):
+            out.append(component["keybind"])
+        for part in component.get("extra") or []:
+            _plain_text(part, out, depth + 1)
+
+
+def _writable(text):
+    """Text a sign line can be written with: formatting codes (\u00a7 and the character after
+    it) and control characters removed, cut to 256 characters."""
+    out = []
+    skip = False
+    for char in text:
+        if skip:
+            skip = False
+        elif char == "\u00a7":
+            skip = True
+        elif unicodedata.category(char) != "Cc":
+            out.append(char)
+    return "".join(out)[:256]
 
 
 def _json_to_nbt(value):

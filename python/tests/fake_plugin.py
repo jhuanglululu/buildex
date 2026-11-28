@@ -32,6 +32,14 @@ CATALOG = [
            {side: ["false", "true"] for side in (*_SIDES, "waterlogged")},
            tags=("minecraft:fences", "minecraft:wooden_fences")),
     _entry("minecraft:red_banner", {"rotation": [str(n) for n in range(16)]}),
+    _entry("minecraft:oak_sign", {"rotation": [str(n) for n in range(16)], "waterlogged": ["false", "true"]}),
+    _entry("minecraft:oak_wall_sign", {"facing": ["north", "south", "west", "east"],
+                                       "waterlogged": ["false", "true"]}),
+    _entry("minecraft:oak_hanging_sign", {"attached": ["false", "true"],
+                                          "rotation": [str(n) for n in range(16)],
+                                          "waterlogged": ["false", "true"]}),
+    _entry("minecraft:oak_wall_hanging_sign", {"facing": ["north", "south", "west", "east"],
+                                               "waterlogged": ["false", "true"]}),
 ]
 
 
@@ -207,21 +215,34 @@ class FakePlugin:
             if self.world.get((x, y, z), AIR) != states[index]:
                 raise _Refused("world_changed", f"The block at [{x}, {y}, {z}] changed since "
                                                 f"the script read it; run the script again.")
-        # Like the plugin, count only cells whose state changes (the fake keeps no data).
-        changed = [(x, y, z, states[index]) for x, y, z, index in params["cells"]
-                   if self.world.get((x, y, z), AIR) != states[index]]
-        before = {(x, y, z): self.world.get((x, y, z), AIR) for x, y, z, _ in changed}
+        # Like the plugin, count only cells whose state or written data changes. Written data is
+        # kept and shown in sections after the shown fields, as the plugin shows it.
+        data = params.get("data") or {}
+        shown = {"clientSnbt": "{}", "powered": False}
+
+        def written(at):
+            value = self.block_entities.get(at)
+            return None if value is None else {k: v for k, v in value.items() if k not in shown}
+        changed = [(x, y, z, states[index], data.get(str(i)))
+                   for i, (x, y, z, index) in enumerate(params["cells"])
+                   if (self.world.get((x, y, z), AIR), written((x, y, z)))
+                   != (states[index], data.get(str(i)))]
+        before = {(x, y, z): self.world.get((x, y, z), AIR) for x, y, z, _, _ in changed}
         replaced = sum(state != AIR for state in before.values())
         palette = {}
-        for x, y, z, state in changed:
+        for x, y, z, state, value in changed:
             self.world[(x, y, z)] = state
+            if value is None:
+                self.block_entities.pop((x, y, z), None)
+            else:
+                self.block_entities[(x, y, z)] = {**shown, **value}
             id = state.split("[", 1)[0]
             palette[id] = palette.get(id, 0) + 1
         self.commits.append(params)
         if not changed:
             # No checkpoint; undone checkpoints stay redoable.
             return {"checkpoint": None}, []
-        xs, ys, zs = zip(*((x, y, z) for x, y, z, _ in changed))
+        xs, ys, zs = zip(*((x, y, z) for x, y, z, _, _ in changed))
         self._checkpoints += 1
         self.undone.clear()
         checkpoint = {
@@ -233,7 +254,7 @@ class FakePlugin:
             "palette": palette,
             "request_id": params["request_id"]}
         self.history.append((checkpoint, [((x, y, z), before[(x, y, z)], state)
-                                          for x, y, z, state in changed]))
+                                          for x, y, z, state, _ in changed]))
         return {"checkpoint": checkpoint}, []
 
     @staticmethod
