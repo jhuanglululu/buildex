@@ -1,5 +1,6 @@
 """The `buildex` command."""
 import argparse
+import re
 import sys
 
 from . import _config
@@ -116,10 +117,12 @@ def _parser():
 
     picture = commands.add_parser(
         "picture", help="render captures",
-        usage="buildex picture CAPTURE... (--views LIST | --eye X Y Z --look-at X Y Z [--fov N]) "
-              "[--width N] [--height N]",
+        usage="buildex picture CAPTURE... (--views LIST | --eye X Y Z (--look-at X Y Z | "
+              "--yaw DEG --pitch DEG) [--fov N]) [--width N] [--height N] [--no-skins]",
         description="Render captures into .buildex/pictures/ and print the picture paths. "
-                    f"Views: {' '.join(VIEWS)}.")
+                    f"Views: {' '.join(VIEWS)}. Player skins the captures need are first "
+                    "downloaded from textures.minecraft.net into .buildex/skins/, unless "
+                    "--no-skins is given.")
     picture.add_argument("captures", nargs="+", metavar="CAPTURE")
     pose = picture.add_mutually_exclusive_group(required=True)
     pose.add_argument("--views", metavar="LIST", help="comma-separated view names")
@@ -127,10 +130,17 @@ def _parser():
                       help="camera position, absolute world coordinates")
     picture.add_argument("--look-at", type=_number, nargs=3, metavar=("X", "Y", "Z"),
                          help="point the camera looks at (with --eye)")
+    picture.add_argument("--yaw", type=_number, metavar="DEG",
+                         help="with --eye and --pitch, in place of --look-at: Minecraft yaw, as "
+                              "`buildex players` prints it (0 looks south, toward +z; 90 west)")
+    picture.add_argument("--pitch", type=_number, metavar="DEG",
+                         help="with --eye and --yaw: Minecraft pitch (positive looks down)")
     picture.add_argument("--fov", type=_number, metavar="N",
                          help="vertical field of view in degrees (with --eye; default 70)")
     picture.add_argument("--width", type=_positive, metavar="N", help="pixels (default 1024)")
     picture.add_argument("--height", type=_positive, metavar="N", help="pixels (default 768)")
+    picture.add_argument("--no-skins", action="store_true",
+                         help="do not download player skins; players get the default skin")
 
     assets = commands.add_parser("assets", help="extract the vanilla assets the renderer reads")
     assets_actions = assets.add_subparsers(dest="action", required=True, metavar="ACTION")
@@ -196,15 +206,19 @@ def _parser():
         "put", help="draw a box, line or label, replacing any annotation with that id",
         usage="buildex annotate put ID (--box X1 Y1 Z1 X2 Y2 Z2 | --region NAME | "
               "--line X1 Y1 Z1 X2 Y2 Z2 | --at X Y Z) [--text TEXT] [--color NAME] "
-              "[--ttl SECONDS]")
+              "[--ttl SECONDS]",
+        description="Draw an annotation. --box and --region are whole blocks. A --line or --at "
+                    "coordinate written as a whole number (3, -12) is the centre of that block "
+                    "on that axis and is sent as 3.5, -11.5; one written with a decimal point "
+                    "(3.0, 3.25) is sent exactly.")
     mark.add_argument("id", metavar="ID")
     shape = mark.add_mutually_exclusive_group(required=True)
     _box(shape, "a box drawn as glowing edges, with --text as a label at its top")
     _region(shape)
-    shape.add_argument("--line", type=int, nargs=6, metavar=("X1", "Y1", "Z1", "X2", "Y2", "Z2"),
-                       help="a line between two positions")
-    shape.add_argument("--at", type=int, nargs=3, metavar=("X", "Y", "Z"),
-                       help="a label at a position; needs --text")
+    shape.add_argument("--line", type=_point, nargs=6, metavar=("X1", "Y1", "Z1", "X2", "Y2", "Z2"),
+                       help="a line between two points (see below)")
+    shape.add_argument("--at", type=_point, nargs=3, metavar=("X", "Y", "Z"),
+                       help="a label at a point (see below); needs --text")
     mark.add_argument("--text", metavar="TEXT", help="label text, at most 256 characters")
     mark.add_argument("--color", metavar="NAME",
                       help=f"one of the 16 dye colors (default orange): {' '.join(DYE_COLORS)}")
@@ -247,6 +261,17 @@ def _number(text):
     if value != value or value in (float("inf"), float("-inf")):
         raise argparse.ArgumentTypeError(f"expected a number, got {text!r}")
     return text
+
+
+def _point(text):
+    """An annotation coordinate: a whole number means the centre of that block on the axis
+    (n + 0.5); a number with a decimal point is taken exactly."""
+    if re.fullmatch(r"[+-]?[0-9]+", text):
+        return int(text) + 0.5
+    if re.fullmatch(r"[+-]?([0-9]+\.[0-9]*|\.[0-9]+)", text):
+        return float(text)
+    raise argparse.ArgumentTypeError(f"expected a whole number (a block centre) or a number with "
+                                     f"a decimal point, got {text!r}")
 
 
 def _positive(text):
@@ -334,12 +359,19 @@ def _communicate(parser, options):
 
 def _picture(parser, options):
     from . import _picture
-    if options.eye is not None and options.look_at is None:
-        parser.error("--eye needs --look-at X Y Z")
-    if options.eye is None and (options.look_at is not None or options.fov is not None):
-        parser.error("--look-at and --fov go with --eye")
-    return _picture.picture(options.captures, options.views, options.eye, options.look_at,
-                            options.fov, options.width, options.height)
+    angles = (options.yaw, options.pitch)
+    if options.eye is None:
+        if options.look_at is not None or options.fov is not None or angles != (None, None):
+            parser.error("--look-at, --yaw, --pitch and --fov go with --eye")
+    elif None in angles and angles != (None, None):
+        parser.error("--yaw and --pitch go together")
+    elif (options.look_at is None) == (options.yaw is None):
+        parser.error("--eye needs either --look-at X Y Z or --yaw DEG --pitch DEG")
+    look_at = options.look_at
+    if options.yaw is not None:
+        look_at = _picture.look_at(options.eye, options.yaw, options.pitch)
+    return _picture.picture(options.captures, options.views, options.eye, look_at,
+                            options.fov, options.width, options.height, not options.no_skins)
 
 
 def _extract(options):

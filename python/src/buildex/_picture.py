@@ -1,20 +1,26 @@
 """`buildex picture`: render captures with the `buildex-render` executable."""
 import json
+import math
 import os
 import shutil
 import subprocess
 from pathlib import Path
 
-from . import _assets, _capture, _config
+from . import _assets, _capture, _config, _skins
 from .errors import BuildexError
 
 VIEWS = ("top", "north", "south", "east", "west", "iso-ne", "iso-nw", "iso-se", "iso-sw")
 BUILD_HINT = "Build it with `swift build -c release` in renderer/, or set BUILDEX_RENDER to its path."
+# The renderer's look-at camera keeps +y up, which is undefined looking straight up or down.
+# Steeper pitches are drawn at this one, so the yaw still turns the picture as it does in game.
+STEEPEST_PITCH = 89.9
 
 
-def picture(captures, views=None, eye=None, look_at=None, fov=None, width=None, height=None):
+def picture(captures, views=None, eye=None, look_at=None, fov=None, width=None, height=None,
+            skins=True):
     """Render each capture; prints the written picture paths relative to the current directory.
-    Returns the renderer's exit status."""
+    Returns the renderer's exit status. With skins, the player skins the captures need are
+    downloaded first."""
     if views is not None:
         views = _views(views)
     manifests = [_manifest(name) for name in captures]
@@ -27,8 +33,14 @@ def picture(captures, views=None, eye=None, look_at=None, fov=None, width=None, 
     if not _assets.complete(assets):
         raise BuildexError(f"No complete Minecraft {version} assets at {assets}. "
                            f"Run `buildex assets extract`.")
-    command = [_renderer(), "--assets", str(assets), "--sections", str(_config.store() / "sections"),
+    renderer = _renderer()
+    sections = _config.store() / "sections"
+    command = [renderer, "--assets", str(assets), "--sections", str(sections),
                "--out", str(_config.store() / "pictures")]
+    if skins:
+        folder = _skins.prepare(renderer, sections, [path for path, _ in manifests])
+        if folder is not None:
+            command += ["--skins", str(folder)]
     if width is not None:
         command += ["--width", str(width)]
     if height is not None:
@@ -46,6 +58,23 @@ def picture(captures, views=None, eye=None, look_at=None, fov=None, width=None, 
         if line.strip():
             print(os.path.relpath(line.strip()))
     return finished.returncode
+
+
+def look_at(eye, yaw, pitch):
+    """A point one block from eye in the direction of Minecraft yaw and pitch (degrees): yaw 0
+    looks toward +z, 90 toward -x; positive pitch looks down. Returned as text for the renderer."""
+    pitch = float(pitch)
+    if not -90 <= pitch <= 90:
+        raise BuildexError(f"--pitch must be between -90 and 90, got {pitch:g}")
+    yaw = math.radians(float(yaw))
+    pitch = math.radians(max(-STEEPEST_PITCH, min(STEEPEST_PITCH, pitch)))
+    direction = (-math.sin(yaw) * math.cos(pitch), -math.sin(pitch), math.cos(yaw) * math.cos(pitch))
+    return [_decimal(float(e) + d) for e, d in zip(eye, direction)]
+
+
+def _decimal(value):
+    """Fixed-point text with at most six decimals; -0 prints as 0."""
+    return f"{round(value, 6) + 0.0:.6f}".rstrip("0").rstrip(".")
 
 
 def _views(text):

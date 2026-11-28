@@ -61,21 +61,54 @@ def complete(folder):
     return manifest if files == manifest.get("files") else None
 
 
+# Launchers that keep client jars as meta/versions/<version>-<loader version>/<folder>.jar:
+# the Modrinth app, under its current and its earlier folder name.
+MODRINTH_FOLDERS = ("ModrinthApp", "com.modrinth.theseus")
+
+
 def jar_candidates(version):
     check_version(version)
     home = Path.home()
-    return [home / "Library" / "Application Support" / "minecraft" / "versions" / version / f"{version}.jar",
-            home / ".gradle" / "caches" / "fabric-loom" / version / "minecraft-client.jar"]
+    support = home / "Library" / "Application Support"
+    candidates = [support / "minecraft" / "versions" / version / f"{version}.jar"]
+    for app in MODRINTH_FOLDERS:
+        versions = support / app / "meta" / "versions"
+        try:
+            folders = sorted((path.name for path in versions.iterdir()
+                              if path.name == version or path.name.startswith(version + "-")),
+                             reverse=True)
+        except OSError:
+            folders = [version]
+        candidates += [versions / name / f"{name}.jar" for name in folders]
+    candidates.append(home / ".gradle" / "caches" / "fabric-loom" / version / "minecraft-client.jar")
+    return candidates
 
 
 def find_jar(version):
+    """The first candidate jar whose own version.json names this version."""
     candidates = jar_candidates(version)
+    rejected = []
     for path in candidates:
         if path.is_file():
-            return path
+            found = jar_version(path)
+            if found == version:
+                return path
+            rejected.append(f"{path} is Minecraft {found}" if found else
+                            f"{path} has no readable version.json")
     looked = "\n  ".join(map(str, candidates))
-    raise BuildexError(f"No Minecraft {version} client jar found. Looked in:\n  {looked}\n"
+    skipped = "".join(f"\nSkipped: {reason}" for reason in rejected)
+    raise BuildexError(f"No Minecraft {version} client jar found. Looked in:\n  {looked}{skipped}\n"
                        f"Pass its path with `buildex assets extract --jar PATH`.")
+
+
+def jar_version(path):
+    """The id in the jar's version.json, or None when it has none."""
+    try:
+        with zipfile.ZipFile(path) as archive:
+            id = json.loads(archive.read("version.json"))["id"]
+    except (OSError, KeyError, ValueError, TypeError, zipfile.BadZipFile):
+        return None
+    return id if isinstance(id, str) else None
 
 
 def extract(jar, version=None, force=False):

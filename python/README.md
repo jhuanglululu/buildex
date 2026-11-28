@@ -43,7 +43,10 @@ Scripts read named regions with `regions.get(name)` and `regions.list()`, in the
 frame; `run` fetches the list once when it starts.
 
 `picture` runs `buildex-render` from `BUILDEX_RENDER`, `PATH`, or this checkout's
-`renderer/.build/`; the checkout is found only from an editable install, as above.
+`renderer/.build/`; the checkout is found only from an editable install, as above. Before
+rendering it downloads the player skins the captures need from `textures.minecraft.net` into
+`.buildex/skins/` (`--no-skins` skips this). `--eye X Y Z --yaw DEG --pitch DEG` takes the angles
+`buildex players` prints, in place of `--look-at`.
 `assets extract` copies the renderer's vanilla files out of the client jar
 into `~/Library/Application Support/buildex/assets/<version>/`.
 

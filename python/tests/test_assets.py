@@ -59,3 +59,21 @@ def test_extract_finds_the_jar_of_the_connected_version(plugin, home, capsys):
     _jar(home / "Library" / "Application Support" / "minecraft" / "versions" / "26.3" / "26.3.jar")
     assert main(["assets", "extract"]) == 0
     assert capsys.readouterr().out.startswith("assets 26.3 extracted  7 files")
+
+
+def test_extract_finds_a_modrinth_jar_whose_version_json_matches(home, capsys):
+    support = home / "Library" / "Application Support"
+    # The newest loader folder holds a jar of another version; it is skipped.
+    _jar(support / "ModrinthApp" / "meta" / "versions" / "26.3-0.20.1" / "26.3-0.20.1.jar", "26.2")
+    found = _jar(support / "com.modrinth.theseus" / "meta" / "versions" / "26.3-0.19.5"
+                 / "26.3-0.19.5.jar")
+    assert main(["assets", "extract", "--version", "26.3"]) == 0
+    assert capsys.readouterr().out.startswith("assets 26.3 extracted  7 files")
+    manifest = json.loads((_assets(home) / "manifest.json").read_text())
+    assert manifest["sha256"] == hashlib.sha256(found.read_bytes()).hexdigest()
+
+    found.unlink()
+    assert main(["assets", "extract", "--version", "26.3", "--force"]) == 1
+    err = capsys.readouterr().err
+    assert "No Minecraft 26.3 client jar found" in err
+    assert "26.3-0.20.1.jar is Minecraft 26.2" in err

@@ -63,7 +63,8 @@ def test_annotate_put_shapes(plugin, capsys, tokyo):
     plugin.script("annotation_put", {"annotation": {
         "id": "path", "kind": "line", "from": [0, 64, 0], "to": [10, 64, 5], "text": "",
         "color": "orange", "expires": "2026-11-24T15:00:00Z"}})
-    assert main(["annotate", "put", "path", "--line", "0", "64", "0", "10", "64", "5"]) == 0
+    # Whole numbers are block centres; numbers with a decimal point are sent as written.
+    assert main(["annotate", "put", "path", "--line", "0", "64", "-12", "10.0", "64.25", "5"]) == 0
     assert _out(capsys) == ["path  line 0 64 0 .. 10 64 5  orange  expires 00:00"]
 
     plugin.script("annotation_put", {"annotation": {
@@ -75,8 +76,8 @@ def test_annotate_put_shapes(plugin, capsys, tokyo):
     assert plugin.ops("annotation_put") == [
         {"id": "door", "kind": "box", "box": [124, 65, -30, 124, 66, -30], "text": "door here",
          "color": "yellow", "ttl_seconds": 600},
-        {"id": "path", "kind": "line", "from": [0, 64, 0], "to": [10, 64, 5]},
-        {"id": "here", "kind": "label", "at": [3, 70, -2], "text": "put the well here"},
+        {"id": "path", "kind": "line", "from": [0.5, 64.5, -11.5], "to": [10.0, 64.25, 5.5]},
+        {"id": "here", "kind": "label", "at": [3.5, 70.5, -1.5], "text": "put the well here"},
     ]
 
 
