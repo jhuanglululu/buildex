@@ -598,7 +598,7 @@ extension SectionMesher {
       }
     }
     if !assets.unavailableSkins.isEmpty {
-      unsupported.insert("Some custom skins could not be downloaded")
+      unsupported.insert("Some skins were not in the skins folder (drawn with the default skin)")
     }
     let meshes = builder.finish()
     return SnapshotEffects(

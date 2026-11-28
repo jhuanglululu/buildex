@@ -458,6 +458,9 @@ enum MetalShaders {
       float3 offset = float3(marks.origin.xyz - frame.cameraCell.xyz);
       float3 position = offset + float3(v.position) + marks.right.xyz * shift.x
         + marks.up.xyz * shift.y - frame.cameraFraction.xyz;
+      // A label's text is brought a little towards the camera, where it is seen at the same
+      // place, so that it is drawn over its plate.
+      if (v.uv.x >= 0) { position *= 0.998; }
       OverlayVaryings out;
       out.position = frame.viewProjection * float4(position, 1);
       out.uv = float2(v.uv);

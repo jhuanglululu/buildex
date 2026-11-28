@@ -3,8 +3,10 @@ import Foundation
 
 let usage = """
   usage: buildex-render --assets DIR --sections DIR --out DIR [--width N] [--height N]
+                        [--skins DIR]
                         (--views NAME[,NAME...] | --eye X Y Z --look-at X Y Z [--fov DEGREES])
                         MANIFEST...
+         buildex-render skins --sections DIR MANIFEST...
   views: \(PictureView.allCases.map(\.rawValue).joined(separator: " "))
   """
 
@@ -16,6 +18,7 @@ struct Options {
   var assets: URL?
   var sections: URL?
   var out: URL?
+  var skins: URL?
   var width = 1024
   var height = 768
   var views: [PictureView]?
@@ -57,6 +60,7 @@ func parse(_ arguments: [String]) throws -> Options {
     case "--assets": options.assets = try folder(argument)
     case "--sections": options.sections = try folder(argument)
     case "--out": options.out = try folder(argument)
+    case "--skins": options.skins = try folder(argument)
     case "--width": options.width = try size(argument)
     case "--height": options.height = try size(argument)
     case "--views":
@@ -130,13 +134,45 @@ if arguments.first == "dev-scene" {
   exit(0)
 }
 
+// The texture URLs of the skins the captures need, one per line, for something else to
+// download into a skins folder.
+if arguments.first == "skins" {
+  var sections: URL?
+  var manifests: [URL] = []
+  var rest = arguments.dropFirst()
+  while let argument = rest.popFirst() {
+    switch argument {
+    case "--sections":
+      guard let next = rest.popFirst() else { fail("--sections needs a value.\n\(usage)", code: 2) }
+      sections = URL(fileURLWithPath: next, isDirectory: true)
+    case "-h", "--help":
+      print(usage)
+      exit(0)
+    default:
+      if argument.hasPrefix("--") { fail("Unknown option \(argument).\n\(usage)", code: 2) }
+      manifests.append(URL(fileURLWithPath: argument))
+    }
+  }
+  guard let sections else { fail("--sections is required.\n\(usage)", code: 2) }
+  guard !manifests.isEmpty else { fail("Name at least one manifest.\n\(usage)", code: 2) }
+  do {
+    for url in try CapturePictures.skinURLs(sections: sections, manifests: manifests) {
+      print(url)
+    }
+  } catch {
+    fail(error.localizedDescription, code: 1)
+  }
+  exit(0)
+}
+
 let options: Options
 do { options = try parse(arguments) } catch {
   fail("\((error as? UsageError)?.message ?? "\(error)")\n\(usage)", code: 2)
 }
 
 do {
-  let pictures = try CapturePictures(assets: options.assets!, sections: options.sections!)
+  let pictures = try CapturePictures(
+    assets: options.assets!, sections: options.sections!, skins: options.skins)
   try FileManager.default.createDirectory(at: options.out!, withIntermediateDirectories: true)
   let cameras: [(String, PictureCamera)] =
     options.views?.map { ($0.rawValue, .view($0)) }

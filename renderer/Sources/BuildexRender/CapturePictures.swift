@@ -52,6 +52,7 @@ public final class CapturePictures {
   public private(set) var timings = Timings()
 
   private let store: CaptureStore
+  private let skins: URL?
   private let context: RenderContext
   private let assets: AssetCache
   private let renderer: OffscreenRenderer
@@ -66,8 +67,9 @@ public final class CapturePictures {
   }
 
   /// Pictures from the vanilla assets in `assets` (the layout `extract-assets.py` writes) and the
-  /// section store `sections`.
-  public init(assets: URL, sections: URL) throws {
+  /// section store `sections`. Skins are read from `skins` (`<hex>.png` for a texture URL ending
+  /// in `<hex>`); a skin not there, and every skin when `skins` is nil, is the default skin.
+  public init(assets: URL, sections: URL, skins: URL? = nil) throws {
     let manifest = assets.appendingPathComponent("manifest.json")
     guard let data = FileManager.default.contents(atPath: manifest.path),
       let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -83,6 +85,7 @@ public final class CapturePictures {
     assetsVersion = version
     VanillaAssets.directory = assets
     store = CaptureStore(directory: sections)
+    self.skins = skins
     let started = Date()
     context = try RenderContext.shared()
     renderer = OffscreenRenderer(context: context)
@@ -119,8 +122,10 @@ public final class CapturePictures {
     if capture.snapshot == nil {
       let started = Date()
       let before = RendererCounters.snapshot()
+      let prepared = try VanillaAssets.installed(version: assetsVersion)
+      SkinLibrary.prepare(SkinLibrary.needs(capture.record), folder: skins, assets: prepared)
       capture.snapshot = try MetalSnapshot.build(
-        record: capture.record, context: context, assets: assets)
+        record: capture.record, skins: prepared, context: context, assets: assets)
       timings.meshing += Date().timeIntervalSince(started)
       timings.sectionsMeshed += RendererCounters.since(before)[.sectionMeshJobs] ?? 0
     }
@@ -141,11 +146,27 @@ public final class CapturePictures {
     var started = Date()
     let image = try renderer.render(
       capture.snapshot!, camera: render, width: width, height: height, time: CaptureStore.noon,
-      background: .sky)
+      background: .sky, overlay: NameLabels.overlay(capture.record, camera: render, height: height))
     timings.drawing += Date().timeIntervalSince(started)
     started = Date()
     defer { timings.encoding += Date().timeIntervalSince(started) }
     return try PNGWriter.png(image)
+  }
+
+  /// The texture URLs of every skin and cape the captures of `manifests` need (players,
+  /// mannequins, player heads, head items), each once, sorted, as written in their textures
+  /// properties. Reads the manifests, their sections and entities from `sections`; no assets.
+  public static func skinURLs(sections: URL, manifests: [URL]) throws -> [String] {
+    let store = CaptureStore(directory: sections, light: FullSkyLight())
+    var urls = Set<String>()
+    for url in manifests {
+      let manifest = try CaptureManifest.read(url)
+      let record = try store.record(
+        manifest, name: manifest.name ?? url.deletingPathExtension().lastPathComponent,
+        path: url.path)
+      urls.formUnion(SkinLibrary.needs(record).urls)
+    }
+    return urls.sorted()
   }
 
   /// Blocks and entities a capture's pictures could not draw whole (drawn magenta or left out).

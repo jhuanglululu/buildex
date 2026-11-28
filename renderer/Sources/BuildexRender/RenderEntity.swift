@@ -21,6 +21,8 @@ struct RenderEntity: Codable {
   var displayAppearance: ItemAppearance? = nil
   var playerAppearance: PlayerAppearance? = nil
   var animation: Animation? = nil
+  /// The name a player's or mannequin's label shows; absent in older captures.
+  var name: String? = nil
 
   struct PlayerAppearance: Codable {
     var skinLayers: Int? = nil

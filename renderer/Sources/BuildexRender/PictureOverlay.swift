@@ -33,6 +33,10 @@ struct PictureOverlay: Equatable {
     /// baseline one em above it.
     var centered: Bool
     var color: SIMD3<UInt8>
+    /// A plate drawn behind the text, in encoded bytes and coverage, as the game draws behind
+    /// a name tag; nil for none. A label with a plate is centred over its anchor with the
+    /// plate's lower edge on it.
+    var plate: SIMD4<UInt8>? = nil
   }
   var lines: [Line] = []
   var labels: [Label] = []
@@ -188,12 +192,28 @@ struct PictureOverlay: Equatable {
       }
       // The label's place in its own plane, in ems: SceneKit's text has its baseline one em up.
       let offset: SIMD2<Double> =
-        label.centered ? SIMD2(-Double(ink.midX), -Double(ink.minY)) : SIMD2(0, 1)
+        label.plate != nil
+        ? SIMD2(-Double(ink.midX), Self.plateBelow)
+        : label.centered ? SIMD2(-Double(ink.midX), -Double(ink.minY)) : SIMD2(0, 1)
       let x0 = Double(box.minX)
       let x1 = x0 + Double(imageWidth) / perEm
       let y0 = Double(box.minY)
       let y1 = y0 + Double(imageHeight) / perEm
       let first = vertices.count
+      if let plate = label.plate {
+        // From the descender to above the capitals, and a little past the ink at the sides,
+        // whatever the letters: plates of names stand level with each other.
+        let px0 = Double(ink.minX) - 0.15
+        let px1 = Double(ink.maxX) + 0.15
+        let py0 = -Self.plateBelow
+        let py1 = Self.plateAbove
+        let corners: [(Double, Double)] = [
+          (px0, py0), (px1, py0), (px1, py1), (px0, py0), (px1, py1), (px0, py1),
+        ]
+        for (x, y) in corners {
+          add(label.anchor, (SIMD2(x, y) + offset) * label.scale, none, plate)
+        }
+      }
       let corners: [(Double, Double, SIMD2<Float>)] = [
         (x0, y0, [0, 1]), (x1, y0, [1, 1]), (x1, y1, [1, 0]),
         (x0, y0, [0, 1]), (x1, y1, [1, 0]), (x0, y1, [0, 0]),
@@ -203,11 +223,15 @@ struct PictureOverlay: Equatable {
       }
       images.append(
         LabelImage(
-          width: imageWidth, height: imageHeight, coverage: coverage, first: first, count: 6,
-          texelsPerEm: perEm))
+          width: imageWidth, height: imageHeight, coverage: coverage, first: first,
+          count: vertices.count - first, texelsPerEm: perEm))
     }
     return (vertices, lineVertices, images)
   }
+
+  /// How far a label's plate reaches below the baseline and above it, in ems.
+  static let plateBelow = 0.3
+  static let plateAbove = 0.95
 
   /// The text laid out in Helvetica at one unit per em.
   static func line(_ text: String) -> CTLine {

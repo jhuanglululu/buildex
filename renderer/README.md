@@ -16,14 +16,17 @@ swift test
 
 ```
 buildex-render --assets DIR --sections DIR --out DIR [--width N] [--height N]
+               [--skins DIR]
                (--views NAME[,NAME...] | --eye X Y Z --look-at X Y Z [--fov DEGREES])
                MANIFEST...
+buildex-render skins --sections DIR MANIFEST...
 ```
 
 - `--assets`: the extracted vanilla assets (see below).
 - `--sections`: the section store, one file per hash at `<first 2 hex digits>/<hash>`.
 - `--out`: where pictures are written; made if missing.
 - `--width`, `--height`: picture size in pixels, 1024 × 768 by default.
+- `--skins`: a folder of downloaded skins (see Skins below). Without it every player, mannequin and player head has the default skin.
 - `--views`: any of `top north south east west iso-ne iso-nw iso-se iso-sw`. Each view is fitted to the manifest's box: the camera, with a 70° vertical field of view, stands as close as it can with all eight corners of the box inside the picture, leaving 8 percent of the half-width and half-height free, and the box centred between its extremes. Air in the box counts, so a box with empty space above the build frames that space too. Side views are level and named for the side the camera stands on; iso views look 35° down from the named corner; `top` looks straight down with north at the top.
 - `--eye`, `--look-at`: absolute world coordinates of a perspective camera, `--fov` degrees across the height (70 by default).
 
@@ -38,7 +41,15 @@ Captures carry no light, so it is worked out from the blocks, close to the game'
 - No light comes in or goes out through the sides and bottom of the captured sections: the world beyond is taken to continue as their edge is. A house on open ground is lit from above as it stands and never from below.
 - A face that looks out of the capture (past the box, or into a missing section) shows a cut through the world and is lit as open sky, so cut ground is not dark.
 
+A player whose entity record has a `name` gets a name label above its head, as the game's name tag: white text on a dark translucent plate, turned to face the camera and hidden by blocks in front of it. Up close it is the game's size; further away it is drawn larger, with an em of text never under 14 pixels or a 48th of the picture's height, so names stay readable in the named views. A mannequin is labelled only when its record has a `name`; records without one (older captures) get no label.
+
 `BUILDEX_RENDER_TIMING=1` prints how long each phase took and how many sections were decoded and meshed to stderr.
+
+## Skins
+
+The renderer does no networking. `buildex-render skins --sections DIR MANIFEST...` prints, one per line, sorted and each once, the texture URL of every skin and cape the captures' pictures need, exactly as written in the textures properties (the base64 JSON whose `textures` holds `SKIN` and `CAPE` with a `url`). It looks in the profiles and textures of players and mannequins, the cape of a player's appearance, player head blocks, head items on shelves, worn or held by an entity, in item frames and item displays, and any other textures property in an entity's SNBT; only blocks and entities inside each manifest's box count. Only `http(s)://textures.minecraft.net/texture/<hex>` URLs are taken. It reads the manifests, their sections and entities, and needs no assets. With nothing needed it prints nothing and exits 0.
+
+Something else downloads each URL into a folder as `<hex>.png`, `<hex>` being the URL's last part, and passes the folder as `--skins`. A file that is there, at most 1 MiB, a PNG 64 pixels wide and 32 or 64 high, is used; a file that is missing or unreadable leaves that skin as the default one (with `BUILDEX_RENDER_TIMING=1` it is reported among the unsupported things). A skin's `metadata.model` of `slim` gives slim arms. A profile with only a name or id and no textures property is not looked up: it keeps the default skin.
 
 ## Vanilla assets
 
@@ -58,4 +69,4 @@ Mojang's assets are not part of this repository. A capture of another Minecraft 
 
 ## Development scenes
 
-`buildex-render dev-scene NAME... --sections DIR --out DIR` writes the manifest and section files of a scene built in code (`blocks`, `shapes`, `details`; `room`, `shade` and `lamp` for light; `terrain`, 10 × 8 × 10 sections of hills, sea and a lit tunnel, for timing), so pictures can be taken without a server. Their render properties approximate the server's. It is a developer command, not part of the interface.
+`buildex-render dev-scene NAME... --sections DIR --out DIR` writes the manifest and section files of a scene built in code (`blocks`, `shapes`, `details`; `room`, `shade` and `lamp` for light; `terrain`, 10 × 8 × 10 sections of hills, sea and a lit tunnel, for timing; `players`, named players, mannequins and heads with made-up skin URLs, for skins and labels), so pictures can be taken without a server. Their render properties approximate the server's. It is a developer command, not part of the interface.

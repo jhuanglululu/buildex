@@ -5,7 +5,7 @@ import Foundation
 /// their states are approximations of the server's, not read from it.
 public enum DevelopmentScenes {
   public static let names = [
-    "blocks", "shapes", "details", "room", "shade", "lamp", "terrain",
+    "blocks", "shapes", "details", "room", "shade", "lamp", "terrain", "players",
   ]
 
   struct Scene {
@@ -130,6 +130,7 @@ public enum DevelopmentScenes {
     case "shade": return shade()
     case "lamp": return lamp()
     case "terrain": return terrain()
+    case "players": return players()
     default: return nil
     }
   }
@@ -329,6 +330,88 @@ public enum DevelopmentScenes {
       if p.y <= 61 { return "minecraft:water[level=0]" }
       return nil
     }
+    return scene
+  }
+
+  /// The made-up texture hashes of the `players` scene: `<hex>.png` in a skins folder is the
+  /// skin of the URL ending in `<hex>`.
+  public static let playerSkins = [
+    "alex": String(repeating: "a1", count: 32), "steve": String(repeating: "b2", count: 32),
+    "cape": String(repeating: "c3", count: 32), "head": String(repeating: "d4", count: 32),
+    "helmet": String(repeating: "e5", count: 32), "mannequin": String(repeating: "f6", count: 32),
+  ]
+
+  /// A textures property (base64 of its JSON) naming the skin `hex`, slim or wide, and a cape.
+  static func texturesProperty(skin hex: String, slim: Bool = false, cape: String? = nil)
+    -> String
+  {
+    var textures: [String: Any] = [:]
+    var skin: [String: Any] = ["url": "http://textures.minecraft.net/texture/" + hex]
+    if slim { skin["metadata"] = ["model": "slim"] }
+    textures["SKIN"] = skin
+    if let cape { textures["CAPE"] = ["url": "http://textures.minecraft.net/texture/" + cape] }
+    let json: [String: Any] = [
+      "timestamp": 0, "profileId": "00000000000000000000000000000000", "profileName": "Test",
+      "textures": textures,
+    ]
+    let data = try! JSONSerialization.data(withJSONObject: json, options: [.sortedKeys])
+    return data.base64EncodedString()
+  }
+
+  // Players for skins and name labels on a grass floor, facing south: Alex (named, slim skin),
+  // Steve (named, wide skin and a cape), Nobody (named, no textures property), a player with a
+  // skin and no name (as older captures have them), a mannequin with a name and skin, one with
+  // neither, a player head block and an armor stand wearing a player head item, both with
+  // skins. A wall stands in front of the far player, Hidden, whose label it must cover.
+  static func players() -> Scene {
+    var scene = Scene(box: [0, 64, 0, 15, 70, 15])
+    floor(&scene, "minecraft:grass_block[snowy=false]", y: 64, size: 16)
+    let skins = playerSkins
+    let head = SIMD3(12, 65, 12)
+    scene.blocks[head] = "minecraft:player_head[powered=false,rotation=8]"
+    let headTextures = texturesProperty(skin: skins["head"]!)
+    scene.data[head] = [
+      "clientSnbt":
+        "{profile:{id:[I;1,2,3,4],properties:[{name:\"textures\",value:\"\(headTextures)\"}]}}"
+    ]
+    // The wall in front of Hidden, as high as its label, between it and the south.
+    for x in 0...7 {
+      for y in 65...69 { scene.blocks[SIMD3(x, y, 4)] = "minecraft:stone_bricks" }
+    }
+    func entity(
+      _ n: Int, type: String = "minecraft:player", x: Double, z: Double, name: String?,
+      textures: [String], extra: [String: Any] = [:]
+    ) -> [String: Any] {
+      var record: [String: Any] = [
+        "id": String(format: "5f0c0d36-94a4-4a8e-9c84-6a3c7a1f%04d", n), "type": type,
+        "x": x, "y": 65.0, "z": z, "yaw": 0, "pitch": 0, "bodyYaw": 0, "pose": "STANDING",
+        "snbt": "{}", "textures": textures, "equipment": [String: String](),
+      ]
+      if let name { record["name"] = name }
+      return record.merging(extra) { _, new in new }
+    }
+    let helmet: [String: Any] = [
+      "textures": [texturesProperty(skin: skins["helmet"]!)], "profile": NSNull(),
+      "sherds": [String](),
+    ]
+    scene.entities = [
+      entity(1, x: 3.5, z: 9.5, name: "Alex", textures: [texturesProperty(skin: skins["alex"]!, slim: true)]),
+      entity(
+        2, x: 6.5, z: 9.5, name: "Steve_2",
+        textures: [texturesProperty(skin: skins["steve"]!, cape: skins["cape"]!)]),
+      entity(3, x: 9.5, z: 9.5, name: "Nobody", textures: []),
+      entity(4, x: 12.5, z: 7.5, name: nil, textures: [texturesProperty(skin: skins["steve"]!)]),
+      entity(
+        5, type: "minecraft:mannequin", x: 9.5, z: 5.5, name: "Mannequin",
+        textures: [texturesProperty(skin: skins["mannequin"]!)]),
+      entity(6, type: "minecraft:mannequin", x: 12.5, z: 4.5, name: nil, textures: []),
+      entity(7, x: 2.5, z: 2.5, name: "Hidden", textures: [texturesProperty(skin: skins["alex"]!, slim: true)]),
+      entity(
+        8, type: "minecraft:armor_stand", x: 6.5, z: 5.5, name: nil, textures: [],
+        extra: [
+          "equipment": ["HEAD": "minecraft:player_head"], "equipmentAppearance": ["HEAD": helmet],
+        ]),
+    ]
     return scene
   }
 }
