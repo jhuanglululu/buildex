@@ -357,16 +357,17 @@ tower-taller removed  (1 section freed)
 ## picture
 
 ```
-buildex picture CAPTURE... (--views LIST | --eye X Y Z (--look-at X Y Z | --yaw DEG --pitch DEG) [--fov N]) [--width N] [--height N] [--no-skins]
+buildex picture CAPTURE... (--views LIST | --eye X Y Z (--look-at X Y Z | --yaw DEG --pitch DEG) [--fov N]) [--width N] [--height N] [--out DIR] [--no-skins]
 ```
 
-Renders one or more captures and prints the path of each picture, relative to the current directory. Pictures are PNG files in `.buildex/pictures/`, named `<capture>-<view>.png`, or `<capture>-pose.png` for `--eye`. A later picture with the same capture and view replaces the file.
+Renders one or more captures and prints the path of each picture, relative to the current directory. Pictures are PNG files in `.buildex/pictures/` (or `--out DIR`), named `<capture>-<view>.png`, or `<capture>-pose.png` for `--eye`. A later picture with the same capture and view replaces the file.
 
 - `--views`: comma-separated, from `top north south east west iso-ne iso-nw iso-se iso-sw`. Side views are level and named for the side the camera stands on (`north` looks south at the north face). `iso-*` views look 35° down from the named corner. `top` looks straight down with north at the top of the picture. Each view is fitted to the capture's box, including the air in it.
 - `--eye X Y Z --look-at X Y Z`: a perspective camera at absolute world coordinates (decimals allowed). `--fov` is the vertical field of view in degrees, default 70.
 - `--eye X Y Z --yaw DEG --pitch DEG`: the same camera pointed by Minecraft angles, as `buildex players` prints them: yaw 0 looks south (+z), 90 west (-x), 180 north, -90 east; positive pitch looks down. `--pitch` must be from -90 to 90; a pitch steeper than 89.9 is drawn at 89.9. Passing a player's eye, yaw and pitch gives a picture of what that player sees.
 - `--no-skins`: do not download skins. Without it, `picture` first asks the renderer which skins the captures need (players, mannequins, player heads, head items) and downloads the missing ones from `https://textures.minecraft.net/texture/<hash>` into `.buildex/skins/`. A failed download prints `warning: Skin HASH not downloaded (...); that player gets the default skin.` and the picture is still rendered. A profile with only a name and no texture keeps the default skin.
 - `--width`, `--height`: pixels, default 1024 × 768.
+- `--out DIR`: write the pictures to `DIR` (relative to the current directory, created if missing) instead of `.buildex/pictures/`.
 
 ```
 $ buildex picture tower-before tower-taller --views iso-ne,north

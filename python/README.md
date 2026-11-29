@@ -47,7 +47,8 @@ frame; `run` fetches the list once when it starts.
 `renderer/.build/`; the checkout is found only from an editable install, as above. Before
 rendering it downloads the player skins the captures need from `textures.minecraft.net` into
 `.buildex/skins/` (`--no-skins` skips this). `--eye X Y Z --yaw DEG --pitch DEG` takes the angles
-`buildex players` prints, in place of `--look-at`.
+`buildex players` prints, in place of `--look-at`. `--out DIR` writes the pictures to `DIR`
+instead of `.buildex/pictures/`.
 `assets extract` copies the renderer's vanilla files out of the client jar
 into `~/Library/Application Support/buildex/assets/<version>/`, then has `buildex-render
 face-colors` write `face-colors.json` there (also when the assets were already extracted and the

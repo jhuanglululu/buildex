@@ -118,8 +118,10 @@ def _parser():
     picture = commands.add_parser(
         "picture", help="render captures",
         usage="buildex picture CAPTURE... (--views LIST | --eye X Y Z (--look-at X Y Z | "
-              "--yaw DEG --pitch DEG) [--fov N]) [--width N] [--height N] [--no-skins]",
-        description="Render captures into .buildex/pictures/ and print the picture paths. "
+              "--yaw DEG --pitch DEG) [--fov N]) [--width N] [--height N] [--out DIR] "
+              "[--no-skins]",
+        description="Render captures into .buildex/pictures/ (or --out DIR) and print the "
+                    "picture paths. "
                     f"Views: {' '.join(VIEWS)}. Player skins the captures need are first "
                     "downloaded from textures.minecraft.net into .buildex/skins/, unless "
                     "--no-skins is given.")
@@ -139,6 +141,9 @@ def _parser():
                          help="vertical field of view in degrees (with --eye; default 70)")
     picture.add_argument("--width", type=_positive, metavar="N", help="pixels (default 1024)")
     picture.add_argument("--height", type=_positive, metavar="N", help="pixels (default 768)")
+    picture.add_argument("--out", metavar="DIR",
+                         help="folder to write the pictures to, created if missing "
+                              "(default .buildex/pictures/)")
     picture.add_argument("--no-skins", action="store_true",
                          help="do not download player skins; players get the default skin")
 
@@ -383,7 +388,8 @@ def _picture(parser, options):
     if options.yaw is not None:
         look_at = _picture.look_at(options.eye, options.yaw, options.pitch)
     return _picture.picture(options.captures, options.views, options.eye, look_at,
-                            options.fov, options.width, options.height, not options.no_skins)
+                            options.fov, options.width, options.height, not options.no_skins,
+                            options.out)
 
 
 def _extract(options):

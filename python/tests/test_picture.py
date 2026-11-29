@@ -69,6 +69,16 @@ def test_picture_runs_the_renderer_and_prints_relative_paths(renderer, tmp_path,
                                                     ".buildex/pictures/before-iso-ne.png"]
 
 
+def test_out_writes_the_pictures_to_another_folder(renderer, tmp_path, capsys):
+    log, _ = renderer
+    capsys.readouterr()
+    assert main(["picture", "before", "--views", "top", "--out", "shots"]) == 0
+    passed = _calls(log)[-1]
+    assert passed[passed.index("--out") + 1] == str(tmp_path.resolve() / "shots")
+    assert capsys.readouterr().out.splitlines() == ["shots/before-top.png",
+                                                    "shots/before-iso-ne.png"]
+
+
 def test_renderer_failure_passes_its_stderr_and_status(renderer, capfd, monkeypatch):
     monkeypatch.setenv("STAND_IN_STATUS", "2")
     monkeypatch.setenv("STAND_IN_ERROR", "bad view\n")

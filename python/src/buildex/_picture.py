@@ -17,10 +17,10 @@ STEEPEST_PITCH = 89.9
 
 
 def picture(captures, views=None, eye=None, look_at=None, fov=None, width=None, height=None,
-            skins=True):
-    """Render each capture; prints the written picture paths relative to the current directory.
-    Returns the renderer's exit status. With skins, the player skins the captures need are
-    downloaded first."""
+            skins=True, out=None):
+    """Render each capture into out (default .buildex/pictures/); prints the written picture
+    paths relative to the current directory. Returns the renderer's exit status. With skins,
+    the player skins the captures need are downloaded first."""
     if views is not None:
         views = _views(views)
     manifests = [_manifest(name) for name in captures]
@@ -35,8 +35,8 @@ def picture(captures, views=None, eye=None, look_at=None, fov=None, width=None, 
                            f"Run `buildex assets extract`.")
     renderer = _renderer()
     sections = _config.store() / "sections"
-    command = [renderer, "--assets", str(assets), "--sections", str(sections),
-               "--out", str(_config.store() / "pictures")]
+    out = Path(out).resolve() if out is not None else _config.store() / "pictures"
+    command = [renderer, "--assets", str(assets), "--sections", str(sections), "--out", str(out)]
     if skins:
         folder = _skins.prepare(renderer, sections, [path for path, _ in manifests])
         if folder is not None:
