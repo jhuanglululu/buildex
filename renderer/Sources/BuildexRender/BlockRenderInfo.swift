@@ -330,9 +330,22 @@ final class BlockRenderInfo: @unchecked Sendable {
     let weight: Int
   }
   /// Where a tinted quad's colour comes from.
+  /// The colour a tinted face takes where vanilla's `BlockColors` gives the block one; `none`
+  /// draws tinted faces untinted, as vanilla does for blocks it does not register (cherry and
+  /// pale oak leaves, bamboo, the stonecutter, the powder snow cauldron).
   enum BiomeTint {
-    case grass, foliage, dryFoliage, water
+    case none, grass, foliage, dryFoliage, water
   }
+
+  static let grassTinted: Set<String> = [
+    "minecraft:grass_block", "minecraft:short_grass", "minecraft:tall_grass", "minecraft:fern",
+    "minecraft:large_fern", "minecraft:potted_fern", "minecraft:bush", "minecraft:pink_petals",
+    "minecraft:wildflowers", "minecraft:sugar_cane",
+  ]
+  static let foliageTinted: Set<String> = [
+    "minecraft:oak_leaves", "minecraft:jungle_leaves", "minecraft:acacia_leaves",
+    "minecraft:dark_oak_leaves", "minecraft:mangrove_leaves", "minecraft:vine",
+  ]
 
   let state: String
   let block: Block
@@ -392,7 +405,8 @@ final class BlockRenderInfo: @unchecked Sendable {
       ? .water
       : type == "minecraft:leaf_litter"
         ? .dryFoliage
-        : type.hasSuffix("_leaves") || type == "minecraft:vine" ? .foliage : .grass
+        : Self.foliageTinted.contains(type)
+          ? .foliage : Self.grassTinted.contains(type) ? .grass : .none
     special =
       SpecialBlockModels.replacesModel(block) || BannerModel.baseColor(block) != nil
       || type.hasSuffix("_shelf") || type == "minecraft:bell" || type.hasSuffix("_sign")

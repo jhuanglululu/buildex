@@ -817,6 +817,7 @@ private struct Tables {
       case .foliage: biomeTint[i] = 1
       case .dryFoliage: biomeTint[i] = 2
       case .water: biomeTint[i] = 3
+      case .none: biomeTint[i] = 4
       }
       (fluidCells + i).initialize(to: info.fluid)
       let box = info.fluidMask.map(FluidOcclusionBox.init)
@@ -1353,6 +1354,7 @@ private struct Cells {
     if flags & Tables.untintedIndexZero != 0, quad.tintIndex == 0 { return SIMD3(repeating: 1) }
     if flags & Tables.fixedTint != 0 { return tables.tint[state] }
     let kind = water ? 3 : tables.biomeTint[state]
+    if kind == 4 { return SIMD3(repeating: 1) }
     var sum = SIMD3<Float>.zero
     var count: Float = 0
     for dz in -1...1 {
