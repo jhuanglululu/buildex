@@ -31,6 +31,13 @@ def get_blocks(positions):
     return result
 
 
+def world_height():
+    """(lowest y, highest y) of the world, inclusive, in the current frame."""
+    _core.require_connection()
+    oy = _core.frame_offset()[1]
+    return _core.MIN_Y - oy, _core.MAX_Y - 1 - oy
+
+
 def place_block(x, y, z, block):
     """Stage a block at a local position. Returns the number of positions placed, counting copies."""
     block = Block.parse(block)

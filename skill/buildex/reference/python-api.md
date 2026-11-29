@@ -20,7 +20,7 @@ Every public name of the `buildex` package, with its exact signature.
 - [Limits](#limits)
 
 ```python
-from buildex import (get_block, get_blocks, place_block, place_blocks,
+from buildex import (get_block, get_blocks, place_block, place_blocks, world_height,
                      Block, Banner, Head, Shelf, Bookshelf, Sign, Region,
                      offset, region, mask, batch, mirror, symmetry, repeat, update,
                      shifted, rotated, mirrored, catalog, regions, schematics,
@@ -75,6 +75,7 @@ A record is a dict `{"x": int, "y": int, "z": int, "state": str}` with an option
 | `get_blocks(positions) -> list[dict]` | Records for an iterable of `(x, y, z)`, in input order. Fetches sections in bulk; use it for many reads. |
 | `place_block(x, y, z, block) -> int` | Stages a `Block` or state string. Returns the number of positions placed, counting copies from copy contexts; 0 when a region or mask skipped it. The last placement at a position wins. |
 | `place_blocks(records) -> int` | Stages an iterable of records. Returns the number of positions placed. |
+| `world_height() -> (int, int)` | The lowest and highest y of the world, inclusive, in the current frame. With origin y 64 in a -64..319 world: `(-128, 255)`. |
 
 ```python
 from buildex import get_blocks, place_blocks, shifted, Region
@@ -84,7 +85,12 @@ records = get_blocks(Region(0, 0, 0, 4, 3, 4))
 place_blocks(shifted(records, 10, 0, 0))
 ```
 
-Positions outside the world height raise `ValueError("Block y outside world height -64..319: (0, 0, 0)")` (the position shown is local).
+Positions outside the world height raise `ValueError("Block y outside world height -64..319: (0, 0, 0)")` (the position shown is local). To read down to the world floor, clamp with `world_height()`:
+
+```python
+low, high = world_height()
+column = get_blocks((0, y, 0) for y in range(max(low, -40), 1))
+```
 
 ## Block
 
@@ -443,5 +449,5 @@ Plain `TypeError` and `ValueError` come from argument checks: non-`int` coordina
 ## Limits
 
 - 2,000,000 unique placed positions and 2,000,000 unique read positions per run.
-- Coordinates: world height from the server (usually y -64 to 319); `|x|` and `|z|` at most 29,999,984.
+- Coordinates: world height from the server (usually y -64 to 319; `world_height()` gives it in the current frame); `|x|` and `|z|` at most 29,999,984.
 - A schematic is at most 65535 per side and 2,000,000 blocks.

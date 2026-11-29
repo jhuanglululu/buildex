@@ -46,6 +46,21 @@ def test_run_commits_placements_once_with_absolute_coordinates(plugin, run, caps
     ]
 
 
+def test_world_height_is_in_the_current_frame(plugin, run, capsys):
+    plugin.world[(100, -64, -20)] = "minecraft:bedrock"
+    status = run("""
+        from buildex import world_height, get_blocks, offset
+
+        assert world_height() == (-128, 255), world_height()
+        with offset(0, -10, 0):
+            assert world_height() == (-118, 265), world_height()
+        low, high = world_height()
+        assert [r["state"] for r in get_blocks([(0, low, 0), (0, high, 0)])] == [
+            "minecraft:bedrock", "minecraft:air"]
+    """, *ORIGIN)
+    assert status == 0, capsys.readouterr().err
+
+
 def test_raising_script_commits_nothing(plugin, run, capsys):
     status = run("""
         from buildex import place_block
