@@ -60,7 +60,7 @@ def test_replace_and_remove_free_only_unlisted_sections(plugin, capsys, tmp_path
     assert len(_stored(tmp_path)) == 12
 
     assert main(["capture", "remove", "a"]) == 0
-    assert capsys.readouterr().out.splitlines()[-1] == "a removed  (4 sections freed)"
+    assert capsys.readouterr().out.splitlines()[-2:] == ["a removed", "4 sections freed"]
     assert sorted(entry["hash"] for entry in _manifest(tmp_path, "b")["sections"]) == _stored(tmp_path)
 
 
@@ -95,3 +95,25 @@ def test_list_shows_captures_newest_first(plugin, capsys, tokyo):
         "wide    main  box 0 64 0 .. 40 64 0   3 sections  2026-11-16 16:02",
         "before  main  box 8 60 8 .. 23 70 23  8 sections  2026-11-16 16:01",
     ]
+
+
+def test_batch_remove_checks_every_name_first_and_prunes_once(plugin, capsys, tmp_path):
+    _distinct_sections(plugin)
+    for name, box in (("tower-a", BOX_A), ("tower-b", BOX_B), ("keep", BOX_B)):
+        assert main(["capture", name, *box]) == 0
+    capsys.readouterr()
+
+    assert main(["capture", "remove", "tower-*", "zz"]) == 1
+    assert capsys.readouterr().err.splitlines() == [
+        "error: No capture is named 'zz'; captures: keep, tower-a, tower-b.", "nothing removed"]
+    assert len(_stored(tmp_path)) == 12
+
+    assert main(["capture", "remove", "tower-*"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "tower-a removed", "tower-b removed", "4 sections freed"]
+    assert sorted(entry["hash"] for entry in _manifest(tmp_path, "keep")["sections"]) == _stored(tmp_path)
+
+    assert main(["capture", "remove", "--all"]) == 0
+    assert capsys.readouterr().out.splitlines() == ["keep removed", "8 sections freed"]
+    assert main(["capture", "remove", "--all"]) == 0
+    assert capsys.readouterr().out.splitlines() == ["no captures"]

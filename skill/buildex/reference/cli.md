@@ -315,24 +315,30 @@ When `main` already holds every block: `error nothing_to_merge: Main already hol
 ### worktree remove
 
 ```
-buildex worktree remove [--force] NAME
+buildex worktree remove (NAME... | --merged | --all) [--force]
 ```
 
-Deletes the worktree and its history. A worktree with cells that was never merged (or whose merge was undone) needs `--force`.
+Deletes worktrees and their history. A NAME may be a glob pattern such as `'roof-*'`; quote it, or the shell expands it first. `--merged` picks every worktree that is merged or has no cells, which are the ones that need no `--force`; `--all` picks every worktree. A worktree with cells that was never merged (or whose merge was undone) needs `--force`. Every target is checked before any is removed: an unknown name, a pattern that matches nothing, or an unmerged worktree without `--force` removes nothing, and the error lists all of them.
 
 ```
-$ buildex worktree remove roof-b
-error worktree_unmerged: Worktree "roof-b" has 9 changed cells that are not merged into main; merge it, or remove it with force to discard them.
-$ buildex worktree remove roof-b --force
+$ buildex worktree remove roof-a roof-b
+error worktree_unmerged: roof-b (9 cells) is not merged into main; merge it, or remove with --force to discard its changes.
+nothing removed
+$ buildex worktree remove 'roof-*' --force
+roof-a removed
 roof-b removed
+$ buildex worktree remove --merged
+wall-c removed
 ```
+
+`no worktrees` (or `no merged worktrees` with `--merged`) when `--merged` or `--all` finds none. An unknown name: `error worktree_not_found: No worktree is named 'zz' or matches 'tower-*'; worktrees: roof-a, roof-b.`
 
 ## capture
 
 ```
 buildex capture NAME (--box X1 Y1 Z1 X2 Y2 Z2 | --region NAME) [--worktree NAME]
 buildex capture list
-buildex capture remove NAME
+buildex capture remove (NAME... | --all)
 ```
 
 Saves a frozen copy of a box of a branch under NAME in `.buildex/`, replacing any capture of that name. Only 16×16×16 sections not already stored are downloaded. Names are 1 to 64 of `a-z`, `0-9`, `_`, `-`, starting with a letter or digit, and not `list` or `remove`. A capture box is at most 400 × 384 × 400. Entities in a capture always come from `main`, also for a worktree capture.
@@ -349,8 +355,15 @@ tower-taller  taller  box 98 -1 98 .. 104 7 104  2 sections  2026-11-24 15:08
 tower-before  main    box 98 -1 98 .. 104 5 104  2 sections  2026-11-24 15:08
 
 $ buildex capture remove tower-taller
-tower-taller removed  (1 section freed)
+tower-taller removed
+1 section freed
+
+$ buildex capture remove 'tower-*'
+tower-before removed
+2 sections freed
 ```
+
+`remove` takes names, quoted glob patterns such as `'tower-*'`, or `--all`, and then deletes the sections no remaining capture lists. An unknown name or a pattern that matches nothing removes nothing: `error: No capture is named 'zz'; captures: tower-before.` followed by `nothing removed`.
 
 `no captures` when there are none. A box that is too large: `error limit_exceeded: params.box is 501 × 11 × 11 blocks; a capture box is at most 400 × 384 × 400.`
 

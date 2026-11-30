@@ -120,7 +120,7 @@ The main agent resolves conflicts; an agent working inside a worktree reports to
   - **edit**: run a script on the worktree that fixes those cells.
   - **sync**: `buildex worktree sync NAME` accepts current `main` as the base at every conflicting cell, so the merge will write the worktree's blocks over the newer `main` blocks. It cannot be undone.
 - To combine two worktrees, check `buildex worktree conflicts A B`, make one yield to the other where they overlap (or edit), then merge each.
-- Undoing a merge checkpoint on `main` un-merges it. A merged worktree is kept until `buildex worktree remove NAME`; an unmerged one with cells needs `--force`.
+- Undoing a merge checkpoint on `main` un-merges it. A merged worktree is kept until `buildex worktree remove NAME` (or `--merged` for every merged one); an unmerged one with cells needs `--force`.
 
 ## Looking at work
 

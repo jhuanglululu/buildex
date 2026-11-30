@@ -10,13 +10,14 @@ import fcntl
 import json
 import os
 import re
+import sys
 from contextlib import contextmanager
 from pathlib import Path
 
 from . import _config, _section
 from ._communication import resolve_box
 from ._history import _session, _time
-from ._worktree import _box, _columns, _count
+from ._worktree import _box, _columns, _count, _nothing_named, _select
 from .errors import BuildexError
 
 NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
@@ -97,16 +98,33 @@ def list_():
     return 0
 
 
-def remove(name):
-    check_name(name)
-    path = _manifests() / f"{name}.json"
+def remove(names, every=False):
+    """Remove the named captures (names may be glob patterns), or every capture, then delete
+    the sections no remaining capture lists. An unknown name or a pattern that matches
+    nothing removes nothing."""
+    for name in names:
+        if not any(c in name for c in "*?["):
+            check_name(name)
     with _locked():
-        if not path.is_file():
-            known = ", ".join(sorted(m["name"] for m in _read_manifests())) or "none"
-            raise BuildexError(f"No capture is named {name!r}; captures: {known}.")
-        path.unlink()
+        manifests = sorted(_read_manifests(), key=lambda m: m["name"])
+        if every:
+            targets = manifests
+            if not targets:
+                print("no captures")
+                return 0
+        else:
+            targets, missing = _select(manifests, names, lambda m: m["name"])
+            if missing:
+                known = ", ".join(m["name"] for m in manifests) or "none"
+                print(f"error: {_nothing_named(missing, 'capture')}; captures: {known}.",
+                      file=sys.stderr)
+                print("nothing removed", file=sys.stderr)
+                return 1
+        for manifest in targets:
+            (_manifests() / f"{manifest['name']}.json").unlink()
+            print(f"{manifest['name']} removed")
         freed = _prune()
-    print(f"{name} removed  ({_count(freed, 'section')} freed)")
+    print(f"{_count(freed, 'section')} freed")
     return 0
 
 

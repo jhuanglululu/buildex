@@ -1,4 +1,5 @@
 """`buildex worktree`: create, list and remove worktrees, list conflicts, yield, sync, merge."""
+import fnmatch
 import sys
 
 from ._history import _page_line, _session, _state
@@ -27,10 +28,72 @@ def list_():
     return 0
 
 
-def remove(name, force):
-    _session(lambda client: client.worktree_remove(name, force))
-    print(f"{name} removed")
-    return 0
+def remove(names, force, merged=False, every=False):
+    """Remove the named worktrees (names may be glob patterns), every merged one, or every one.
+    All targets are checked first: an unknown name, a pattern that matches nothing, or an
+    unmerged worktree without force removes nothing."""
+    def run(client):
+        items = client.worktree_list()
+        if merged or every:
+            targets = [w for w in items if every or not _unmerged(w)]
+            if not targets:
+                print("no merged worktrees" if merged and items else "no worktrees")
+                return 0
+        else:
+            targets, missing = _select(items, names, lambda w: w["name"])
+            if missing:
+                known = ", ".join(w["name"] for w in items) or "none"
+                return _refuse("worktree_not_found",
+                               f"{_nothing_named(missing, 'worktree')}; worktrees: {known}.")
+        unmerged = [] if force else [w for w in targets if _unmerged(w)]
+        if unmerged:
+            listed = ", ".join(f"{w['name']} ({_count(w['cells'], 'cell')})" for w in unmerged)
+            one = len(unmerged) == 1
+            return _refuse("worktree_unmerged",
+                           f"{listed} {'is' if one else 'are'} not merged into main; merge "
+                           f"{'it' if one else 'them'}, or remove with --force to discard "
+                           f"{'its' if one else 'their'} changes.")
+        for worktree in targets:
+            client.worktree_remove(worktree["name"], force)
+            print(f"{worktree['name']} removed")
+        return 0
+    return _session(run)
+
+
+def _unmerged(worktree):
+    """Whether removing the worktree needs force: it has cells and no merge into main."""
+    return worktree.get("cells", 0) > 0 and not worktree.get("merged_at")
+
+
+def _select(items, names, name_of):
+    """Items each name or glob pattern picks, in argument order without repeats, and the names
+    and patterns that picked nothing."""
+    targets, missing = {}, []
+    for name in names:
+        if any(c in name for c in "*?["):
+            picked = [item for item in items if fnmatch.fnmatchcase(name_of(item), name)]
+        else:
+            picked = [item for item in items if name_of(item) == name]
+        if not picked:
+            missing.append(name)
+        for item in picked:
+            targets.setdefault(name_of(item), item)
+    return list(targets.values()), missing
+
+
+def _nothing_named(missing, noun):
+    """`No worktree is named 'a' or matches 'b-*'`."""
+    named = [repr(name) for name in missing if not any(c in name for c in "*?[")]
+    patterns = [repr(name) for name in missing if any(c in name for c in "*?[")]
+    parts = ([f"is named {' or '.join(named)}"] if named else []) + \
+            ([f"matches {' or '.join(patterns)}"] if patterns else [])
+    return f"No {noun} {' or '.join(parts)}"
+
+
+def _refuse(code, message):
+    print(f"error {code}: {message}", file=sys.stderr)
+    print("nothing removed", file=sys.stderr)
+    return 1
 
 
 def conflicts(a, b, page, limit):

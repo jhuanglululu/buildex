@@ -68,10 +68,17 @@ def _parser():
     actions = worktree.add_subparsers(dest="action", required=True, metavar="ACTION")
     actions.add_parser("create", help="create an empty worktree").add_argument("name", metavar="NAME")
     actions.add_parser("list", help="list the world's worktrees")
-    remove = actions.add_parser("remove", help="delete a worktree and its history",
-                                description="Delete a worktree and its history. A worktree with "
-                                            "cells that was never merged needs --force.")
-    remove.add_argument("name", metavar="NAME")
+    remove = actions.add_parser(
+        "remove", help="delete worktrees and their history",
+        usage="buildex worktree remove (NAME... | --merged | --all) [--force]",
+        description="Delete worktrees and their history. A NAME may be a quoted glob pattern "
+                    "such as 'roof-*'. A worktree with cells that was never merged needs "
+                    "--force. Every target is checked first; if any is unknown or needs "
+                    "--force, nothing is removed.")
+    remove.add_argument("names", nargs="*", metavar="NAME")
+    remove.add_argument("--merged", action="store_true",
+                        help="every worktree that is merged or has no cells")
+    remove.add_argument("--all", action="store_true", help="every worktree")
     remove.add_argument("--force", action="store_true", help="remove even if unmerged")
     conflicts = actions.add_parser(
         "conflicts", help="list conflicts between two branches",
@@ -105,11 +112,12 @@ def _parser():
         "capture", help="capture a box, or list or remove captures",
         usage="buildex capture NAME (--box X1 Y1 Z1 X2 Y2 Z2 | --region NAME) [--worktree NAME]\n"
               "       buildex capture list\n"
-              "       buildex capture remove NAME",
+              "       buildex capture remove (NAME... | --all)",
         description="Capture a box of a branch under NAME into .buildex/, replacing any "
                     "capture of that name. Only sections not stored yet are downloaded.")
     capture.add_argument("name", metavar="NAME")
-    capture.add_argument("target", nargs="?", help=argparse.SUPPRESS)
+    capture.add_argument("targets", nargs="*", help=argparse.SUPPRESS)
+    capture.add_argument("--all", action="store_true", help=argparse.SUPPRESS)
     where = capture.add_mutually_exclusive_group()
     _box(where)
     _region(where)
@@ -334,15 +342,18 @@ def _connect(options):
 def _capture(parser, options):
     from . import _capture
     if options.name == "list":
-        if options.target is not None or options.box is not None or options.region is not None:
+        if options.targets or options.all or options.box is not None or options.region is not None:
             parser.error("`buildex capture list` takes no other arguments")
         return _capture.list_()
     if options.name == "remove":
-        if options.target is None or options.box is not None or options.region is not None:
-            parser.error("usage: buildex capture remove NAME")
-        return _capture.remove(options.target)
-    if options.target is not None:
-        parser.error(f"unexpected argument {options.target!r}; "
+        if (bool(options.targets) == options.all or options.box is not None
+                or options.region is not None):
+            parser.error("usage: buildex capture remove (NAME... | --all)")
+        return _capture.remove(options.targets, options.all)
+    if options.all:
+        parser.error("--all is only for `buildex capture remove`")
+    if options.targets:
+        parser.error(f"unexpected argument {options.targets[0]!r}; "
                      f"usage: buildex capture NAME (--box X1 Y1 Z1 X2 Y2 Z2 | --region NAME)")
     if options.box is None and options.region is None:
         parser.error("buildex capture NAME needs --box X1 Y1 Z1 X2 Y2 Z2 or --region NAME")
@@ -451,7 +462,10 @@ def main(argv=None):
             if options.action == "list":
                 return _worktree.list_()
             if options.action == "remove":
-                return _worktree.remove(options.name, options.force)
+                if bool(options.names) + options.merged + options.all != 1:
+                    parser.error("usage: buildex worktree remove (NAME... | --merged | --all) "
+                                 "[--force]")
+                return _worktree.remove(options.names, options.force, options.merged, options.all)
             if options.action == "conflicts":
                 return _worktree.conflicts(options.a, options.b, options.page, options.limit)
             if options.action == "yield":

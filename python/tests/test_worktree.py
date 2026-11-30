@@ -14,9 +14,6 @@ STAIRS = "minecraft:spruce_stairs[facing=north,half=bottom,shape=straight,waterl
      {"worktree": {"name": "tower", "checkpoints": 0, "cells": 0, "box": None, "merged_at": None}},
      {"name": "tower"}, ["tower created"]),
     (["list"], "worktree_list", {"items": []}, {}, ["no worktrees"]),
-    (["remove", "roof"], "worktree_remove", {}, {"name": "roof"}, ["roof removed"]),
-    (["remove", "roof", "--force"], "worktree_remove", {}, {"name": "roof", "force": True},
-     ["roof removed"]),
     (["yield", "roof", "main", "--box", "128", "90", "-22", "120", "88", "-30"],
      "worktree_yield", {"dropped": 14, "checkpoint": {"id": "cp-20", "branch": "roof"}},
      {"name": "roof", "to": "main", "box": [120, 88, -30, 128, 90, -22]},
@@ -32,6 +29,40 @@ def test_command_sends_params_and_prints_result(plugin, capsys, argv, op, result
     assert main(["worktree", *argv]) == 0
     assert plugin.ops(op) == [params]
     assert capsys.readouterr().out.splitlines() == out
+
+
+WORKTREES = [
+    {"name": "roof-a", "cells": 12, "merged_at": "cp-3"},
+    {"name": "roof-b", "cells": 9, "merged_at": None},
+    {"name": "wall", "cells": 0, "merged_at": None},
+    {"name": "roof-c", "cells": 2, "merged_at": None},
+]
+
+
+@pytest.mark.parametrize("argv, removed, err", [
+    (["wall", "roof-a"], ["wall", "roof-a"], []),
+    (["--merged"], ["roof-a", "wall"], []),
+    (["roof-*", "roof-b", "--force"], ["roof-a", "roof-b", "roof-c"], []),
+    (["--all", "--force"], ["roof-a", "roof-b", "wall", "roof-c"], []),
+    (["roof-*"], [], ["error worktree_unmerged: roof-b (9 cells), roof-c (2 cells) are not merged "
+                      "into main; merge them, or remove with --force to discard their changes.",
+                      "nothing removed"]),
+    (["--all"], [], ["error worktree_unmerged: roof-b (9 cells), roof-c (2 cells) are not merged "
+                     "into main; merge them, or remove with --force to discard their changes.",
+                     "nothing removed"]),
+    (["roof-a", "zz", "tower-*"], [], [
+        "error worktree_not_found: No worktree is named 'zz' or matches 'tower-*'; "
+        "worktrees: roof-a, roof-b, wall, roof-c.", "nothing removed"]),
+])
+def test_remove_checks_every_target_before_removing_any(plugin, capsys, argv, removed, err):
+    plugin.script("worktree_list", {"items": WORKTREES})
+    plugin.script("worktree_remove", {})
+    assert main(["worktree", "remove", *argv]) == (1 if err else 0)
+    force = {"force": True} if "--force" in argv else {}
+    assert plugin.ops("worktree_remove") == [{"name": name, **force} for name in removed]
+    captured = capsys.readouterr()
+    assert captured.out.splitlines() == [f"{name} removed" for name in removed]
+    assert captured.err.splitlines() == err
 
 
 def test_list_aligns_columns(plugin, capsys):
