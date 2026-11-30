@@ -29,8 +29,9 @@ Rules
 - `pad` is the shell around the children (walls, floor slab): an int for all six sides, or a
   dict with north/south/east/west/up/down, "sides" (the four walls) or "all".
 - `gap` is the number of positions between neighbouring children (partition walls, posts).
-- `align` positions a sized child across the parent: "start" (west, bottom, north), "center",
-  "end", or an int offset from the start. A dict sets it per axis: align={"x": "center", "y": 2}.
+- `align` positions a sized child across the parent: "start" (west, bottom, north), "center"
+  or "end". A dict sets it per axis, where a value may also be an int offset from the start:
+  align={"x": "center", "y": 2}.
 - `out` makes a child stick out of the place its parent gives it: a dict of sides (as for pad)
   with the number of positions. The parent lays the child out without them, then the child
   grows by them. dx/dy/dz are the child's full size, `out` included. A child whose `out` equals
@@ -114,6 +115,10 @@ def _checked(key, value):
         _core.check_int(value, key)
     elif key in ("pad", "out"):
         _pad(value)
+    elif key == "align":
+        if isinstance(value, int):
+            raise TypeError(f"align takes 'start', 'center', 'end' or a dict per axis; for an "
+                            f"offset name the axis, for example align={{'x': {value}}}")
     return value
 
 
@@ -722,7 +727,7 @@ class _Node:
                                     f"{_WORD[a]}={fix}, or change {self.path} by 1 along {a}.")
                 elif not isinstance(mode, int) and mode != "start":
                     sink.append(f"{c.path}: unknown align {mode!r}; valid: start, center, end, "
-                                f"or an int offset.")
+                                f"or an int offset in a dict per axis.")
                 csize[i] = want
                 corigin[i] = io[i] + off
             if min(csize) < 0:

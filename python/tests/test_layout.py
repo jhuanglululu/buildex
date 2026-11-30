@@ -553,11 +553,13 @@ def test_gap_separates_neighbouring_children_and_is_returned_as_gaps():
     assert plan.gaps == (Box(2, 0, 0, 2, 0, 1), Box(5, 0, 0, 5, 0, 1))
 
 
-def test_align_takes_start_center_end_an_offset_or_a_dict_per_axis():
+def test_align_takes_start_center_end_or_a_dict_per_axis_with_offsets():
     column = Part("column", axis="y", dx=9, dz=1)
     for align in ("start", "center", "end", {"x": 2}, {"x": "end"}):
         column.add(dx=3, dy=1, align=align)
     assert [c.box.min[0] for c in column.solve().children] == [0, 3, 6, 2, 6]
+    with pytest.raises(TypeError, match=r"align=\{'x': 2\}"):       # a bare offset names no axis
+        column.add(dx=3, dy=1, align=2)
 
 
 def test_out_grows_a_child_past_the_place_its_parent_gives_it():
@@ -652,7 +654,7 @@ PROBLEMS = {
         "p/a: its offset 12 along z is past the 10 cells inside p. Use an offset below 10."),
     "unknown_align": (
         lambda: _parent(dict(name="a", dx=1, align="middle"), dx=3, dy=1, dz=1),
-        "p/a: unknown align 'middle'; valid: start, center, end, or an int offset."),
+        "p/a: unknown align 'middle'; valid: start, center, end, or an int offset in a dict per axis."),
     "row_without_count_or_size": (
         _row_without_count_or_size,
         "p/r: give count= or size= (either may be a list of candidates)."),
