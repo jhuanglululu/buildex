@@ -169,3 +169,33 @@ def test_block_entities_read_from_sections_place_again(plugin, run):
     placed = {cell[0]: (commit["states"][cell[3]], commit.get("data", {}).get(str(index)))
               for index, cell in enumerate(commit["cells"])}
     assert placed == {110 + x: (state, written) for x, (state, _, written) in enumerate(blocks)}
+
+
+def test_a_region_keeps_the_frame_it_was_made_in(plugin, run, capsys):
+    plugin.world[(112, 65, -15)] = "minecraft:stone"
+    status = run("""
+        from buildex import Region, RegionError, offset, place_block, region
+
+        room = Region(10, 1, 5, 15, 4, 9)
+        with offset(*room.min):
+            with region(room):
+                place_block(0, 0, 0, "glass")
+                try:
+                    place_block(10, 1, 5, "glass")
+                except RegionError as error:
+                    print(error)
+            with region(room.floor().shifted(0, 4, 0)):
+                place_block(5, 4, 4, "oak_planks")
+            print([(b["x"], b["y"], b["z"], b["state"]) for b in room.column(12, 5).blocks()][:2])
+            inner = Region(0, 0, 0, 5, 3, 4)
+        print(inner == room, room.contains(inner), room.intersection(Region(0, 0, 0, 12, 9, 9)))
+    """, *ORIGIN)
+    assert status == 0
+    assert capsys.readouterr().out.splitlines()[:3] == [
+        "place_block(10, 1, 5) is outside region (0, 0, 0)-(5, 3, 4)",
+        "[(12, 1, 5, 'minecraft:stone'), (12, 2, 5, 'minecraft:air')]",
+        "True True Region(10, 1, 5, 12, 4, 9)",
+    ]
+    commit = plugin.commits[0]
+    cells = {(x, y, z): commit["states"][i] for x, y, z, i in commit["cells"]}
+    assert cells == {(110, 65, -15): "minecraft:glass", (115, 69, -11): "minecraft:oak_planks"}

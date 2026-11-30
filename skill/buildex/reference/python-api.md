@@ -209,7 +209,9 @@ place_block(4, 3, 0, Sign("cherry", hanging=True, front="Tea"))
 
 ## Region
 
-`Region(x1, y1, z1, x2, y2, z2)`: an inclusive box from any two corners, stored as `.min` and `.max` tuples. Regions are values in the frame where they were made; creating one does not read or place anything.
+`Region(x1, y1, z1, x2, y2, z2)`: an inclusive box from any two corners, stored as `.min` and `.max` tuples. Creating one does not read or place anything.
+
+A region records the frame it was made in (the run's origin plus the offsets active at that moment) and keeps naming the same world box afterwards. Its coordinates (`.min`, `.max`, `.positions()`, `.anchor()`, and the arguments of `.contains(x, y, z)`, `.layer`, `.column`, `.rotated` and `.mirrored`) are numbers in that frame. Every region derived from it (`.shifted`, `.expanded`, `.face`, ...) stays in that frame, whatever offset is active when it is derived. `region(r)` guards the box `r` was made for and `r.blocks()` reads it, also inside another `offset`. Two regions are equal when they name the same world box; `.contains(region)`, `.overlaps`, `.intersection` and `.bounding` compare world boxes and return a result in the frame of the region they are called on.
 
 | Signature | Result |
 | --- | --- |
@@ -224,8 +226,8 @@ place_block(4, 3, 0, Sign("cherry", hanging=True, front="Tea"))
 | `.intersection(other)` | The shared box, or `None`. |
 | `.bounding(other)` | Smallest box holding both. |
 | `.positions()`, `iter(r)` | Every `(x, y, z)`, x fastest, then z, then y. |
-| `.blocks()` | `get_blocks(self.positions())`: records of every position. |
-| `.shifted(dx, dy, dz)` | Moved box. |
+| `.blocks()` | Records of every position, read in the region's frame, with the region's coordinates. |
+| `.shifted(dx, dy, dz)` | Moved box, in the same frame. |
 | `.expanded(n)`, `.expanded(x, y, z)`, `.expanded(north=, south=, east=, west=, up=, down=)` | Grown on every side, per axis on both sides, or per named side. Negative shrinks; shrinking to nothing raises `ValueError`. `Region(0,0,0,4,2,6).expanded(north=2, up=1) == Region(0,0,-2,4,3,6)` |
 | `.rotated(turns, around=(0, 0))` | Rotated by 90° clockwise steps about the vertical axis through `around` `(x, z)` or `(x, y, z)`. Both around coordinates must be integers or both halves (`n.5`). |
 | `.mirrored(axis, at=0)` | Mirrored across the plane `axis=at`, `axis` `"x"` or `"z"`, `at` an integer or a half. `Region(0,0,0,4,2,6).mirrored("x", at=0.5) == Region(-3,0,0,1,2,6)` |
@@ -246,13 +248,26 @@ door = room.anchor("south-center")                   # (4, 0, 6)
 place_block(door[0], 1, door[2], "air")
 ```
 
+A region made in one frame guards the same box in another:
+
+```python
+kitchen = Region(10, 1, 5, 15, 4, 9)
+with offset(*kitchen.min):                 # (0, 0, 0) is now the kitchen's corner
+    with region(kitchen):                  # still the box at (10, 1, 5)..(15, 4, 9) of the outer frame
+        place_block(0, 0, 0, "stone")      # the kitchen's corner: accepted
+    here = Region(0, 0, 0, 5, 3, 4)        # the same box, written in this frame
+    assert here == kitchen
+```
+
+Coordinates taken out of a region are plain numbers in the region's frame. Pass them to `place_block` in that frame, not inside another `offset`.
+
 ## Contexts: offset, region, mask, batch
 
 All are used with `with`. They nest.
 
 ### offset
 
-`offset(x, y, z)`: shifts the frame for every read, placement, `Region` creation and mask inside. Offsets add up when nested.
+`offset(x, y, z)`: shifts the frame for every read, placement, `Region` creation and mask inside. Offsets add up when nested. A `Region` keeps the frame it was created in after the offset exits.
 
 ```python
 def window(): ...                  # draws a window at its own (0, 0, 0)
@@ -263,7 +278,7 @@ for x in (2, 6, 10):
 
 ### region
 
-`region(x1, y1, z1, x2, y2, z2, violation="error")` or `region(Region, violation="error")`: placements outside the box raise `RegionError` (`violation="error"`) or are skipped and not counted (`violation="skip"`). Reads are not restricted. The `with` statement yields the `Region`.
+`region(x1, y1, z1, x2, y2, z2, violation="error")` or `region(Region, violation="error")`: six integers are in the current frame, a `Region` is in the frame it was made in. Placements outside the box raise `RegionError` (`violation="error"`) or are skipped and not counted (`violation="skip"`). Reads are not restricted. The `with` statement yields the `Region`.
 
 ```python
 with region(0, 0, 0, 10, 8, 10):

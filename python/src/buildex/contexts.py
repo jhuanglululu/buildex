@@ -8,7 +8,9 @@ from ._region import Region
 
 @contextmanager
 def offset(x, y, z):
-    """Shift the frame for every read, placement, Region and mask created inside. Offsets stack."""
+    """Shift the frame for every read, placement, Region and mask created inside. Offsets stack.
+
+    A Region keeps the frame it was created in after the offset exits or another is entered."""
     _core._offsets.append((_core.check_int(x, "x"), _core.check_int(y, "y"), _core.check_int(z, "z")))
     try:
         yield
@@ -25,9 +27,9 @@ class _RegionContext:
         self._entry = None
 
     def __enter__(self):
-        ox, oy, oz = _core.frame_offset()
-        lo = (self.region.min[0] + ox, self.region.min[1] + oy, self.region.min[2] + oz)
-        hi = (self.region.max[0] + ox, self.region.max[1] + oy, self.region.max[2] + oz)
+        # The region's own frame, not the one active here: a Region made outside an offset
+        # and opened inside it guards the box it was made for.
+        lo, hi = self.region._world()
         self._entry = (lo, hi, self.violation, len(_core._copies))
         _core._regions.append(self._entry)
         return self.region
@@ -38,7 +40,9 @@ class _RegionContext:
 
 
 def region(*corners, violation="error"):
-    """with region(x1, y1, z1, x2, y2, z2) or region(Region): placements outside raise (or skip)."""
+    """with region(x1, y1, z1, x2, y2, z2) or region(Region): placements outside raise (or skip).
+
+    Six integers are in the current frame; a Region is in the frame it was created in."""
     if len(corners) == 1 and isinstance(corners[0], Region):
         box = corners[0]
     elif len(corners) == 6:
