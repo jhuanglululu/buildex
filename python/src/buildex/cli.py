@@ -114,7 +114,10 @@ def _parser():
               "       buildex capture list\n"
               "       buildex capture remove (NAME... | --all)",
         description="Capture a box of a branch under NAME into .buildex/, replacing any "
-                    "capture of that name. Only sections not stored yet are downloaded.")
+                    "capture of that name. Only sections not stored yet are downloaded. "
+                    "A capture is a frozen copy: capture again to see later changes. The "
+                    "box is at most 400 x 384 x 400. remove takes names, quoted glob "
+                    "patterns such as 'tower-*', or --all.")
     capture.add_argument("name", metavar="NAME")
     capture.add_argument("targets", nargs="*", help=argparse.SUPPRESS)
     capture.add_argument("--all", action="store_true", help=argparse.SUPPRESS)
@@ -130,7 +133,13 @@ def _parser():
               "[--no-skins]",
         description="Render captures into .buildex/pictures/ (or --out DIR) and print the "
                     "picture paths. "
-                    f"Views: {' '.join(VIEWS)}. Player skins the captures need are first "
+                    f"Views: {' '.join(VIEWS)}. A side view is level and named for the "
+                    "side the camera stands on (north looks south at the north face); an "
+                    "iso view looks 35 degrees down from the named corner; top looks "
+                    "straight down with north at the top. Each view is fitted to the "
+                    "capture's box, including its air. Files are named "
+                    "<capture>-<view>.png, or <capture>-pose.png with --eye, and replace "
+                    "earlier ones of the same name. Player skins the captures need are first "
                     "downloaded from textures.minecraft.net into .buildex/skins/, unless "
                     "--no-skins is given.")
     picture.add_argument("captures", nargs="+", metavar="CAPTURE")
