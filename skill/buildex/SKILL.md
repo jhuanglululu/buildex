@@ -27,7 +27,7 @@ Check, in order:
 
 ## Conventions
 
-- A box is two inclusive corners: `--box 0 64 0 9 70 9` is 10 × 7 × 10 blocks. `Region(0, 0, 0, 9, 6, 9)` is the same size.
+- A box is two inclusive corners: `--box 0 64 0 9 70 9` is 10 × 7 × 10 blocks. `Box(0, 0, 0, 9, 6, 9)` is the same size.
 - Coordinates on the command line are absolute world coordinates.
 - Coordinates in a script are relative to the run's `--origin`: the script's `(0, 0, 0)` is the origin. Write every script at its own `(0, 0, 0)` and choose the place with `--origin`. The same script then builds the same thing anywhere, can be rerun at a new spot, and needs no world-coordinate arithmetic.
 - A pose position is the eye position: `buildex players` reports eyes, and `buildex tell --tp X Y Z` and `picture --eye X Y Z` take eye positions. A standing player's eyes are 1.62 above their feet.
@@ -50,13 +50,13 @@ Check, in order:
 ```python
 """A walled room with a doorway and a stair ledge on the north wall. Usage: room.py [--width N]"""
 import argparse
-from buildex import Region, Block, place_blocks, place_block, region, update
+from buildex import Box, Block, place_blocks, place_block, region, update
 
 args = argparse.ArgumentParser()
 args.add_argument("--width", type=int, default=5)
 w = args.parse_args().width
 
-room = Region(0, 0, 0, w - 1, 3, w - 1)
+room = Box(0, 0, 0, w - 1, 3, w - 1)
 with region(room.expanded(0, 2, 0)):
     place_blocks(Block("cobblestone").record(*p) for p in room.floor())
     for wall in room.walls():
@@ -168,5 +168,5 @@ buildex picture house-v1 house-v2 --views iso-ne,iso-sw,top
 
 ## Reference files
 
-- [reference/python-api.md](reference/python-api.md): every public name in `buildex` with signatures, the contexts (`offset`, `region`, `mask`, `batch`, `mirror`, `symmetry`, `repeat`, `update`), `Region` helpers, `Banner`/`Head`/`Shelf`/`Bookshelf`/`Sign`, `catalog`, `regions`, `schematics`, errors and limits.
+- [reference/python-api.md](reference/python-api.md): every public name in `buildex` with signatures, the contexts (`offset`, `region`, `mask`, `batch`, `mirror`, `symmetry`, `repeat`, `update`), `Box` helpers, `Banner`/`Head`/`Shelf`/`Bookshelf`/`Sign`, `catalog`, `regions`, `schematics`, errors and limits.
 - [reference/cli.md](reference/cli.md): every command with flags and real output, including `schematic`, `capture list/remove`, `assets extract`, and the in-game commands.

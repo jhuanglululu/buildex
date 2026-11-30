@@ -28,11 +28,11 @@ def _point(p, what):
             _core.check_int(z, what + " z"))
 
 
-class Region:
-    """Region(x1, y1, z1, x2, y2, z2): any two corners, normalized to an inclusive box.
+class Box:
+    """Box(x1, y1, z1, x2, y2, z2): any two corners, normalized to an inclusive box.
 
-    The coordinates are in the frame active at creation, and the region records that frame.
-    Regions derived from it stay in its frame, wherever they are derived."""
+    The coordinates are in the frame active at creation, and the box records that frame.
+    Boxes derived from it stay in its frame, wherever they are derived."""
     __slots__ = ("min", "max", "_frame")
 
     def __init__(self, x1, y1, z1, x2, y2, z2):
@@ -40,12 +40,12 @@ class Region:
         b = tuple(_core.check_int(n, name) for n, name in ((x2, "x2"), (y2, "y2"), (z2, "z2")))
         self.min = tuple(min(p, q) for p, q in zip(a, b))
         self.max = tuple(max(p, q) for p, q in zip(a, b))
-        # World position of this region's (0, 0, 0).
+        # World position of this box's (0, 0, 0).
         self._frame = _core.frame_offset()
 
     def _derived(self, *corners):
-        """A Region from corners in this region's frame, whatever frame is active."""
-        made = Region(*corners)
+        """A Box from corners in this box's frame, whatever frame is active."""
+        made = Box(*corners)
         made._frame = self._frame
         return made
 
@@ -54,22 +54,22 @@ class Region:
                 tuple(n + f for n, f in zip(self.max, self._frame)))
 
     def _corners_of(self, other):
-        """Another region's (min, max) in this region's frame."""
+        """Another box's (min, max) in this box's frame."""
         delta = tuple(theirs - ours for theirs, ours in zip(other._frame, self._frame))
         return (tuple(n + d for n, d in zip(other.min, delta)),
                 tuple(n + d for n, d in zip(other.max, delta)))
 
     @classmethod
     def from_corners(cls, a, b):
-        """Region from two (x, y, z) corners in any order."""
+        """Box from two (x, y, z) corners in any order."""
         return cls(*_point(a, "corner"), *_point(b, "corner"))
 
     @classmethod
     def around(cls, positions):
-        """Smallest region holding every (x, y, z) position or {x, y, z} record."""
+        """Smallest box holding every (x, y, z) position or {x, y, z} record."""
         points = [_point(p, "position") for p in positions]
         if not points:
-            raise ValueError("Region.around needs at least one position")
+            raise ValueError("Box.around needs at least one position")
         lo = [min(p[i] for p in points) for i in range(3)]
         hi = [max(p[i] for p in points) for i in range(3)]
         return cls(*lo, *hi)
@@ -92,21 +92,21 @@ class Region:
         return self.volume
 
     def contains(self, x, y=None, z=None):
-        """contains(x, y, z) for a position or contains(region) for a whole box."""
-        if y is None and z is None and isinstance(x, Region):
+        """contains(x, y, z) for a position or contains(box) for a whole box."""
+        if y is None and z is None and isinstance(x, Box):
             return all(lo <= a and b <= hi for a, b, lo, hi
                        in zip(*self._corners_of(x), self.min, self.max))
         if y is None or z is None:
-            raise TypeError("contains takes x, y, z or a Region")
+            raise TypeError("contains takes x, y, z or a Box")
         return all(lo <= n <= hi for n, lo, hi in zip((x, y, z), self.min, self.max))
 
     def overlaps(self, other):
         return self.intersection(other) is not None
 
     def intersection(self, other):
-        """The shared box, or None when the regions are disjoint."""
-        if not isinstance(other, Region):
-            raise TypeError("intersection takes a Region")
+        """The shared box, or None when the boxes are disjoint."""
+        if not isinstance(other, Box):
+            raise TypeError("intersection takes a Box")
         other_min, other_max = self._corners_of(other)
         lo = [max(a, b) for a, b in zip(self.min, other_min)]
         hi = [min(a, b) for a, b in zip(self.max, other_max)]
@@ -115,9 +115,9 @@ class Region:
         return self._derived(*lo, *hi)
 
     def bounding(self, other):
-        """Smallest region holding both boxes."""
-        if not isinstance(other, Region):
-            raise TypeError("bounding takes a Region")
+        """Smallest box holding both boxes."""
+        if not isinstance(other, Box):
+            raise TypeError("bounding takes a Box")
         other_min, other_max = self._corners_of(other)
         return self._derived(*(min(a, b) for a, b in zip(self.min, other_min)),
                              *(max(a, b) for a, b in zip(self.max, other_max)))
@@ -156,7 +156,7 @@ class Region:
         lo = (x0 - west, y0 - down, z0 - north)
         hi = (x1 + east, y1 + up, z1 + south)
         if any(l > h for l, h in zip(lo, hi)):
-            raise ValueError("Region shrinks to nothing")
+            raise ValueError("Box shrinks to nothing")
         return self._derived(*lo, *hi)
 
     def rotated(self, turns, around=(0, 0)):
@@ -259,7 +259,7 @@ class Region:
 
     def blocks(self):
         from .api import get_blocks
-        # Read in this region's frame; the records carry this region's coordinates.
+        # Read in this box's frame; the records carry this box's coordinates.
         delta = tuple(ours - now for ours, now in zip(self._frame, _core.frame_offset()))
         records = get_blocks((x + delta[0], y + delta[1], z + delta[2])
                              for x, y, z in self.positions())
@@ -273,10 +273,10 @@ class Region:
 
     def __eq__(self, other):
         """Equal when both name the same world box."""
-        return isinstance(other, Region) and self._world() == other._world()
+        return isinstance(other, Box) and self._world() == other._world()
 
     def __hash__(self):
         return hash(self._world())
 
     def __repr__(self):
-        return f"Region{self.min + self.max}"
+        return f"Box{self.min + self.max}"

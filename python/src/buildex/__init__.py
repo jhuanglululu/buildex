@@ -4,7 +4,7 @@ Scripts run with `buildex run SCRIPT --origin X Y Z`; their placements are commi
 checkpoint when the script finishes without an exception."""
 from .api import get_block, get_blocks, place_block, place_blocks, world_height
 from .blocks import Block, Banner, Head, Shelf, Bookshelf, Sign
-from ._region import Region
+from ._region import Box
 from .contexts import offset, region, mask, batch, mirror, symmetry, repeat
 from ._update import update
 from .transform import shifted, rotated, mirrored
@@ -14,7 +14,7 @@ from . import catalog, regions, schematics
 
 __all__ = [
     "get_block", "get_blocks", "place_block", "place_blocks", "world_height",
-    "Block", "Banner", "Head", "Shelf", "Bookshelf", "Sign", "Region", "catalog", "regions", "schematics",
+    "Block", "Banner", "Head", "Shelf", "Bookshelf", "Sign", "Box", "catalog", "regions", "schematics",
     "offset", "region", "mask", "batch", "mirror", "symmetry", "repeat", "update",
     "shifted", "rotated", "mirrored",
     "BuildexError", "BlockError", "RegionError", "MaskError", "LimitError", "FileError",

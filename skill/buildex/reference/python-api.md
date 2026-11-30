@@ -8,7 +8,7 @@ Every public name of the `buildex` package, with its exact signature.
 - [Reading and placing](#reading-and-placing)
 - [Block](#block)
 - [Blocks with data: Banner, Head, Shelf, Bookshelf, Sign](#blocks-with-data-banner-head-shelf-bookshelf-sign)
-- [Region](#region)
+- [Box](#box)
 - [Contexts: offset, region, mask, batch](#contexts-offset-region-mask-batch)
 - [Copy contexts: mirror, symmetry, repeat](#copy-contexts-mirror-symmetry-repeat)
 - [update](#update)
@@ -21,7 +21,7 @@ Every public name of the `buildex` package, with its exact signature.
 
 ```python
 from buildex import (get_block, get_blocks, place_block, place_blocks, world_height,
-                     Block, Banner, Head, Shelf, Bookshelf, Sign, Region,
+                     Block, Banner, Head, Shelf, Bookshelf, Sign, Box,
                      offset, region, mask, batch, mirror, symmetry, repeat, update,
                      shifted, rotated, mirrored, catalog, regions, schematics,
                      BuildexError, BlockError, RegionError, MaskError, LimitError, FileError,
@@ -45,13 +45,13 @@ A complete script:
 ```python
 """A hollow stone tower with an oak stair on top. Usage: tower.py [--height N]"""
 import argparse
-from buildex import Region, Block, place_block, place_blocks, region, update
+from buildex import Box, Block, place_block, place_blocks, region, update
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--height", type=int, default=4)
 height = parser.parse_args().height
 
-base = Region(0, 0, 0, 2, height - 1, 2)
+base = Box(0, 0, 0, 2, height - 1, 2)
 with region(base.expanded(0, 1, 0)):          # refuse placements outside the plan
     for wall in base.walls():
         place_blocks(Block("stone").record(x, y, z) for x, y, z in wall)
@@ -78,10 +78,10 @@ A record is a dict `{"x": int, "y": int, "z": int, "state": str}` with an option
 | `world_height() -> (int, int)` | The lowest and highest y of the world, inclusive, in the current frame. With origin y 64 in a -64..319 world: `(-128, 255)`. |
 
 ```python
-from buildex import get_blocks, place_blocks, shifted, Region
+from buildex import get_blocks, place_blocks, shifted, Box
 
 # Copy a 5x4x5 box 10 blocks east. Chests lose their contents (see Block data).
-records = get_blocks(Region(0, 0, 0, 4, 3, 4))
+records = get_blocks(Box(0, 0, 0, 4, 3, 4))
 place_blocks(shifted(records, 10, 0, 0))
 ```
 
@@ -207,30 +207,30 @@ place_block(2, 2, 0, Sign("spruce", wall=True, facing="south", front=["", "Shop"
 place_block(4, 3, 0, Sign("cherry", hanging=True, front="Tea"))
 ```
 
-## Region
+## Box
 
-`Region(x1, y1, z1, x2, y2, z2)`: an inclusive box from any two corners, stored as `.min` and `.max` tuples. Creating one does not read or place anything.
+`Box(x1, y1, z1, x2, y2, z2)`: an inclusive box from any two corners, stored as `.min` and `.max` tuples. Creating one does not read or place anything.
 
-A region records the frame it was made in (the run's origin plus the offsets active at that moment) and keeps naming the same world box afterwards. Its coordinates (`.min`, `.max`, `.positions()`, `.anchor()`, and the arguments of `.contains(x, y, z)`, `.layer`, `.column`, `.rotated` and `.mirrored`) are numbers in that frame. Every region derived from it (`.shifted`, `.expanded`, `.face`, ...) stays in that frame, whatever offset is active when it is derived. `region(r)` guards the box `r` was made for and `r.blocks()` reads it, also inside another `offset`. Two regions are equal when they name the same world box; `.contains(region)`, `.overlaps`, `.intersection` and `.bounding` compare world boxes and return a result in the frame of the region they are called on.
+A box records the frame it was made in (the run's origin plus the offsets active at that moment) and keeps naming the same world box afterwards. Its coordinates (`.min`, `.max`, `.positions()`, `.anchor()`, and the arguments of `.contains(x, y, z)`, `.layer`, `.column`, `.rotated` and `.mirrored`) are numbers in that frame. Every box derived from it (`.shifted`, `.expanded`, `.face`, ...) stays in that frame, whatever offset is active when it is derived. `region(b)` guards the box `b` was made for and `b.blocks()` reads it, also inside another `offset`. Two boxes are equal when they name the same world box; `.contains(box)`, `.overlaps`, `.intersection` and `.bounding` compare world boxes and return a result in the frame of the box they are called on.
 
 | Signature | Result |
 | --- | --- |
-| `Region.from_corners(a, b)` | From two `(x, y, z)` corners in any order. |
-| `Region.around(positions)` | Smallest box holding every `(x, y, z)` or record. `ValueError` when empty. |
+| `Box.from_corners(a, b)` | From two `(x, y, z)` corners in any order. |
+| `Box.around(positions)` | Smallest box holding every `(x, y, z)` or record. `ValueError` when empty. |
 | `.min`, `.max` | Corner tuples. |
-| `.size` | `(dx, dy, dz)` counts of blocks. `Region(0,0,0,4,2,6).size == (5, 3, 7)` |
+| `.size` | `(dx, dy, dz)` counts of blocks. `Box(0,0,0,4,2,6).size == (5, 3, 7)` |
 | `.center` | Floats; `n.5` on an even length. `(2.0, 1.0, 3.0)` |
-| `.volume`, `len(r)` | Number of positions. |
-| `.contains(x, y, z)`, `.contains(region)` | Position or whole-box test. |
+| `.volume`, `len(b)` | Number of positions. |
+| `.contains(x, y, z)`, `.contains(box)` | Position or whole-box test. |
 | `.overlaps(other)` | True when the boxes share a position. |
 | `.intersection(other)` | The shared box, or `None`. |
 | `.bounding(other)` | Smallest box holding both. |
-| `.positions()`, `iter(r)` | Every `(x, y, z)`, x fastest, then z, then y. |
-| `.blocks()` | Records of every position, read in the region's frame, with the region's coordinates. |
+| `.positions()`, `iter(b)` | Every `(x, y, z)`, x fastest, then z, then y. |
+| `.blocks()` | Records of every position, read in the box's frame, with the box's coordinates. |
 | `.shifted(dx, dy, dz)` | Moved box, in the same frame. |
-| `.expanded(n)`, `.expanded(x, y, z)`, `.expanded(north=, south=, east=, west=, up=, down=)` | Grown on every side, per axis on both sides, or per named side. Negative shrinks; shrinking to nothing raises `ValueError`. `Region(0,0,0,4,2,6).expanded(north=2, up=1) == Region(0,0,-2,4,3,6)` |
+| `.expanded(n)`, `.expanded(x, y, z)`, `.expanded(north=, south=, east=, west=, up=, down=)` | Grown on every side, per axis on both sides, or per named side. Negative shrinks; shrinking to nothing raises `ValueError`. `Box(0,0,0,4,2,6).expanded(north=2, up=1) == Box(0,0,-2,4,3,6)` |
 | `.rotated(turns, around=(0, 0))` | Rotated by 90° clockwise steps about the vertical axis through `around` `(x, z)` or `(x, y, z)`. Both around coordinates must be integers or both halves (`n.5`). |
-| `.mirrored(axis, at=0)` | Mirrored across the plane `axis=at`, `axis` `"x"` or `"z"`, `at` an integer or a half. `Region(0,0,0,4,2,6).mirrored("x", at=0.5) == Region(-3,0,0,1,2,6)` |
+| `.mirrored(axis, at=0)` | Mirrored across the plane `axis=at`, `axis` `"x"` or `"z"`, `at` an integer or a half. `Box(0,0,0,4,2,6).mirrored("x", at=0.5) == Box(-3,0,0,1,2,6)` |
 | `.layer(y)`, `.layers()` | The one-block-thick horizontal slice at `y`; every slice bottom to top. |
 | `.column(x, z)` | The full-height column at `(x, z)`. |
 | `.face(side)` | The one-block-thick slab on `north`, `east`, `south`, `west`, `up` or `down`. |
@@ -240,7 +240,7 @@ A region records the frame it was made in (the run's origin plus the offsets act
 | `.anchor(name)` | An integer position: `min`, `max`, `center`, `bottom-center`, `top-center`, `north-center`, `east-center`, `south-center`, `west-center`. Middles of even lengths round toward min. |
 
 ```python
-room = Region(0, 0, 0, 8, 4, 6)
+room = Box(0, 0, 0, 8, 4, 6)
 place_blocks(Block("oak_planks").record(*p) for p in room.floor())
 for wall in room.walls():
     place_blocks(Block("stone_bricks").record(*p) for p in wall)
@@ -248,18 +248,18 @@ door = room.anchor("south-center")                   # (4, 0, 6)
 place_block(door[0], 1, door[2], "air")
 ```
 
-A region made in one frame guards the same box in another:
+A box made in one frame guards the same world box in another:
 
 ```python
-kitchen = Region(10, 1, 5, 15, 4, 9)
+kitchen = Box(10, 1, 5, 15, 4, 9)
 with offset(*kitchen.min):                 # (0, 0, 0) is now the kitchen's corner
     with region(kitchen):                  # still the box at (10, 1, 5)..(15, 4, 9) of the outer frame
         place_block(0, 0, 0, "stone")      # the kitchen's corner: accepted
-    here = Region(0, 0, 0, 5, 3, 4)        # the same box, written in this frame
+    here = Box(0, 0, 0, 5, 3, 4)           # the same box, written in this frame
     assert here == kitchen
 ```
 
-Coordinates taken out of a region are plain numbers in the region's frame. Pass them to `place_block` in that frame, not inside another `offset`.
+Coordinates taken out of a box are plain numbers in the box's frame. Pass them to `place_block` in that frame, not inside another `offset`.
 
 ## Contexts: offset, region, mask, batch
 
@@ -267,7 +267,7 @@ All are used with `with`. They nest.
 
 ### offset
 
-`offset(x, y, z)`: shifts the frame for every read, placement, `Region` creation and mask inside. Offsets add up when nested. A `Region` keeps the frame it was created in after the offset exits.
+`offset(x, y, z)`: shifts the frame for every read, placement, `Box` creation and mask inside. Offsets add up when nested. A `Box` keeps the frame it was created in after the offset exits.
 
 ```python
 def window(): ...                  # draws a window at its own (0, 0, 0)
@@ -278,7 +278,7 @@ for x in (2, 6, 10):
 
 ### region
 
-`region(x1, y1, z1, x2, y2, z2, violation="error")` or `region(Region, violation="error")`: six integers are in the current frame, a `Region` is in the frame it was made in. Placements outside the box raise `RegionError` (`violation="error"`) or are skipped and not counted (`violation="skip"`). Reads are not restricted. The `with` statement yields the `Region`.
+`region(x1, y1, z1, x2, y2, z2, violation="error")` or `region(Box, violation="error")`: six integers are in the current frame, a `Box` is in the frame it was made in. Placements outside the box raise `RegionError` (`violation="error"`) or are skipped and not counted (`violation="skip"`). Reads are not restricted. The `with` statement yields the `Box`.
 
 ```python
 with region(0, 0, 0, 10, 8, 10):
@@ -417,8 +417,8 @@ Named regions of the world (made with `buildex region put` or in game with `/reg
 
 | Signature | Behaviour |
 | --- | --- |
-| `regions.get(name) -> Region` | The named region's box in the current frame. `RegionError("No region named 'nope'. Known regions: plot, yard.")` when there is none. |
-| `regions.list() -> list[NamedRegion]` | Every region, sorted by name, as `NamedRegion(name, description, region)`. |
+| `regions.get(name) -> Box` | The named region's box in the current frame. `RegionError("No region named 'nope'. Known regions: plot, yard.")` when there is none. |
+| `regions.list() -> list[NamedRegion]` | Every region, sorted by name, as `NamedRegion(name, description, box)`. |
 
 ```python
 from buildex import regions, region, place_block

@@ -179,7 +179,7 @@ def test_regions_in_a_run_are_in_the_script_frame(plugin, run, capsys):
     assert _out(capsys)[:4] == [
         "(10, 0, 10) (20, 6, 20)",
         "(9, 0, 10)",
-        "[NamedRegion(name='yard', description='the yard', region=Region(9, 0, 10, 19, 6, 20))]",
+        "[NamedRegion(name='yard', description='the yard', box=Box(9, 0, 10, 19, 6, 20))]",
         "No region named 'gate'. Known regions: yard.",
     ]
     assert len(plugin.ops("region_list")) == 1
