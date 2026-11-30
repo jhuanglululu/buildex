@@ -35,3 +35,12 @@ class PluginError(BuildexError):
         self.code = code
         self.message = message
         self.error = dict(error) if error else {"code": code, "message": message}
+
+
+class LayoutError(BuildexError, ValueError):
+    """A layout plan cannot be solved exactly. `problems` is the list of messages, one per
+    problem; the exception text is the list joined by newlines."""
+
+    def __init__(self, problems):
+        self.problems = [problems] if isinstance(problems, str) else list(problems)
+        super().__init__("\n".join(self.problems))
