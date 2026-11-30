@@ -174,7 +174,8 @@ def test_operands_that_are_not_volumes_raise_type_error():
             op(box, (0, 0, 0))
     for call in (lambda: box.union(3), lambda: box.intersection(box, "a"),
                  lambda: box.difference(None), lambda: Volume(box, 3),
-                 lambda: box.overlaps([0, 0, 0]), lambda: box in _ell()):
+                 lambda: box.overlaps([0, 0, 0]), lambda: box in _ell(),
+                 lambda: box.contains(0.5, 0, 0), lambda: _ell().contains(0, 0.5, 0)):
         with pytest.raises(TypeError):
             call()
 

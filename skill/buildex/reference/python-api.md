@@ -226,7 +226,7 @@ A box records the frame it was made in (the run's origin plus the offsets active
 | `.size` | `(dx, dy, dz)` counts of blocks. `Box(0,0,0,4,2,6).size == (5, 3, 7)` |
 | `.center` | Floats; `n.5` on an even length. `(2.0, 1.0, 3.0)` |
 | `len(b)` | Number of positions. There is no `.volume` member. |
-| `.contains(x, y, z)`, `.contains(volume)` | Position test, or whether a whole `Volume` (a `Box` included) lies inside. |
+| `.contains(x, y, z)`, `.contains(volume)` | Position test, or whether a whole `Volume` (a `Box` included) lies inside. Non-`int` coordinates raise `TypeError`. |
 | `.overlaps(other)` | True when the box and a `Volume` share a position. |
 | `.intersection(*others)`, `b & other` | The shared positions: a `Box` when they overlap, the empty `Volume` when they do not. Never `None`; the empty `Volume` is falsy, so test with `if not room & other:`. |
 | `.bounding(other)` | Smallest box holding both boxes. `other` must be a `Box` (`TypeError` otherwise); for a `Volume`, use `.bounds`. |

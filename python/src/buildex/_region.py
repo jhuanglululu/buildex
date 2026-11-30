@@ -260,6 +260,7 @@ class Volume:
             return not x.difference(self)
         if y is None or z is None:
             raise TypeError("contains takes x, y, z or a Volume")
+        _core.check_int(x, "x"), _core.check_int(y, "y"), _core.check_int(z, "z")
         return any(lo[0] <= x <= hi[0] and lo[1] <= y <= hi[1] and lo[2] <= z <= hi[2]
                    for lo, hi in self._parts)
 
@@ -467,6 +468,7 @@ class Box(Volume):
                        in zip(*bounds._in(self._frame)[0], self.min, self.max))
         if y is None or z is None:
             raise TypeError("contains takes x, y, z or a Volume")
+        _core.check_int(x, "x"), _core.check_int(y, "y"), _core.check_int(z, "z")
         return all(lo <= n <= hi for n, lo, hi in zip((x, y, z), self.min, self.max))
 
     def bounding(self, other):
