@@ -9,6 +9,7 @@ Every public name of the `buildex` package, with its exact signature.
 - [Block](#block)
 - [Blocks with data: Banner, Head, Shelf, Bookshelf, Sign](#blocks-with-data-banner-head-shelf-bookshelf-sign)
 - [Box](#box)
+- [Volume](#volume)
 - [Contexts: offset, region, mask, batch](#contexts-offset-region-mask-batch)
 - [Copy contexts: mirror, symmetry, repeat](#copy-contexts-mirror-symmetry-repeat)
 - [update](#update)
@@ -16,16 +17,18 @@ Every public name of the `buildex` package, with its exact signature.
 - [catalog](#catalog)
 - [regions](#regions)
 - [schematics](#schematics)
+- [layout](#layout)
 - [Errors](#errors)
 - [Limits](#limits)
 
 ```python
 from buildex import (get_block, get_blocks, place_block, place_blocks, world_height,
-                     Block, Banner, Head, Shelf, Bookshelf, Sign, Box,
+                     Block, Banner, Head, Shelf, Bookshelf, Sign, Box, Volume,
                      offset, region, mask, batch, mirror, symmetry, repeat, update,
-                     shifted, rotated, mirrored, catalog, regions, schematics,
+                     shifted, rotated, mirrored, catalog, regions, schematics, layout,
                      BuildexError, BlockError, RegionError, MaskError, LimitError, FileError,
-                     PluginError)
+                     PluginError, LayoutError)
+from buildex.layout import Part, Row, inside, level, centered, touching
 ```
 
 ## How a script runs
@@ -211,7 +214,9 @@ place_block(4, 3, 0, Sign("cherry", hanging=True, front="Tea"))
 
 `Box(x1, y1, z1, x2, y2, z2)`: an inclusive box from any two corners, stored as `.min` and `.max` tuples. Creating one does not read or place anything.
 
-A box records the frame it was made in (the run's origin plus the offsets active at that moment) and keeps naming the same world box afterwards. Its coordinates (`.min`, `.max`, `.positions()`, `.anchor()`, and the arguments of `.contains(x, y, z)`, `.layer`, `.column`, `.rotated` and `.mirrored`) are numbers in that frame. Every box derived from it (`.shifted`, `.expanded`, `.face`, ...) stays in that frame, whatever offset is active when it is derived. `region(b)` guards the box `b` was made for and `b.blocks()` reads it, also inside another `offset`. Two boxes are equal when they name the same world box; `.contains(box)`, `.overlaps`, `.intersection` and `.bounding` compare world boxes and return a result in the frame of the box they are called on.
+`Box` is a subclass of [`Volume`](#volume): the set operations (`|`, `&`, `-`, `^`), `in`, `len` and every other `Volume` member work on a box, and anything that takes a `Volume` takes a `Box`. A set operation whose result is exactly one box returns a `Box`; any other result is a plain `Volume`.
+
+A box records the frame it was made in (the run's origin plus the offsets active at that moment) and keeps naming the same world box afterwards. Its coordinates (`.min`, `.max`, `.positions()`, `.anchor()`, and the arguments of `.contains(x, y, z)`, `.layer`, `.column`, `.rotated` and `.mirrored`) are numbers in that frame. Every box derived from it (`.shifted`, `.expanded`, `.face`, ...) stays in that frame, whatever offset is active when it is derived. `region(b)` guards the box `b` was made for and `b.blocks()` reads it, also inside another `offset`. Two boxes are equal when they name the same world positions; `.contains(volume)`, `.overlaps`, `.intersection` and `.bounding` compare world positions and return a result in the frame of the box they are called on.
 
 | Signature | Result |
 | --- | --- |
@@ -220,18 +225,18 @@ A box records the frame it was made in (the run's origin plus the offsets active
 | `.min`, `.max` | Corner tuples. |
 | `.size` | `(dx, dy, dz)` counts of blocks. `Box(0,0,0,4,2,6).size == (5, 3, 7)` |
 | `.center` | Floats; `n.5` on an even length. `(2.0, 1.0, 3.0)` |
-| `.volume`, `len(b)` | Number of positions. |
-| `.contains(x, y, z)`, `.contains(box)` | Position or whole-box test. |
-| `.overlaps(other)` | True when the boxes share a position. |
-| `.intersection(other)` | The shared box, or `None`. |
-| `.bounding(other)` | Smallest box holding both. |
+| `len(b)` | Number of positions. There is no `.volume` member. |
+| `.contains(x, y, z)`, `.contains(volume)` | Position test, or whether a whole `Volume` (a `Box` included) lies inside. |
+| `.overlaps(other)` | True when the box and a `Volume` share a position. |
+| `.intersection(*others)`, `b & other` | The shared positions: a `Box` when they overlap, the empty `Volume` when they do not. Never `None`; the empty `Volume` is falsy, so test with `if not room & other:`. |
+| `.bounding(other)` | Smallest box holding both boxes. `other` must be a `Box` (`TypeError` otherwise); for a `Volume`, use `.bounds`. |
 | `.positions()`, `iter(b)` | Every `(x, y, z)`, x fastest, then z, then y. |
 | `.blocks()` | Records of every position, read in the box's frame, with the box's coordinates. |
 | `.shifted(dx, dy, dz)` | Moved box, in the same frame. |
-| `.expanded(n)`, `.expanded(x, y, z)`, `.expanded(north=, south=, east=, west=, up=, down=)` | Grown on every side, per axis on both sides, or per named side. Negative shrinks; shrinking to nothing raises `ValueError`. `Box(0,0,0,4,2,6).expanded(north=2, up=1) == Box(0,0,-2,4,3,6)` |
+| `.expanded(n)`, `.expanded(x, y, z)`, `.expanded(north=, south=, east=, west=, up=, down=)` | Grown on every side, per axis on both sides, or per named side. Negative shrinks; shrinking to nothing gives the empty `Volume`. `Box(0,0,0,4,2,6).expanded(north=2, up=1) == Box(0,0,-2,4,3,6)` |
 | `.rotated(turns, around=(0, 0))` | Rotated by 90° clockwise steps about the vertical axis through `around` `(x, z)` or `(x, y, z)`. Both around coordinates must be integers or both halves (`n.5`). |
 | `.mirrored(axis, at=0)` | Mirrored across the plane `axis=at`, `axis` `"x"` or `"z"`, `at` an integer or a half. `Box(0,0,0,4,2,6).mirrored("x", at=0.5) == Box(-3,0,0,1,2,6)` |
-| `.layer(y)`, `.layers()` | The one-block-thick horizontal slice at `y`; every slice bottom to top. |
+| `.layer(y)`, `.layers()` | The one-block-thick horizontal slice at `y` (`ValueError` when `y` is outside the box); every slice bottom to top. |
 | `.column(x, z)` | The full-height column at `(x, z)`. |
 | `.face(side)` | The one-block-thick slab on `north`, `east`, `south`, `west`, `up` or `down`. |
 | `.faces()` | Dict of all six faces by side name. |
@@ -261,13 +266,73 @@ with offset(*kitchen.min):                 # (0, 0, 0) is now the kitchen's corn
 
 Coordinates taken out of a box are plain numbers in the box's frame. Pass them to `place_block` in that frame, not inside another `offset`.
 
+## Volume
+
+A `Volume` is any set of positions, including none: a wall with a doorway cut out, the shell of a room, an L-shaped footprint. A `Box` is a `Volume` that is one box. Volumes are computed in Python; making one reads and places nothing.
+
+```python
+from buildex import Block, Box, Volume, place_blocks, region
+
+room = Box(0, 0, 0, 8, 4, 6)
+door = Box(4, 1, 6, 4, 2, 6)
+
+shell = room - room.expanded(-1)                 # walls, floor and ceiling: 210 positions
+wall = room.face("south") - door                 # the south wall without the doorway
+place_blocks(Block("stone_bricks").record(*p) for p in shell - door)
+left, right = (room.face("south") - door.expanded(0, 9, 0)).boxes
+# left == Box(0, 0, 6, 3, 4, 6), right == Box(5, 0, 6, 8, 4, 6): the wall either side of the door
+
+footprint = room | Box(9, 0, 2, 14, 4, 6)        # an L: Volume(Box(0, 0, 0, 8, 4, 6), Box(9, 0, 2, 14, 4, 6))
+with region(footprint):                          # placements outside the L raise RegionError
+    place_blocks(Block("oak_planks").record(*p) for p in footprint.layer(0))
+```
+
+### Operations
+
+| Operator | Method | Result |
+| --- | --- | --- |
+| `a \| b` | `a.union(*others)` | Positions in `a` or in any of the others. |
+| `a & b` | `a.intersection(*others)` | Positions in `a` and in every one of the others. |
+| `a - b` | `a.difference(*others)` | Positions in `a` and in none of the others. |
+| `a ^ b` | none | Positions in exactly one of the two. |
+| `p in a` | `a.contains(x, y, z)` | True when the position is in `a`. `p` is an `(x, y, z)` tuple or list, or a record (any dict with `x`, `y`, `z`). Non-`int` coordinates raise `TypeError`; a `Volume` on the left raises `TypeError("'in' takes a position; use contains() for a whole Volume")`. |
+
+- An operator and its method give the same result. Operands must be Volumes (a `Box` is one); anything else raises `TypeError`.
+- **Result type**: a result that is exactly one box is a `Box`. Any other result, including the empty one, is a plain `Volume`. `isinstance(v, Box)` therefore answers "is this one box". `Box(0, 0, 0, 3, 0, 0) | Box(0, 0, 1, 3, 0, 1)` is `Box(0, 0, 0, 3, 0, 1)`.
+- The intersection of two boxes is a `Box` when they overlap and the empty `Volume` when they do not, never `None`. The empty `Volume` is falsy.
+
+### Members
+
+| Member | Result |
+| --- | --- |
+| `Volume(*parts)` | The union of any Volumes, in the frame of the first. `Volume()` is empty, in the frame active when it is made. Non-Volumes raise `TypeError`. `Volume(box)` gives a `Box` equal to `box`. |
+| `.boxes` | A list of disjoint Boxes that together cover the volume. The same set of positions always gives the same list, however it was built. A `Box` gives `[itself]`; the empty volume gives `[]`. |
+| `.bounds` | The smallest `Box` holding the volume; `None` when it is empty. A `Box` gives itself. |
+| `len(v)`, `bool(v)` | The number of positions. The empty volume is falsy. |
+| `.contains(x, y, z)`, `.contains(volume)` | Position test, or whether every position of another `Volume` is in this one. The empty volume is inside every volume. |
+| `.overlaps(other)` | True when they share a position. |
+| `.positions()`, `iter(v)` | Every `(x, y, z)`: x fastest, then z, then y. |
+| `.blocks()` | Records of every position, read in the volume's frame, with the volume's coordinates. |
+| `.shifted(dx, dy, dz)`, `.rotated(turns, around=(0, 0))`, `.mirrored(axis, at=0)` | As on `Box`, with the same argument checks. |
+| `.expanded(...)` | The arguments of `Box.expanded`. Growing adds every position within the amounts of the volume, as if each of its boxes grew. Shrinking a side removes every position that has a position outside the volume within that amount in that direction. When some sides grow and others shrink, growing is applied first. Shrinking to nothing gives the empty `Volume`. |
+| `.layer(y)`, `.layers()` | The one-block-thick slice at height `y`, empty when the volume has a hole at that height (`ValueError` when `y` is outside `.bounds`); every slice from the bottom of `.bounds` to the top. |
+| `repr(v)` | `Volume(Box(...), Box(...))`, listing `.boxes`; the empty one is `Volume()`. |
+
+Members only a `Box` has: `min`, `max`, `size`, `center`, `face`, `faces`, `walls`, `floor`, `ceiling`, `column`, `anchor`, `bounding`, `from_corners`, `around`. On a plain `Volume` they raise `AttributeError`; go through `.bounds` or `.boxes`.
+
+### Frames and equality
+
+- A volume records a frame, as a `Box` does, and keeps naming the same world positions inside any later `offset`. A result is in the frame of its left operand (for `Volume(*parts)`, of the first part); the other operands are converted.
+- Two volumes are equal when they name the same world positions, however they were built: `Volume(room) == room`, and `room - door` equals the union of its `.boxes`. Equal volumes have the same hash.
+- A volume is stored as boxes, so operations cost by the number of boxes, not by the number of positions: a 50 × 30 × 50 plot minus a few rooms stays cheap.
+
 ## Contexts: offset, region, mask, batch
 
 All are used with `with`. They nest.
 
 ### offset
 
-`offset(x, y, z)`: shifts the frame for every read, placement, `Box` creation and mask inside. Offsets add up when nested. A `Box` keeps the frame it was created in after the offset exits.
+`offset(x, y, z)`: shifts the frame for every read, placement, `Box` or `Volume` creation, layout `solve(at=...)` and mask inside. Offsets add up when nested. A `Box` or `Volume` keeps the frame it was created in after the offset exits.
 
 ```python
 def window(): ...                  # draws a window at its own (0, 0, 0)
@@ -278,13 +343,20 @@ for x in (2, 6, 10):
 
 ### region
 
-`region(x1, y1, z1, x2, y2, z2, violation="error")` or `region(Box, violation="error")`: six integers are in the current frame, a `Box` is in the frame it was made in. Placements outside the box raise `RegionError` (`violation="error"`) or are skipped and not counted (`violation="skip"`). Reads are not restricted. The `with` statement yields the `Box`.
+`region(x1, y1, z1, x2, y2, z2, violation="error")` or `region(volume, violation="error")`: six integers are a box in the current frame; a `Volume` (a `Box` included) is in the frame it was made in. Placements at positions not in the volume raise `RegionError` (`violation="error"`) or are skipped and not counted (`violation="skip"`). Reads are not restricted. The `with` statement yields the `Volume` (for six integers, the `Box`). Any other arguments raise `TypeError("region takes six integers or a Volume")`.
 
 ```python
 with region(0, 0, 0, 10, 8, 10):
     place_block(11, 0, 0, "stone")
 # RegionError: place_block(11, 0, 0) is outside region (0, 0, 0)-(10, 8, 10)
+
+ell = Box(0, 0, 0, 6, 0, 2) | Box(0, 0, 0, 2, 0, 6)
+with region(ell):                         # only the L, not its bounding box
+    place_block(4, 0, 4, "stone")
+# RegionError: place_block(4, 0, 4) is outside region of 2 boxes within (0, 0, 0)-(6, 0, 6)
 ```
+
+An empty `Volume` rejects every placement: `RegionError: place_block(0, 1, 0) is outside an empty region`.
 
 A region opened outside a copy context bounds the original and every copy. A region opened inside a copy context bounds only the original.
 
@@ -445,6 +517,194 @@ tree = schematics.load("trees/oak.schem")
 place_blocks(r for r in shifted(tree, 4, 0, 4) if r["state"] != "minecraft:air")   # skip air
 ```
 
+## layout
+
+`buildex.layout` plans a build as a tree of named parts, solves their sizes and positions exactly, and returns a `Box` for every part. It places nothing and reads nothing; build with ordinary calls on the boxes it returns. It computes boxes only: whether the build looks right is still decided by looking at pictures.
+
+State the relations the plan must keep with `require`, and `solve()` checks them, instead of checking boxes by hand after solving:
+
+```python
+from buildex import layout
+from buildex.layout import inside
+
+house = layout.Part("house", axis="y", dx=21, dy=11, dz=13)
+ground = house.add("ground", dy=5, pad={"sides": 1, "down": 1})
+upper = house.add("upper", axis="x", pad={"sides": 1, "down": 1})   # dy free: 11 - 5 = 6
+rooms = upper.add_row("room", count=4, gap=1)                       # room width solved from 21
+stair = ground.add("stair", dx=2, dz=4, align={"x": "end"})
+house.require(inside(stair, "upper/room3", axes="xz"))              # the stair opens into room3
+
+plan = house.solve(at=(0, 0, 0))
+plan[stair].box                 # by handle: Box(18, 1, 1, 19, 4, 4)
+plan["upper/room3"].box         # by path:   Box(16, 6, 1, 19, 10, 11)
+print(plan.dump())
+```
+
+```
+house                    21x11x13   0 0 0 .. 20 10 12
+  ground                 21x5x13    0 0 0 .. 20 4 12
+    stair                2x4x4      18 1 1 .. 19 4 4
+  upper                  21x6x13    0 5 0 .. 20 10 12
+    room                 19x5x11    1 6 1 .. 19 10 11
+      room0              4x5x11     1 6 1 .. 4 10 11
+      room1              4x5x11     6 6 1 .. 9 10 11
+      room2              4x5x11     11 6 1 .. 14 10 11
+      room3              4x5x11     16 6 1 .. 19 10 11
+```
+
+With `rooms.count = 5` the rooms narrow to 3, and `solve()` raises:
+
+```
+LayoutError: house/ground/stair is not inside house/upper/room/room3: along x house/ground/stair spans 18..19 and house/upper/room/room3 spans 13..15 (move house/ground/stair 4 west).
+```
+
+### Declaring the tree
+
+- `layout.Part(name=None, *, axis=None, dx=None, dy=None, dz=None, pad=0, gap=0, align="start", out=0, overlap=False, group=False)` makes a root.
+- `part.add(name=None, **options)` makes a child with the same options and returns it. The returned part is the child's handle, for lookups and rules. Children are made this way only; the constructor takes none.
+- `part.add(other_part, name=None)` adds a copy of a part made elsewhere (for example a helper that returns a furnished room), with its children and its `require` rules, and returns the copy; `name` renames the copy. Rules inside the copied part that refer to parts inside it refer to the copies. Later changes to `other_part` do not change copies already added. Add the same part twice to get two independent copies.
+- `part.add_space(n=None)` adds an unnamed child of `n` positions along the parent's axis, free when `n` is omitted, and returns it. Two free spaces around a child centre it. The parent must have an axis.
+- `part.add_row(name, *, count=None, size=None, gap=0, axis=None, **options)` adds a row of equal children `name0`, `name1`, ... along `axis`, which defaults to the parent's axis, and returns the row. Give `count`, `size` or both; either may be a list of candidates, tried in order until one fills the row exactly.
+- `row.item` is the part every child of the row is a copy of. Add to it to put the same parts in every child: `bays.item.add("window", dx=1, dy=2, align={"x": "center", "y": 1})`. Set its size along the axis in place of `size=`: `posts.item.dx = 1`. A row has no children of its own: `row.add(...)` raises `LayoutError("The children of a row are copies of row.item; add to row.item.")`.
+- `layout.Row(name, *, count=None, size=None, gap=0, axis=None, **options)` makes a row as a root.
+- The options are attributes and can be changed after the part is made: `house.dx = 22`, `rooms.count = 5`, `row.item.pad = {"down": 1}`. Each value is checked when set. Setting a name that is not an option raises `AttributeError` listing the options.
+- Sibling names must be unique (a problem reported by `solve()`). A name cannot contain `/` (`LayoutError` at the call). Unnamed parts show as `-` in `dump()` and as `(part)` or `(space)` in paths.
+- `solve()` never changes the description. Extend it or change options and solve it again.
+
+### Rules of the solver
+
+- A part with an `axis` lays its children end to end along it: x runs west to east, y bottom to top, z north to south. On the other two axes a child without a size fills the parent, and a child with a size is positioned by its `align`.
+- A part without an axis positions each child on all three axes by the child's own size and `align`.
+- A size (`dx`, `dy`, `dz`) is an integer or left free (`None`). Along the parent's axis, a free child whose own children run along the same axis and all have sizes is their sum; every other free child shares the remaining positions equally. A free root is sized from its children: the sum along its axis, the largest child across it.
+- `pad` is the shell around the children (walls, floor slab): an int for all six sides, or a dict with `north`, `south`, `east`, `west`, `up`, `down`, `"sides"` (the four walls) or `"all"`. Later keys override earlier ones: `{"all": 1, "up": 0}`.
+- `gap` is the number of positions between neighbouring children (partition walls, posts). The solved boxes between children are the node's `.gaps`.
+- `align` positions a sized child across the parent: `"start"` (west, bottom, north), `"center"`, `"end"`, or an int offset from the start. A dict sets it per axis, and axes it leaves out are `"start"`: `align={"x": "center", "y": 2}`. A plain int applies to every axis across the parent.
+- `out` makes a child stick out of the place its parent gives it: a dict of sides (as for `pad`) with the number of positions. The parent lays the child out without them, then the child grows by them, so an upper floor with `out={"north": 1}` overhangs the floor below by one. `dx`/`dy`/`dz` are the child's full size, `out` included. A child whose `out` equals its size takes no room in the parent and lies wholly outside it (a chimney stack on an outside wall).
+- Parts must not share positions. Two parts that overlap are a problem unless one is inside the other in the tree, or one of them (or a part around it) has `overlap=True` (a rug under a table). This holds across the whole tree, so a part that sticks out into a cousin is found. A space that must stay empty, such as the floor in front of a door, is just another child.
+- `group=True` marks a part that only holds its children and claims no positions itself (an L-shaped house whose box has an empty corner). Other parts may use positions of a group that none of its children occupy.
+- Nothing is rounded. Anything that does not fit exactly is a problem, reported with sizes or moves that would work.
+
+### Relations
+
+`part.require(*rules)` states relations between two parts. `solve()` checks them; they move nothing. It returns the part, so it can be chained.
+
+| Rule | Holds when |
+| --- | --- |
+| `inside(a, b, axes="xyz")` | `a` lies within `b` along those axes. |
+| `level(a, b, side="down")` | `a` and `b` have that side (`north`, `east`, `south`, `west`, `up`, `down`) at the same coordinate. |
+| `centered(a, b, axis)` | `a` and `b` have the same middle along the axis. |
+| `touching(a, b)` | `a` and `b` share a face without overlapping. |
+
+- `a` and `b` are each a handle, a path under the part `require` was called on (or a name unique under it, or that part's own name), a solved node, or a `Box`. A solved node or a `Box` relates the plan to another plan or to boxes made elsewhere; a `Box` is read in its own frame.
+- A handle must be under the part `require` was called on (that part itself counts); otherwise `solve()` reports a problem such as `house: require(Part('other')): Part('other') is not under house.`
+- Relations compare the parts' boxes. They are checked only when the tree has no other problem, because positions are meaningless before that; a wrong path in a rule is reported at that point too.
+- A plain `Volume` is not accepted: `TypeError("inside() relates boxes, and this Volume is not one box: pass volume.bounds or one of volume.boxes")`.
+
+### Solving
+
+`part.solve(at=(0, 0, 0), on=None)` solves the tree under `part` and returns the solved root, a `layout.Solved`.
+
+- `at` is the minimum corner, in the frame active when `solve()` is called. The plan's boxes are in that frame.
+- `on` is a `Box` the root must fill exactly (a wall slab, a room of another plan); `at` is then ignored. The plan's boxes are in `on`'s frame, whatever frame is active. A size the root sets that differs from `on` is a problem. A `Volume` that is not one box raises `TypeError("solve(on=) takes a Box, and this Volume is not one box: pass volume.bounds or one of volume.boxes")`.
+
+```python
+from buildex import Box, layout
+
+wall = Box(0, 0, 0, 13, 4, 0)                      # for example plan[hall].box.face("north")
+front = layout.Part("front", axis="x")
+front.add_space()
+door = front.add("door", dx=2, dy=2, align={"y": 1})
+front.add_space()
+entrance = front.solve(on=wall)
+entrance[door].box                                 # Box(6, 1, 0, 7, 2, 0): centred by the two spaces
+```
+
+### Solved nodes
+
+A solved node is read-only: it has no `add`, `require` or `solve`, and assigning to any member raises `AttributeError("a solved node is read-only")`.
+
+| Member | Result |
+| --- | --- |
+| `.name`, `.path` | Its name (`None` for an unnamed part) and its `/`-joined path from the root. |
+| `.size` | `(dx, dy, dz)`. |
+| `.box` | The whole box. `None` for a part that solved to no positions (a free space with nothing left). |
+| `.inner` | The box inside the pad. |
+| `.bounds` | The box together with every descendant that sticks out of it. |
+| `.gaps` | A tuple of the Boxes between neighbouring children. |
+| `.shell` | The pad positions, `box - inner`, as a `Volume`. Empty without a pad. |
+| `.volume` | The positions the part claims, as a `Volume`: its box, or for a `group` the union of its children's volumes. The empty `Volume` when `.box` is `None`. |
+| `.children`, `.walk()` | A tuple of child nodes; every node below, itself first. |
+| `node[ref]` | A descendant by handle, by path (`"upper/room3"`, which may start with the node's own name), or by a name that is unique under the node. A handle also finds the node itself. A missing name raises `KeyError` listing the names under the node. |
+| `.dump()` | The tree as text, one line per node with name, size and box. |
+
+A handle that was copied has several solved nodes: a part inside a row's `item`, or a part added in two places. Looking it up from the root raises `KeyError`; look it up under a node that holds one copy:
+
+```python
+wall = layout.Part("wall", axis="x", dx=11, dy=3, dz=1)
+bays = wall.add_row("bay", count=3, gap=1)
+window = bays.item.add("window", dx=1, dy=1, align={"x": "center", "y": 1})
+plan = wall.solve()
+
+plan[bays].children[2][window]          # the window of bay2: Box(9, 1, 0, 9, 1, 0)
+plan["bay2/window"]                     # the same node by path
+plan[window]
+# KeyError: "Part('window') was copied, so it has 3 solved nodes under wall: wall/bay/bay0/window,
+#   wall/bay/bay1/window, wall/bay/bay2/window. Look it up under a node that holds one of them."
+```
+
+### Errors
+
+`solve()` collects every problem before raising `LayoutError` (a `BuildexError` and a `ValueError`). `.problems` is the list of messages; the exception text is the list joined by newlines. Each message names the part by path and, where one exists, a fix:
+
+```
+house/upper/room: count 4 with gap 1 does not fill 20 cells along x. 20 cells with gap 1 divide as: 1 x 20, 3 x 6, 7 x 2. Or make house/upper/room 19 or 23 along x (now 20): it has no dx of its own, its size comes from house.
+```
+
+Errors in the arguments raise at the call that made them, not at `solve()`:
+
+- `LayoutError`: a name that is empty or contains `/`, an axis other than `"x"`, `"y"`, `"z"`, an unknown `pad` or `out` side, an unknown `level` side, `inside` axes or `centered` axis that are not from `"xyz"`, and `add` on a row or a space.
+- `TypeError`: a size, gap or pad amount that is not an `int`, a name that is not a string, a `Row` without a name, a rule ref that is not a handle, path, solved node or `Box`, and a non-box `on=`.
+- `AttributeError`: setting an attribute that is not an option.
+
+A space or row without an axis to run along, an unknown `align` value, and duplicate sibling names are problems reported by `solve()`.
+
+### Using the plan
+
+Solving uses boxes only. Volumes come in on the result: `shell`, `volume` and `gaps` give the positions a script would otherwise compute by hand.
+
+```python
+"""A two-room L-shaped cottage planned with layout and built from the plan."""
+from buildex import Block, Volume, layout, place_blocks, region
+
+house = layout.Part("house", axis="z", dx=14, dy=5, group=True)   # an L: its box has an empty corner
+hall = house.add("hall", dz=6, pad={"sides": 1, "down": 1})
+kitchen = house.add("kitchen", dx=7, dz=6, pad={"sides": 1, "down": 1})
+table = kitchen.add("table", dx=3, dy=1, dz=2, align={"x": "center", "z": "center"})
+plan = house.solve()
+
+front = layout.Part("front", axis="x")                # a second plan, on the hall's north wall
+front.add_space()
+door = front.add("door", dx=2, dy=2, align={"y": 1})
+front.add_space()
+entrance = front.solve(on=plan[hall].box.face("north"))
+
+
+def fill(positions, block):
+    place_blocks(Block(block).record(*p) for p in positions)
+
+
+with region(plan[house].volume):                      # the L, not its bounding box
+    fill(plan[hall].shell - entrance[door].box, "stone_bricks")    # walls and floor, no doorway
+    fill(plan[kitchen].shell, "stone_bricks")
+    fill(plan[table].box, "oak_planks")
+    free_floor = plan[kitchen].inner.floor() - Volume(*(c.box for c in plan[kitchen].children))
+    print(len(free_floor), "free floor positions in the kitchen")      # 14
+```
+
+- `Volume(*node.gaps)` is every partition between a node's children, for example the posts between the bays of a row.
+- `plan[house].volume.layer(y)` is the L-shaped slice at height `y`; `layer.expanded(1, 0, 1) - layer` is the ring of eaves around it.
+- `Volume(*(c.box for c in node.children))` raises `TypeError` when a child solved to no positions (its `.box` is `None`); use `c.volume` to include such children.
+
 ## Errors
 
 All Buildex errors derive from `BuildexError`. Messages name the bad value and the valid choices.
@@ -457,9 +717,10 @@ All Buildex errors derive from `BuildexError`. Messages name the bad value and t
 | `MaskError` | A placement rejected by a `mask(..., violation="error")`. |
 | `LimitError` | More than 2,000,000 unique placed positions or 2,000,000 unique reads in a run; a schematic over 2,000,000 blocks. |
 | `FileError` (also `ValueError`) | A schematic path that does not end in `.schem`, an unreadable or invalid file, an existing file without `overwrite=True`, a missing parent folder. |
+| `LayoutError` (also `ValueError`) | `solve()` found problems in a layout plan (`.problems` lists them), or a layout argument has a bad value: a name with `/`, an unknown axis, side or pad side. |
 | `PluginError` | The plugin answered a request with an error. `.code` is its snake_case code (for example `world_not_found`), `.message` its sentence, `.error` the whole error object. |
 
-Plain `TypeError` and `ValueError` come from argument checks: non-`int` coordinates, positions outside the world height, a bad `violation`, axis or family name.
+Plain `TypeError` and `ValueError` come from argument checks: non-`int` coordinates, positions outside the world height, a bad `violation`, axis or family name, an operand of a set operation that is not a `Volume`, a `y` outside `Volume.layer`.
 
 ## Limits
 

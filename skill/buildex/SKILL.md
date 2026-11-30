@@ -39,7 +39,7 @@ Check, in order:
 
 1. **Find the site.** Ask the user, or use `buildex players` (where the player stands and the block they look at), `buildex region list` (boxes the player named), and `buildex capture` plus `buildex picture` of the area. Decide the origin and the box the build will occupy.
 2. **Picture the site before building.** `buildex capture site-before --box ...` then `buildex picture site-before --views iso-ne,top`. Look at the pictures (open the PNG files with the Read tool). Note the ground height and what is already there.
-3. **Write the script in a file.** You decide the shape, proportions, materials and details; the API only does bookkeeping (validation, offsets, boxes, masks, copies, connection updates). Use `region(...)` to keep placements inside the planned box and `mask(...)` to avoid overwriting what should stay. Put tunable sizes behind `argparse` so you can rerun with new values.
+3. **Write the script in a file.** You decide the shape, proportions, materials and details; the API only does bookkeeping (validation, offsets, boxes and volumes, layout plans, masks, copies, connection updates). Use `region(...)` to keep placements inside the planned box or volume and `mask(...)` to avoid overwriting what should stay. Put tunable sizes behind `argparse` so you can rerun with new values.
 4. **Run it.** `buildex run house.py --origin X Y Z`. Read the output: `placed`, `replaced`, the `box` of changed cells and the `palette`. Check that the box is where you meant and that `replaced` is not unexpectedly large (it counts non-air blocks you overwrote).
 5. **Look at it.** A successful run only means the blocks were written. It says nothing about whether the build looks right or matches what the user asked for. Capture a tight box around the build and picture it from several views (below), and look at every picture. To see it as the player sees it, render from their own view: `--eye <their eye> --yaw <their yaw> --pitch <their pitch>`, with the numbers from `buildex players`.
 6. **Refine.** To change the design, `buildex undo`, edit the script, and run it again. For small additions, a second script on top is fine. Capture again under a new name and compare with the earlier pictures. Repeat until it looks right.
@@ -77,6 +77,8 @@ $ buildex run room.py --origin 120 64 -30 -- --width 7
 - Arguments after `--` are the script's `sys.argv[1:]`. The script's folder is on `sys.path`, so shared helpers can live in modules next to it.
 - `Block("oak_stairs", facing="north")` validates against the server's block list and fills default properties; mistakes raise `BlockError` naming the valid values.
 - Without `with update():`, blocks are placed exactly as written: fences do not connect, and stairs do not form corners.
+- `Box` is one box; a `Volume` is any set of positions, built with `|`, `&`, `-` and `^` (`room - room.expanded(-1)` is the shell, `wall - door` the wall without its doorway). `region(volume)` guards an L-shaped footprint instead of its bounding box.
+- For a build of several parts (floors, rooms, bays, a facade), plan the boxes with `buildex.layout`: describe a tree of parts, state the relations it must keep with `require` (the stair under the stair hall, two floors level), and `solve()` returns a `Box` for every part or raises `LayoutError` listing what does not fit, with sizes or moves that would. It computes boxes only; whether the build looks right is still decided by looking at pictures.
 - If a block the script read changes before the commit (`error world_changed`), nothing is written; run it again.
 - A run in which every placement already matches the world prints `nothing changed` and makes no checkpoint. A run that places nothing prints `nothing placed`, also without a checkpoint.
 
@@ -168,5 +170,5 @@ buildex picture house-v1 house-v2 --views iso-ne,iso-sw,top
 
 ## Reference files
 
-- [reference/python-api.md](reference/python-api.md): every public name in `buildex` with signatures, the contexts (`offset`, `region`, `mask`, `batch`, `mirror`, `symmetry`, `repeat`, `update`), `Box` helpers, `Banner`/`Head`/`Shelf`/`Bookshelf`/`Sign`, `catalog`, `regions`, `schematics`, errors and limits.
+- [reference/python-api.md](reference/python-api.md): every public name in `buildex` with signatures, the contexts (`offset`, `region`, `mask`, `batch`, `mirror`, `symmetry`, `repeat`, `update`), `Box` helpers, `Volume` set operations, `layout` plans, `Banner`/`Head`/`Shelf`/`Bookshelf`/`Sign`, `catalog`, `regions`, `schematics`, errors and limits.
 - [reference/cli.md](reference/cli.md): every command with flags and real output, including `schematic`, `capture list/remove`, `assets extract`, and the in-game commands.
