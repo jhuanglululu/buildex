@@ -30,7 +30,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.function.BiConsumer;
 import org.bukkit.World;
-import org.enginehub.linbus.format.snbt.LinStringIO;
 import org.enginehub.linbus.stream.LinBinaryIO;
 import org.enginehub.linbus.tree.LinCompoundTag;
 import org.enginehub.linbus.tree.LinRootEntry;
@@ -298,7 +297,7 @@ final class FaweEdits {
         BlockEntityData.Kind kind = BlockEntityData.kind(parsed);
         if (kind == BlockEntityData.Kind.NONE) return null;
         LinCompoundTag nbt = BlockEntityData.place(parsed, kind, Json.GSON.fromJson(written, BlockEntityData.Data.class)).getNbt();
-        return nbt == null ? null : LinStringIO.writeToString(nbt);
+        return nbt == null ? null : SnbtWriter.write(nbt);
     }
 
     private static JsonElement json(BlockEntityData.Data data) { return data == null ? null : Json.GSON.toJsonTree(data); }

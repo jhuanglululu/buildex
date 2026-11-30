@@ -38,6 +38,16 @@ class SignNbtTest {
         assertEquals(json(WRITTEN), Json.GSON.toJsonTree(data));
     }
 
+    /** The text a worktree's sign is made from; Minecraft's parser needs every string quoted. */
+    @Test
+    void emptyAndNumberLikeLinesAreWrittenAsQuotedStrings() {
+        SignData.Sign sign = new SignData.Sign(new SignData.Side(java.util.List.of("", "42", "true", "say \"hi\""), "red", true),
+                SignData.EMPTY_SIDE, false);
+        assertEquals("{\"front_text\":{\"messages\":[\"\",\"42\",\"true\",\"say \\\"hi\\\"\"],\"color\":\"red\",\"has_glowing_text\":1b},"
+                + "\"back_text\":{\"messages\":[\"\",\"\",\"\",\"\"],\"color\":\"black\",\"has_glowing_text\":0b},\"is_waxed\":0b}",
+                SnbtWriter.write(SignNbt.nbt(sign)));
+    }
+
     @Test
     void aStyledOrClickableSignReadsAsPlainText() {
         LinCompoundTag world = snbt("{front_text:{color:\"blue\",has_glowing_text:1b,filtered_messages:[\"f\",\"\",\"\",\"\"],messages:["
