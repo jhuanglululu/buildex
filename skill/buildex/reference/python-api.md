@@ -341,7 +341,7 @@ with repeat(5, 4, 0, 0):                  # five pillars 4 blocks apart
 - Tag names are accepted too: `minecraft:stairs`, `minecraft:fences`, `minecraft:walls`, `minecraft:fence_gates`, `minecraft:bars`.
 - What each default family sets: stairs `shape`; fences and panes/bars the four side booleans; walls the sides (`none`, `low`, `tall` from the block above) and `up`; gates `in_wall`.
 - `existing=False`: never rewrites blocks this run did not place.
-- Rewrites read the neighbours (they become read dependencies of the commit). In a `region` or `mask`, a rewrite outside it is skipped silently, never raised. Inside a `batch`, updates happen when the outermost batch exits.
+- Rewrites read the neighbours (they become read dependencies of the commit). In a `region` or `mask`, a rewrite of a block the world already had is skipped silently when the region or mask rejects it, never raised; blocks the script placed are always rewritten, since their placement already passed. Inside a `batch`, updates happen when the outermost batch exits.
 - Raises `BuildexError` when one placement causes more than 4096 rewrites, and `ValueError` for an unknown family.
 
 ```python

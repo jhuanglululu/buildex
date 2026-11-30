@@ -43,7 +43,8 @@ _updates = []
 _deferred = []
 skipped_mask = 0
 skipped_region = 0
-# update(): world position -> (state, data) before the run's first rewrite there.
+# update(): world position -> (state, data) before the run's first rewrite there, for blocks the
+# script did not place. A staged position absent here was placed by the script.
 _rewritten = {}
 
 
@@ -248,21 +249,24 @@ def stage_rewrite(pos, entry, produced_by, regions, masks):
     """Stage an update() neighbour rewrite with no batch open; returns whether it was staged.
 
     Rewrites are bounded per placement by update() and overall by the staged-position limit.
-    Regions and masks skip a rewrite they reject (counted) and never raise, whatever their
-    violation mode: the script did not ask for that position."""
+    A block the script placed is rewritten whatever the regions and masks say: its placement
+    already passed them, and a mask would otherwise see the placed block, not the world.
+    Elsewhere regions and masks skip a rewrite they reject (counted) and never raise, whatever
+    their violation mode: the script did not ask for that position."""
     global skipped_mask, skipped_region
-    rejection = _rejection(pos, produced_by, regions, masks, False)
-    if rejection == "region":
-        skipped_region += 1
-        return False
-    if rejection == "mask":
-        skipped_mask += 1
-        return False
     level = _levels[0]
-    if pos not in level and len(level) + 1 > MAX_BLOCKS:
-        raise LimitError(f"Placement limit of {MAX_BLOCKS} unique positions exceeded")
-    if pos not in _rewritten:
-        _rewritten[pos] = level[pos] if pos in level else read_world(pos)
+    if pos not in level or pos in _rewritten:
+        rejection = _rejection(pos, produced_by, regions, masks, False)
+        if rejection == "region":
+            skipped_region += 1
+            return False
+        if rejection == "mask":
+            skipped_mask += 1
+            return False
+    if pos not in level:
+        if len(level) + 1 > MAX_BLOCKS:
+            raise LimitError(f"Placement limit of {MAX_BLOCKS} unique positions exceeded")
+        _rewritten[pos] = read_world(pos)
     level[pos] = entry
     return True
 

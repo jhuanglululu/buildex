@@ -106,6 +106,23 @@ def test_update_defaults_and_named_families(plugin, run):
     assert cells[(100, 64, -10)] == fence.format("false", "false", "false")
 
 
+def test_update_in_a_mask_rewrites_placed_blocks_but_not_rejected_world_blocks(plugin, run):
+    plugin.world[(100, 64, -21)] = "minecraft:oak_fence"
+    status = run("""
+        from buildex import place_block, update, mask
+        with mask(lambda x, y, z, block: block.is_air), update():
+            place_block(0, 0, 0, "oak_fence")
+            place_block(0, 0, 1, "oak_fence")
+    """, *ORIGIN)
+    assert status == 0
+    commit = plugin.commits[0]
+    cells = {(x, y, z): commit["states"][i] for x, y, z, i in commit["cells"]}
+    fence = "minecraft:oak_fence[east=false,north={},south={},waterlogged=false,west=false]"
+    # The first fence connects to the second, placed after it, though the mask rejects fences.
+    assert cells == {(100, 64, -20): fence.format("true", "true"),
+                     (100, 64, -19): fence.format("true", "false")}
+
+
 def test_plugin_error_surfaces_code_and_message(plugin, run, capsys):
     status = run("""
         from buildex import place_block
