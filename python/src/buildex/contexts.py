@@ -3,14 +3,14 @@ from collections import OrderedDict
 from contextlib import contextmanager
 
 from . import _core
-from ._region import Box
+from ._region import Box, Volume
 
 
 @contextmanager
 def offset(x, y, z):
-    """Shift the frame for every read, placement, Box and mask created inside. Offsets stack.
+    """Shift the frame for every read, placement, Volume and mask created inside. Offsets stack.
 
-    A Box keeps the frame it was created in after the offset exits or another is entered."""
+    A Volume keeps the frame it was created in after the offset exits or another is entered."""
     _core._offsets.append((_core.check_int(x, "x"), _core.check_int(y, "y"), _core.check_int(z, "z")))
     try:
         yield
@@ -19,20 +19,19 @@ def offset(x, y, z):
 
 
 class _RegionContext:
-    def __init__(self, box, violation):
+    def __init__(self, volume, violation):
         if violation not in ("error", "skip"):
             raise ValueError("violation must be 'error' or 'skip'")
-        self.box = box
+        self.volume = volume
         self.violation = violation
         self._entry = None
 
     def __enter__(self):
-        # The box's own frame, not the one active here: a Box made outside an offset
-        # and opened inside it guards the box it was made for.
-        lo, hi = self.box._world()
-        self._entry = (lo, hi, self.violation, len(_core._copies))
+        # The volume's own frame, not the one active here: a Volume made outside an offset
+        # and opened inside it guards the positions it was made for.
+        self._entry = (self.volume._world(), self.violation, len(_core._copies))
         _core._regions.append(self._entry)
-        return self.box
+        return self.volume
 
     def __exit__(self, *exc):
         _core._regions.remove(self._entry)
@@ -40,16 +39,17 @@ class _RegionContext:
 
 
 def region(*corners, violation="error"):
-    """with region(x1, y1, z1, x2, y2, z2) or region(Box): placements outside raise (or skip).
+    """with region(x1, y1, z1, x2, y2, z2) or region(volume): placements outside raise (or skip).
 
-    Six integers are in the current frame; a Box is in the frame it was created in."""
-    if len(corners) == 1 and isinstance(corners[0], Box):
-        box = corners[0]
+    Six integers are a box in the current frame; a Volume (a Box included) is in the frame it
+    was created in. An empty Volume rejects every placement."""
+    if len(corners) == 1 and isinstance(corners[0], Volume):
+        volume = corners[0]
     elif len(corners) == 6:
-        box = Box(*corners)
+        volume = Box(*corners)
     else:
-        raise TypeError("region takes six integers or a Box")
-    return _RegionContext(box, violation)
+        raise TypeError("region takes six integers or a Volume")
+    return _RegionContext(volume, violation)
 
 
 @contextmanager

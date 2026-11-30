@@ -36,7 +36,7 @@ _sections = OrderedDict()
 _interned = {}
 # Active contexts.
 _copies = []       # list of transform callables (world pos, block) -> [(pos, block)]
-_regions = []      # list of (min, max, violation, copy_depth)
+_regions = []      # list of (world boxes as ((min, max), ...), violation, copy_depth)
 _masks = []        # list of (predicate, violation)
 # update(): stack of active settings, and per open batch the placements to settle on exit.
 _updates = []
@@ -189,20 +189,30 @@ def read_world(pos):
     return entry
 
 
+def _described(boxes):
+    """A region's world boxes for an error message, in the current frame."""
+    if not boxes:
+        return "an empty region"
+    if len(boxes) == 1:
+        (lo, hi), = boxes
+        return f"region {to_local(lo)}-{to_local(hi)}"
+    lo = tuple(min(b[0][a] for b in boxes) for a in range(3))
+    hi = tuple(max(b[1][a] for b in boxes) for a in range(3))
+    return f"region of {len(boxes)} boxes within {to_local(lo)}-{to_local(hi)}"
+
+
 def _rejection(pos, produced_by, regions, masks, raising):
     """Return None when regions and masks admit a position, else "region" or "mask".
 
     With raising, a rejection by an error-mode region or mask raises instead."""
     from .blocks import Block
-    for rmin, rmax, violation, depth in regions:
+    for boxes, violation, depth in regions:
         if any(i < depth for i in produced_by):
             continue
-        if not (rmin[0] <= pos[0] <= rmax[0] and rmin[1] <= pos[1] <= rmax[1]
-                and rmin[2] <= pos[2] <= rmax[2]):
+        if not any(lo[0] <= pos[0] <= hi[0] and lo[1] <= pos[1] <= hi[1]
+                   and lo[2] <= pos[2] <= hi[2] for lo, hi in boxes):
             if raising and violation == "error":
-                lo, hi = to_local(rmin), to_local(rmax)
-                raise RegionError(
-                    f"place_block{to_local(pos)} is outside region {lo}-{hi}")
+                raise RegionError(f"place_block{to_local(pos)} is outside {_described(boxes)}")
             return "region"
     for predicate, violation in masks:
         state, data = read_world(pos)

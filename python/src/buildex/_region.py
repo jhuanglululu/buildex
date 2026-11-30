@@ -1,5 +1,10 @@
-"""Inclusive axis-aligned boxes. A box keeps the frame it was created in, so it names the same
-world positions whatever offsets are active when it is used."""
+"""Volumes and boxes. A Volume is any set of positions; a Box is a Volume that is one inclusive
+axis-aligned box. Both keep the frame they were created in, so they name the same world
+positions whatever offsets are active when they are used.
+
+A volume is stored as disjoint boxes in canonical form: the same set of positions always gives
+the same boxes. Operations work on the boxes, so they cost by the number of boxes, not by the
+number of positions."""
 from . import _core
 
 # Side name -> (axis index, +1 for the max side or -1 for the min side). North is -z, east is +x.
@@ -28,36 +33,397 @@ def _point(p, what):
             _core.check_int(z, what + " z"))
 
 
-class Box:
+# Box lists ----------------------------------------------------------------------------------
+# A part is (lo, hi): two (x, y, z) tuples, lo <= hi on every axis, both corners inclusive.
+
+def _moved(parts, delta):
+    """Parts shifted by delta."""
+    if not any(delta):
+        return parts
+    return tuple((tuple(n + d for n, d in zip(lo, delta)), tuple(n + d for n, d in zip(hi, delta)))
+                 for lo, hi in parts)
+
+
+def _combine(operands, keep):
+    """Canonical parts of the positions where keep(memberships) is true.
+
+    operands is a list of part lists in one frame; memberships is a tuple of booleans, one per
+    operand. keep(all False) must be False. The positions are cut into a grid along every box
+    side; each grid cell is wholly inside or outside each operand."""
+    every = [part for parts in operands for part in parts]
+    if not every:
+        return ()
+    cuts = [sorted({lo[a] for lo, _ in every} | {hi[a] + 1 for _, hi in every}) for a in range(3)]
+    index = [{c: i for i, c in enumerate(axis)} for axis in cuts]
+    found = {}
+    for which, parts in enumerate(operands):
+        for lo, hi in parts:
+            ranges = [range(index[a][lo[a]], index[a][hi[a] + 1]) for a in range(3)]
+            for i in ranges[0]:
+                for j in ranges[1]:
+                    for k in ranges[2]:
+                        found.setdefault((i, j, k), set()).add(which)
+    count = len(operands)
+    cells = {cell for cell, inside in found.items()
+             if keep(tuple(n in inside for n in range(count)))}
+    return _canonical(cells, cuts)
+
+
+def _canonical(cells, cuts):
+    """The canonical parts of a set of grid cells.
+
+    First the grid is reduced to the cuts the set itself has: a cut stays only where the slices
+    on its two sides differ, so the grid depends on the positions and not on how they were built.
+    Then cells are joined into boxes in a fixed order: from the lowest y, then z, then x, each box
+    is grown along x, then z, then y as far as unused cells allow."""
+    for axis in range(3):
+        cells, cuts[axis] = _reduced(cells, cuts[axis], axis)
+    used = set()
+    parts = []
+    for cell in sorted(cells, key=lambda c: (c[1], c[2], c[0])):
+        if cell in used:
+            continue
+        i0, j0, k0 = cell
+        i1 = i0
+        while (i1 + 1, j0, k0) in cells and (i1 + 1, j0, k0) not in used:
+            i1 += 1
+        k1 = k0
+        while all((i, j0, k1 + 1) in cells and (i, j0, k1 + 1) not in used
+                  for i in range(i0, i1 + 1)):
+            k1 += 1
+        j1 = j0
+        while all((i, j1 + 1, k) in cells and (i, j1 + 1, k) not in used
+                  for i in range(i0, i1 + 1) for k in range(k0, k1 + 1)):
+            j1 += 1
+        used.update((i, j, k) for i in range(i0, i1 + 1) for j in range(j0, j1 + 1)
+                    for k in range(k0, k1 + 1))
+        xs, ys, zs = cuts
+        parts.append(((xs[i0], ys[j0], zs[k0]), (xs[i1 + 1] - 1, ys[j1 + 1] - 1, zs[k1 + 1] - 1)))
+    return tuple(parts)
+
+
+def _reduced(cells, cuts, axis):
+    """Cells and cuts with every cut on axis removed whose two sides hold the same cells."""
+    slices = {}
+    for cell in cells:
+        slices.setdefault(cell[axis], set()).add(cell[:axis] + cell[axis + 1:])
+    empty = frozenset()
+    # The cells of every slice, with an empty slice before the first and after the last.
+    signature = [empty] + [frozenset(slices.get(i, empty)) for i in range(len(cuts) - 1)] + [empty]
+    kept = [c for i, c in enumerate(cuts) if signature[i] != signature[i + 1]]
+    # Slice i of the old grid becomes slice (number of kept cuts at or below cuts[i]) - 1.
+    renumber, position = [], -1
+    kept_set = set(kept)
+    for i in range(len(cuts) - 1):
+        if cuts[i] in kept_set:
+            position += 1
+        renumber.append(position)
+    moved = set()
+    for cell in cells:
+        cell = list(cell)
+        cell[axis] = renumber[cell[axis]]
+        moved.add(tuple(cell))
+    return moved, kept
+
+
+def _bounds_of(parts):
+    return (tuple(min(lo[a] for lo, _ in parts) for a in range(3)),
+            tuple(max(hi[a] for _, hi in parts) for a in range(3)))
+
+
+def _make(parts, frame):
+    """A Box when parts is exactly one box, else a plain Volume. parts must be canonical."""
+    if len(parts) == 1:
+        (lo, hi), = parts
+        return Box._of(lo, hi, frame)
+    volume = object.__new__(Volume)
+    volume._parts = tuple(parts)
+    volume._frame = frame
+    return volume
+
+
+def _turn(turns, around):
+    """(turns % 4, doubled around x, doubled around z) for rotated(), checked."""
+    turns = _core.check_int(turns, "turns") % 4
+    if not isinstance(around, (tuple, list)) or len(around) not in (2, 3):
+        raise TypeError("around must be (x, z) or (x, y, z)")
+    cx2, cz2 = _doubled(around[0], "around x"), _doubled(around[-1], "around z")
+    # A quarter turn about a centre with one integer and one half coordinate moves every block
+    # centre between blocks.
+    if turns % 2 and (cx2 + cz2) % 2:
+        raise ValueError("around must be two integers or two halves (n.5) for a quarter turn")
+    return turns, cx2, cz2
+
+
+def _sides(amounts, sides):
+    """(north, south, east, west, up, down) from expanded() arguments."""
+    named = any(n is not None for n in sides.values())
+    if len(amounts) == 1:
+        amounts = amounts * 3
+    if (len(amounts) == 3) == named or len(amounts) not in (0, 3):
+        raise TypeError("expanded takes n, (x, y, z) or named sides")
+    if amounts:
+        x, y, z = (_core.check_int(n, what) for n, what in zip(amounts, "xyz"))
+        return z, z, x, x, y, y
+    return tuple(0 if sides[name] is None else _core.check_int(sides[name], name)
+                 for name in ("north", "south", "east", "west", "up", "down"))
+
+
+class Volume:
+    """Volume(*parts): the union of any Volumes. Volume() is empty.
+
+    A volume is in the frame of its first part, or in the frame active at creation when it has
+    none. A result that is exactly one box is a Box; any other result, including the empty one,
+    is a plain Volume."""
+    __slots__ = ("_parts", "_frame")
+
+    def __new__(cls, *parts):
+        for part in parts:
+            if not isinstance(part, Volume):
+                raise TypeError(f"Volume takes Volumes, got {type(part).__name__}")
+        frame = parts[0]._frame if parts else _core.frame_offset()
+        return _make(_combine([p._in(frame) for p in parts], any), frame)
+
+    # Frames ---------------------------------------------------------------------------------
+
+    def _in(self, frame):
+        """This volume's parts in another frame."""
+        return _moved(self._parts, tuple(ours - theirs for ours, theirs in zip(self._frame, frame)))
+
+    def _world(self):
+        """The parts in world coordinates."""
+        return _moved(self._parts, self._frame)
+
+    def _check(self, others, what):
+        for other in others:
+            if not isinstance(other, Volume):
+                raise TypeError(f"{what} takes Volumes, got {type(other).__name__}")
+        return [self._parts] + [other._in(self._frame) for other in others]
+
+    def _same_frame(self, parts):
+        return _make(parts, self._frame)
+
+    # Set operations -------------------------------------------------------------------------
+
+    def union(self, *others):
+        """Positions in this volume or any of the others."""
+        return self._same_frame(_combine(self._check(others, "union"), any))
+
+    def intersection(self, *others):
+        """Positions in this volume and in every one of the others."""
+        return self._same_frame(_combine(self._check(others, "intersection"), all))
+
+    def difference(self, *others):
+        """Positions in this volume and in none of the others."""
+        return self._same_frame(_combine(self._check(others, "difference"),
+                                         lambda inside: inside[0] and not any(inside[1:])))
+
+    def __or__(self, other):
+        return self.union(other) if isinstance(other, Volume) else NotImplemented
+
+    def __and__(self, other):
+        return self.intersection(other) if isinstance(other, Volume) else NotImplemented
+
+    def __sub__(self, other):
+        return self.difference(other) if isinstance(other, Volume) else NotImplemented
+
+    def __xor__(self, other):
+        if not isinstance(other, Volume):
+            return NotImplemented
+        return self._same_frame(_combine(self._check((other,), "^"),
+                                         lambda inside: inside[0] != inside[1]))
+
+    # Members --------------------------------------------------------------------------------
+
+    @property
+    def boxes(self):
+        """Disjoint Boxes that together cover the volume. The same volume gives the same list."""
+        return [Box._of(lo, hi, self._frame) for lo, hi in self._parts]
+
+    @property
+    def bounds(self):
+        """The smallest Box holding the volume; None when it is empty."""
+        if not self._parts:
+            return None
+        return Box._of(*_bounds_of(self._parts), self._frame)
+
+    def __len__(self):
+        return sum((hi[0] - lo[0] + 1) * (hi[1] - lo[1] + 1) * (hi[2] - lo[2] + 1)
+                   for lo, hi in self._parts)
+
+    def __bool__(self):
+        return bool(self._parts)
+
+    def contains(self, x, y=None, z=None):
+        """contains(x, y, z) for a position or contains(volume) for a whole Volume."""
+        if y is None and z is None and isinstance(x, Volume):
+            return not x.difference(self)
+        if y is None or z is None:
+            raise TypeError("contains takes x, y, z or a Volume")
+        return any(lo[0] <= x <= hi[0] and lo[1] <= y <= hi[1] and lo[2] <= z <= hi[2]
+                   for lo, hi in self._parts)
+
+    def __contains__(self, position):
+        if isinstance(position, Volume):
+            raise TypeError("'in' takes a position; use contains() for a whole Volume")
+        return self.contains(*_point(position, "position"))
+
+    def overlaps(self, other):
+        """True when the two volumes share a position."""
+        if not isinstance(other, Volume):
+            raise TypeError(f"overlaps takes a Volume, got {type(other).__name__}")
+        return bool(self.intersection(other))
+
+    def positions(self):
+        """Every position, x fastest, then z, then y."""
+        parts = self._parts
+        if not parts:
+            return
+        (_, y0, _), (_, y1, _) = _bounds_of(parts)
+        for y in range(y0, y1 + 1):
+            level = [p for p in parts if p[0][1] <= y <= p[1][1]]
+            if not level:
+                continue
+            for z in range(min(lo[2] for lo, _ in level), max(hi[2] for _, hi in level) + 1):
+                for x0, x1 in sorted((lo[0], hi[0]) for lo, hi in level if lo[2] <= z <= hi[2]):
+                    for x in range(x0, x1 + 1):
+                        yield (x, y, z)
+
+    def __iter__(self):
+        return self.positions()
+
+    def blocks(self):
+        """Records of every position, read in this volume's frame, with its coordinates."""
+        from .api import get_blocks
+        delta = tuple(ours - now for ours, now in zip(self._frame, _core.frame_offset()))
+        records = get_blocks((x + delta[0], y + delta[1], z + delta[2])
+                             for x, y, z in self.positions())
+        if any(delta):
+            for record, (x, y, z) in zip(records, self.positions()):
+                record.update(x=x, y=y, z=z)
+        return records
+
+    def shifted(self, dx, dy, dz):
+        delta = (_core.check_int(dx, "dx"), _core.check_int(dy, "dy"), _core.check_int(dz, "dz"))
+        return self._same_frame(_moved(self._parts, delta))
+
+    def expanded(self, *amounts, north=None, south=None, east=None, west=None, up=None,
+                 down=None):
+        """expanded(n) on every side, expanded(x, y, z) per axis on both sides, or per named
+        side (north is -z, east is +x, up is +y). Growing adds every position within the
+        amounts of the volume; shrinking (negative amounts) removes every position within the
+        amounts of the outside. Growing is applied before shrinking."""
+        n, s, e, w, u, d = _sides(amounts, dict(north=north, south=south, east=east, west=west,
+                                                up=up, down=down))
+        grow = [max(v, 0) for v in (n, s, e, w, u, d)]
+        cut = [max(-v, 0) for v in (n, s, e, w, u, d)]
+        gn, gs, ge, gw, gu, gd = grow
+        parts = _combine([[((lo[0] - gw, lo[1] - gd, lo[2] - gn),
+                            (hi[0] + ge, hi[1] + gu, hi[2] + gs)) for lo, hi in self._parts]], any)
+        if parts and any(cut):
+            cn, cs, ce, cw, cu, cd = cut
+            reach = max(cut)
+            lo, hi = _bounds_of(parts)
+            around = ((tuple(v - reach for v in lo), tuple(v + reach for v in hi)),)
+            outside = _combine([around, parts], lambda inside: inside[0] and not inside[1])
+            # A position is removed when an outside position lies within the amounts on a
+            # shrinking side, so the outside grows by each amount toward the opposite side.
+            near = [((lo[0] - ce, lo[1] - cu, lo[2] - cs), (hi[0] + cw, hi[1] + cd, hi[2] + cn))
+                    for lo, hi in outside]
+            parts = _combine([parts, near], lambda inside: inside[0] and not inside[1])
+        return self._same_frame(parts)
+
+    def rotated(self, turns, around=(0, 0)):
+        """Rotate by 90-degree clockwise steps about the vertical axis through around=(x, z),
+        mapping positions like the records helper rotated(). The two coordinates must both be
+        integers or both halves (n.5); with one of each, odd turns land between blocks and raise
+        ValueError. An (x, y, z) around also works; y is ignored."""
+        turns, cx2, cz2 = _turn(turns, around)
+        parts = []
+        for lo, hi in self._parts:
+            corners = []
+            for x, z in ((lo[0], lo[2]), (hi[0], hi[2])):
+                dx2, dz2 = 2 * x - cx2, 2 * z - cz2
+                for _ in range(turns):
+                    dx2, dz2 = -dz2, dx2
+                corners.append(((cx2 + dx2) // 2, (cz2 + dz2) // 2))
+            (ax, az), (bx, bz) = corners
+            parts.append(((min(ax, bx), lo[1], min(az, bz)), (max(ax, bx), hi[1], max(az, bz))))
+        return self._same_frame(_combine([parts], any))
+
+    def mirrored(self, axis, at=0):
+        """Mirror across the plane axis=at ("x" or "z"); at is an integer or a half (n.5)."""
+        if axis not in ("x", "z"):
+            raise ValueError("axis must be 'x' or 'z'")
+        at2 = _doubled(at, "at")
+        index = 0 if axis == "x" else 2
+        parts = []
+        for lo, hi in self._parts:
+            lo, hi = list(lo), list(hi)
+            lo[index], hi[index] = at2 - hi[index], at2 - lo[index]
+            parts.append((tuple(lo), tuple(hi)))
+        return self._same_frame(_combine([parts], any))
+
+    def layer(self, y):
+        """The one-block-thick slice at height y, which must be inside .bounds."""
+        bounds = self.bounds
+        if bounds is None or not bounds.min[1] <= _core.check_int(y, "y") <= bounds.max[1]:
+            raise ValueError(f"y={y} is outside {self!r}")
+        return self._same_frame(_combine([[((lo[0], y, lo[2]), (hi[0], y, hi[2]))
+                                           for lo, hi in self._parts if lo[1] <= y <= hi[1]]], any))
+
+    def layers(self):
+        """Every layer, bottom to top."""
+        bounds = self.bounds
+        if bounds is None:
+            return []
+        return [self.layer(y) for y in range(bounds.min[1], bounds.max[1] + 1)]
+
+    def __eq__(self, other):
+        """Equal when both name the same world positions."""
+        return isinstance(other, Volume) and self._world() == other._world()
+
+    def __hash__(self):
+        return hash(self._world())
+
+    def __reduce__(self):
+        # For copy and pickle: the constructors take corners or volumes, not the stored parts.
+        return _make, (self._parts, self._frame)
+
+    def __repr__(self):
+        return f"Volume({', '.join(repr(box) for box in self.boxes)})"
+
+
+class Box(Volume):
     """Box(x1, y1, z1, x2, y2, z2): any two corners, normalized to an inclusive box.
 
     The coordinates are in the frame active at creation, and the box records that frame.
     Boxes derived from it stay in its frame, wherever they are derived."""
-    __slots__ = ("min", "max", "_frame")
+    __slots__ = ("min", "max")
 
-    def __init__(self, x1, y1, z1, x2, y2, z2):
+    def __new__(cls, x1, y1, z1, x2, y2, z2):
         a = tuple(_core.check_int(n, name) for n, name in ((x1, "x1"), (y1, "y1"), (z1, "z1")))
         b = tuple(_core.check_int(n, name) for n, name in ((x2, "x2"), (y2, "y2"), (z2, "z2")))
-        self.min = tuple(min(p, q) for p, q in zip(a, b))
-        self.max = tuple(max(p, q) for p, q in zip(a, b))
-        # World position of this box's (0, 0, 0).
-        self._frame = _core.frame_offset()
+        return cls._of(tuple(min(p, q) for p, q in zip(a, b)),
+                       tuple(max(p, q) for p, q in zip(a, b)), _core.frame_offset())
+
+    @classmethod
+    def _of(cls, lo, hi, frame):
+        """A Box from normalized corners in a frame. The frame is the world position of the
+        box's (0, 0, 0)."""
+        box = object.__new__(cls)
+        box.min, box.max, box._frame = lo, hi, frame
+        return box
+
+    @property
+    def _parts(self):
+        return ((self.min, self.max),)
 
     def _derived(self, *corners):
         """A Box from corners in this box's frame, whatever frame is active."""
         made = Box(*corners)
         made._frame = self._frame
         return made
-
-    def _world(self):
-        return (tuple(n + f for n, f in zip(self.min, self._frame)),
-                tuple(n + f for n, f in zip(self.max, self._frame)))
-
-    def _corners_of(self, other):
-        """Another box's (min, max) in this box's frame."""
-        delta = tuple(theirs - ours for theirs, ours in zip(other._frame, self._frame))
-        return (tuple(n + d for n, d in zip(other.min, delta)),
-                tuple(n + d for n, d in zip(other.max, delta)))
 
     @classmethod
     def from_corners(cls, a, b):
@@ -75,6 +441,14 @@ class Box:
         return cls(*lo, *hi)
 
     @property
+    def boxes(self):
+        return [self]
+
+    @property
+    def bounds(self):
+        return self
+
+    @property
     def size(self):
         return tuple(hi - lo + 1 for lo, hi in zip(self.min, self.max))
 
@@ -83,122 +457,39 @@ class Box:
         """Middle of the box as floats; n.5 when a side has an even length."""
         return tuple((lo + hi) / 2 for lo, hi in zip(self.min, self.max))
 
-    @property
-    def volume(self):
-        x, y, z = self.size
-        return x * y * z
-
-    def __len__(self):
-        return self.volume
-
     def contains(self, x, y=None, z=None):
-        """contains(x, y, z) for a position or contains(box) for a whole box."""
-        if y is None and z is None and isinstance(x, Box):
+        """contains(x, y, z) for a position or contains(volume) for a whole Volume."""
+        if y is None and z is None and isinstance(x, Volume):
+            if not x:
+                return True
+            bounds = x.bounds
             return all(lo <= a and b <= hi for a, b, lo, hi
-                       in zip(*self._corners_of(x), self.min, self.max))
+                       in zip(*bounds._in(self._frame)[0], self.min, self.max))
         if y is None or z is None:
-            raise TypeError("contains takes x, y, z or a Box")
+            raise TypeError("contains takes x, y, z or a Volume")
         return all(lo <= n <= hi for n, lo, hi in zip((x, y, z), self.min, self.max))
-
-    def overlaps(self, other):
-        return self.intersection(other) is not None
-
-    def intersection(self, other):
-        """The shared box, or None when the boxes are disjoint."""
-        if not isinstance(other, Box):
-            raise TypeError("intersection takes a Box")
-        other_min, other_max = self._corners_of(other)
-        lo = [max(a, b) for a, b in zip(self.min, other_min)]
-        hi = [min(a, b) for a, b in zip(self.max, other_max)]
-        if any(l > h for l, h in zip(lo, hi)):
-            return None
-        return self._derived(*lo, *hi)
 
     def bounding(self, other):
         """Smallest box holding both boxes."""
         if not isinstance(other, Box):
             raise TypeError("bounding takes a Box")
-        other_min, other_max = self._corners_of(other)
+        (other_min, other_max), = other._in(self._frame)
         return self._derived(*(min(a, b) for a, b in zip(self.min, other_min)),
                              *(max(a, b) for a, b in zip(self.max, other_max)))
-
-    def positions(self):
-        """Every position, x fastest, then z, then y."""
-        (x0, y0, z0), (x1, y1, z1) = self.min, self.max
-        for y in range(y0, y1 + 1):
-            for z in range(z0, z1 + 1):
-                for x in range(x0, x1 + 1):
-                    yield (x, y, z)
-
-    def shifted(self, dx, dy, dz):
-        (x0, y0, z0), (x1, y1, z1) = self.min, self.max
-        return self._derived(x0 + dx, y0 + dy, z0 + dz, x1 + dx, y1 + dy, z1 + dz)
 
     def expanded(self, *amounts, north=None, south=None, east=None, west=None, up=None,
                  down=None):
         """expanded(n) on every side, expanded(x, y, z) per axis on both sides, or per named
-        side (north is -z, east is +x, up is +y). Negative amounts shrink."""
-        sides = dict(north=north, south=south, east=east, west=west, up=up, down=down)
-        named = any(n is not None for n in sides.values())
-        if len(amounts) == 1:
-            amounts = amounts * 3
-        if (len(amounts) == 3) == named or len(amounts) not in (0, 3):
-            raise TypeError("expanded takes n, (x, y, z) or named sides")
-        if amounts:
-            x, y, z = (_core.check_int(n, what) for n, what in zip(amounts, "xyz"))
-            north = south = z
-            east = west = x
-            up = down = y
-        else:
-            north, south, east, west, up, down = (
-                0 if n is None else _core.check_int(n, name) for name, n in sides.items())
+        side (north is -z, east is +x, up is +y). Negative amounts shrink; shrinking to nothing
+        gives the empty Volume."""
+        n, s, e, w, u, d = _sides(amounts, dict(north=north, south=south, east=east, west=west,
+                                                up=up, down=down))
         (x0, y0, z0), (x1, y1, z1) = self.min, self.max
-        lo = (x0 - west, y0 - down, z0 - north)
-        hi = (x1 + east, y1 + up, z1 + south)
+        lo = (x0 - w, y0 - d, z0 - n)
+        hi = (x1 + e, y1 + u, z1 + s)
         if any(l > h for l, h in zip(lo, hi)):
-            raise ValueError("Box shrinks to nothing")
+            return _make((), self._frame)
         return self._derived(*lo, *hi)
-
-    def rotated(self, turns, around=(0, 0)):
-        """Rotate by 90-degree clockwise steps about the vertical axis through around=(x, z),
-        mapping positions like the records helper rotated(). The two coordinates must both be
-        integers or both halves (n.5); with one of each, odd turns land between blocks and raise
-        ValueError. An (x, y, z) around also works; y is ignored."""
-        turns = _core.check_int(turns, "turns") % 4
-        if not isinstance(around, (tuple, list)) or len(around) not in (2, 3):
-            raise TypeError("around must be (x, z) or (x, y, z)")
-        cx2, cz2 = _doubled(around[0], "around x"), _doubled(around[-1], "around z")
-        corners = []
-        for x, z in ((self.min[0], self.min[2]), (self.max[0], self.max[2])):
-            dx2, dz2 = 2 * x - cx2, 2 * z - cz2
-            for _ in range(turns):
-                dx2, dz2 = -dz2, dx2
-            if (cx2 + dx2) % 2 or (cz2 + dz2) % 2:
-                raise ValueError("around must be two integers or two halves (n.5) "
-                                 "for a quarter turn")
-            corners.append(((cx2 + dx2) // 2, (cz2 + dz2) // 2))
-        (ax, az), (bx, bz) = corners
-        return self._derived(ax, self.min[1], az, bx, self.max[1], bz)
-
-    def mirrored(self, axis, at=0):
-        """Mirror across the plane axis=at ("x" or "z"); at is an integer or a half (n.5)."""
-        if axis not in ("x", "z"):
-            raise ValueError("axis must be 'x' or 'z'")
-        at2 = _doubled(at, "at")
-        index = 0 if axis == "x" else 2
-        lo, hi = list(self.min), list(self.max)
-        lo[index], hi[index] = at2 - self.max[index], at2 - self.min[index]
-        return self._derived(*lo, *hi)
-
-    def layer(self, y):
-        """The one-block-thick slice at height y, which must be inside the box."""
-        if not self.min[1] <= _core.check_int(y, "y") <= self.max[1]:
-            raise ValueError(f"y={y} is outside {self!r}")
-        return self._derived(self.min[0], y, self.min[2], self.max[0], y, self.max[2])
-
-    def layers(self):
-        """Every layer, bottom to top."""
-        return [self.layer(y) for y in range(self.min[1], self.max[1] + 1)]
 
     def column(self, x, z):
         """The full-height column at (x, z), which must be inside the box."""
@@ -256,27 +547,6 @@ class Box:
         point = list(mid)
         point[index] = (self.max if sign > 0 else self.min)[index]
         return tuple(point)
-
-    def blocks(self):
-        from .api import get_blocks
-        # Read in this box's frame; the records carry this box's coordinates.
-        delta = tuple(ours - now for ours, now in zip(self._frame, _core.frame_offset()))
-        records = get_blocks((x + delta[0], y + delta[1], z + delta[2])
-                             for x, y, z in self.positions())
-        if any(delta):
-            for record, (x, y, z) in zip(records, self.positions()):
-                record.update(x=x, y=y, z=z)
-        return records
-
-    def __iter__(self):
-        return self.positions()
-
-    def __eq__(self, other):
-        """Equal when both name the same world box."""
-        return isinstance(other, Box) and self._world() == other._world()
-
-    def __hash__(self):
-        return hash(self._world())
 
     def __repr__(self):
         return f"Box{self.min + self.max}"
