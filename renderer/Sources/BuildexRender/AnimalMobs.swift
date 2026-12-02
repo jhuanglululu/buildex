@@ -1,13 +1,14 @@
 import simd
 
 /// Animals that are not farm animals: wolves, cats, ocelots, foxes, pandas, polar bears,
-/// armadillos, sniffers and frogs, adult and baby, from the 26.3 renderers (`WolfRenderer`,
+/// armadillos, sniffers, frogs, parrots, bees and bats, adult and baby, from the 26.3 renderers (`WolfRenderer`,
 /// `CatRenderer` and the rest) and the `setupAnim` of their models for a mob standing still.
 /// Where a model moves with time, the picture is the pose at age 0 (`ageInTicks` 0).
 enum AnimalMobs {
   static let drawings: [String: (MobContext) throws -> MobDrawing] = [
     "wolf": wolf, "cat": cat, "ocelot": ocelot, "fox": fox, "panda": panda,
     "polar_bear": polarBear, "armadillo": armadillo, "sniffer": sniffer, "frog": frog,
+    "parrot": parrot, "bee": bee, "bat": bat,
   ]
 
   /// LivingEntity.getAgeScale: 0.5 for a baby, 1 for an adult, unless the type sets its own.
@@ -374,6 +375,88 @@ enum AnimalMobs {
       layers: [
         .init(model: MobLayers.frog, texture: texture("frog/frog_\(name ?? "temperate")"))
       ])
+  }
+
+  // ParrotRenderer and ParrotModel: the texture of `Variant` (an id, clamped as the game
+  // clamps it), standing with its wings folded or sitting for `Sitting`. A flying parrot is
+  // drawn standing (the record does not say it flies). A parrot has no baby.
+  static func parrot(_ context: MobContext) throws -> MobDrawing {
+    let variants = ["red_blue", "blue", "green", "yellow_blue", "grey"]
+    let index = min(max(integer(context.data["Variant"]) ?? 0, 0), variants.count - 1)
+    let model = MobLayers.parrot
+    var pose = MobPose()
+    if context.data["Sitting"]?.flag == true {
+      // ParrotModel.prepare for SITTING; the wings keep their folded angle.
+      for part in ["head", "tail", "body", "left_wing", "right_wing", "left_leg", "right_leg"] {
+        pose.add(model, part, at: [0, 1, 0])
+      }
+      pose.add(model, "tail", turn: [.pi / 6, 0, 0])
+      pose.add(model, "left_leg", turn: [1, 0, 0])
+      pose.add(model, "right_leg", turn: [1, 0, 0])
+    }
+    pose.set(model, "head", x: context.look.x, y: context.look.y)
+    pose.set(model, "left_wing", z: -0.0873)
+    pose.set(model, "right_wing", z: 0.0873)
+    return MobDrawing(
+      pose: pose,
+      layers: [.init(model: model, texture: texture("parrot/parrot_\(variants[index])"))])
+  }
+
+  // BeeRenderer and BeeModel: the texture for `angry` and `HasNectar`, the stinger unless
+  // `HasStung`. Drawn flying (the record does not say it stands), as BeeModel poses it at age
+  // 0: wings raised, legs tucked, and unless angry the body bobbed up and tilted.
+  static func bee(_ context: MobContext) throws -> MobDrawing {
+    let baby = context.baby
+    let model = baby ? MobLayers.beeBaby : MobLayers.bee
+    let angry = context.entity.angry == true
+    let nectar = context.data["HasNectar"]?.flag == true
+    var pose = MobPose()
+    if context.data["HasStung"]?.flag == true { pose.hidden.insert("stinger") }
+    let flap: Float = .pi * 0.15
+    let rightWingX = model.part("right_wing")?.turn.x ?? 0
+    pose.set(model, "right_wing", y: 0, z: flap)
+    pose.set(model, "left_wing", x: rightWingX, y: 0, z: -flap)
+    for legs in ["front_legs", "middle_legs", "back_legs"] { pose.set(model, legs, x: .pi / 4) }
+    if !angry {
+      // BeeModel.bobUpAndDown with cos(0) = 1.
+      pose.set(model, "bone", x: 0.1 + .pi * 0.025)
+      pose.add(model, "bone", at: [0, -0.9, 0])
+      pose.set(model, "front_legs", x: -.pi * 0.1 + .pi / 8)
+      pose.set(model, "back_legs", x: -.pi * 0.05 + .pi / 4)
+      if !baby {
+        pose.set(model, "left_antenna", x: .pi * 0.03)
+        pose.set(model, "right_antenna", x: .pi * 0.03)
+      }
+    }
+    let name = "bee/bee" + (angry ? "_angry" : "") + (nectar ? "_nectar" : "") + (baby ? "_baby" : "")
+    return MobDrawing(pose: pose, layers: [.init(model: model, texture: texture(name))])
+  }
+
+  // BatRenderer and BatModel: hanging upside down with folded wings when `BatFlags` has its
+  // resting bit, the head turned by the look; else flying, as the resting and flying
+  // animations pose it at their start.
+  static func bat(_ context: MobContext) throws -> MobDrawing {
+    let model = MobLayers.bat
+    var pose = MobPose()
+    let flags = integer(context.data["BatFlags"]) ?? 0
+    let degrees: Float = .pi / 180
+    if flags & 1 != 0 {
+      pose.add(model, "body", at: [0, -0.5, 0], turn: [180 * degrees, 0, 0])
+      pose.add(model, "head", at: [0, -0.5, 0])
+      pose.set(model, "head", x: .pi, y: context.headYaw * degrees)
+      pose.add(model, "left_wing", at: [0, 0, 1], turn: [0, 10 * degrees, 0])
+      pose.add(model, "right_wing", at: [0, 0, 1], turn: [0, -10 * degrees, 0])
+      pose.add(model, "left_wing_tip", turn: [0, 120 * degrees, 0])
+      pose.add(model, "right_wing_tip", turn: [0, -120 * degrees, 0])
+    } else {
+      pose.add(model, "body", turn: [40 * degrees, 0, 0])
+      pose.add(model, "feet", turn: [10 * degrees, 0, 0])
+      pose.add(model, "left_wing", turn: [0, -85 * degrees, 0])
+      pose.add(model, "right_wing", turn: [0, 85 * degrees, 0])
+      pose.add(model, "left_wing_tip", turn: [0, -10.5 * degrees, 0])
+      pose.add(model, "right_wing_tip", turn: [0, 10.5 * degrees, 0])
+    }
+    return MobDrawing(pose: pose, layers: [.init(model: model, texture: texture("bat/bat"))])
   }
 }
 
