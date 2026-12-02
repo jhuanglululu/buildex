@@ -217,6 +217,52 @@ extension DevelopmentScenes {
           "CHEST": "minecraft:netherite_chestplate",
         ])))
     mobs.append(mob(next(), "skeleton", x: 25.0, z: 12.5))
+    // Row 4: witches, illagers, a ravager ridden by a pillager, vexes and allays.
+    mobs.append(mob(next(), "witch", x: 1.5, z: 17.5))
+    mobs.append(
+      mob(next(), "witch", x: 3.5, z: 17.5, head: 30, extra: worn(["HAND": "minecraft:potion"])))
+    mobs.append(
+      mob(next(), "witch", x: 5.5, z: 17.5, extra: worn(["HAND": "minecraft:glass_bottle"])))
+    mobs.append(
+      mob(next(), "evoker", x: 7.5, z: 17.5, extra: worn(["HAND": "minecraft:totem_of_undying"])))
+    mobs.append(
+      mob(next(), "vindicator", x: 9.5, z: 17.5, head: -25, pitch: 15,
+        extra: worn(["HAND": "minecraft:iron_axe"])))
+    mobs.append(
+      mob(next(), "vindicator", x: 11.5, z: 17.5, extra: worn(["HEAD": "minecraft:white_banner"])))
+    mobs.append(
+      mob(next(), "pillager", x: 13.5, z: 17.5, extra: worn(["HAND": "minecraft:crossbow"])))
+    mobs.append(
+      mob(next(), "pillager", x: 15.5, z: 17.5, head: 30, pitch: -15,
+        extra: worn(["HAND": "minecraft:crossbow"])))
+    mobs.append(mob(next(), "pillager", x: 17.5, z: 17.5))
+    mobs.append(mob(next(), "illusioner", x: 19.5, z: 17.5, extra: worn(["HAND": "minecraft:bow"])))
+    var hidden = mob(next(), "illusioner", x: 21.5, z: 17.5)
+    hidden["invisible"] = true
+    mobs.append(hidden)
+    let ravager = next()
+    let ravagerRider = next()
+    mobs.append(
+      mob(ravager, "ravager", x: 25.5, z: 17.5, yaw: 20, head: 40)
+        .merging(["passengers": [mobID(ravagerRider)]]) { _, new in new })
+    var riding = mob(
+      ravagerRider, "pillager", x: 25.5, z: 17.5, yaw: 20, extra: worn(["HAND": "minecraft:crossbow"]))
+    riding["y"] = 66.9
+    riding["riding"] = true
+    riding["vehicle"] = mobID(ravager)
+    mobs.append(riding)
+    mobs.append(mob(next(), "ravager", x: 30.5, z: 17.5, yaw: -30))
+    var vex = mob(next(), "vex", x: 34.0, z: 17.5, extra: worn(["HAND": "minecraft:iron_sword"]))
+    vex["y"] = 66.0
+    mobs.append(vex)
+    var vexLeft = mob(next(), "vex", x: 35.5, z: 17.5, head: 30, extra: worn(["HAND": "minecraft:iron_sword"]))
+    vexLeft["y"] = 66.0
+    vexLeft["mainArm"] = "LEFT"
+    mobs.append(vexLeft)
+    mobs.append(mob(next(), "allay", x: 37.0, z: 17.5))
+    mobs.append(mob(next(), "allay", x: 38.5, z: 17.5, extra: worn(["HAND": "minecraft:cookie"])))
+    mobs.append(
+      mob(next(), "allay", x: 40.0, z: 17.5, head: -40, extra: worn(["HAND": "minecraft:diamond"])))
     // The giant, at the south end.
     mobs.append(
       mob(
