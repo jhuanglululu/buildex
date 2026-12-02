@@ -45,7 +45,7 @@ enum HumanoidMobs {
       }
       type = key("type") ?? type
       profession = key("profession") ?? profession
-      level = data?["level"]?.number.map { Int($0) } ?? level
+      level = MobContext.whole(data?["level"]?.number, in: 1...5) ?? level
     }
   }
 

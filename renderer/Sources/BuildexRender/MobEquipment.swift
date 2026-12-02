@@ -79,6 +79,15 @@ struct MobHeadTransforms {
 /// `ItemInHandLayer`, `CustomHeadLayer` and `CrossedArmsItemLayer` draw them. Any mob's drawing
 /// can use these: the layers go in `MobDrawing.layers`, the quads in `MobDrawing.held`.
 extension MobContext {
+  /// A whole number read from a capture (untrusted), clamped to `range` without trapping:
+  /// rounded toward zero, nil when absent or not a number (NaN), infinities clamped to the
+  /// range's ends.
+  static func whole(_ value: Float?, in range: ClosedRange<Int>) -> Int? {
+    guard let value, !value.isNaN else { return nil }
+    let clamped = min(max(value, Float(range.lowerBound)), Float(range.upperBound))
+    return min(max(Int(clamped.rounded(.towardZero)), range.lowerBound), range.upperBound)
+  }
+
   /// Whether the mob's main hand is its left (`mainArm` LEFT).
   var leftHanded: Bool { entity.mainArm == "LEFT" }
 
