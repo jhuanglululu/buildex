@@ -6,9 +6,16 @@ enum HumanoidEntityModel {
     var overlay: SIMD2<Float>
   }
 
-  static func quads(_ entity: RenderEntity, data: SNBTValue, assets: VanillaAssets) throws
-    -> [BakedBlockQuad]
-  {
+  static func quads(
+    _ entity: RenderEntity, data: SNBTValue, assets: VanillaAssets, omitted: inout Set<String>
+  ) throws -> [BakedBlockQuad] {
+    // An item that cannot be drawn is left out and named; the entity is still drawn.
+    func drawn(_ item: String, _ make: () throws -> [BakedBlockQuad]) -> [BakedBlockQuad] {
+      do { return try make() } catch {
+        omitted.insert(MobOmissions.name(entity.type, item, error))
+        return []
+      }
+    }
     let stand = entity.type == "minecraft:armor_stand"
     let skin = assets.skins[entity.id]
     let texture =
@@ -214,15 +221,16 @@ enum HumanoidEntityModel {
           && (entity.animation?.useHand == "OFF_HAND" ? slot == "OFF_HAND" : slot == "HAND")
         let start = result.count
         let action = animated ? HumanoidHeldMotion.transform(entity, slot: slot, slim: slim) : nil
-        result += try ItemEntityModel.item(
-          item, assets: assets,
-          context: animated && HumanoidHeldMotion.atEye(entity, slot: slot)
-            ? "head"
-            : left ? "thirdperson_lefthand" : "thirdperson_righthand",
-          skin: assets.skins[entity.id + ":" + slot], appearance: appearance,
-          usingItem: usingItem, useTicks: entity.animation?.useTicks ?? 0,
-          crossbowChargeDuration: entity.animation?.crossbowChargeDuration ?? 25
-        ).transformed {
+        result += drawn(item) {
+          try ItemEntityModel.item(
+            item, assets: assets,
+            context: animated && HumanoidHeldMotion.atEye(entity, slot: slot)
+              ? "head"
+              : left ? "thirdperson_lefthand" : "thirdperson_righthand",
+            skin: assets.skins[entity.id + ":" + slot], appearance: appearance,
+            usingItem: usingItem, useTicks: entity.animation?.useTicks ?? 0,
+            crossbowChargeDuration: entity.animation?.crossbowChargeDuration ?? 25)
+        }.transformed {
           if let action { return action.apply($0) }
           // 26.2 ItemInHandLayer: arm * Rx(-90) * Ry(180) * T(±1,2,-10)/16.
           // Convert the context-transformed item to this model's pixel coordinates.
@@ -239,18 +247,20 @@ enum HumanoidEntityModel {
           // CustomHeadLayer submits raw skull geometry at 1.1875, bypassing
           // the item model/display context entirely (including model overrides).
           let block = Block(x: 0, y: 0, z: 0, material: "stone", rawState: item)
-          result += try SpecialBlockModels.quads(
-            block: block, snbt: nil, assets: assets,
-            skin: assets.skins[entity.id + ":" + slot]
-          ).transformed {
+          result += drawn(item) {
+            try SpecialBlockModels.quads(
+              block: block, snbt: nil, assets: assets,
+              skin: assets.skins[entity.id + ":" + slot])
+          }.transformed {
             let raw = ($0 - SIMD3(0.5, 0, 0.5)) * SIMD3(-1, -1, 1)
             return turn.act(raw * 16 * 1.1875) + pivot
           }
         } else {
-          result += try ItemEntityModel.item(
-            item, assets: assets, context: "head",
-            skin: assets.skins[entity.id + ":" + slot], appearance: appearance
-          ).transformed {
+          result += drawn(item) {
+            try ItemEntityModel.item(
+              item, assets: assets, context: "head",
+              skin: assets.skins[entity.id + ":" + slot], appearance: appearance)
+          }.transformed {
             // CustomHeadLayer: T(0,-.25,0) * Ry(180) * S(.625,-.625,-.625).
             turn.act(SIMD3(-$0.x, -$0.y, $0.z) * 10 + SIMD3(0, -4, 0)) + pivot
           }

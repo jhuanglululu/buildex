@@ -560,7 +560,7 @@ extension SectionMesher {
     // Entities, lit flat by the cell their position is in (BlockModelMesh.appendEntities).
     for entity in record.entities ?? [] where selection.shows(entity) {
       let quads: [BakedBlockQuad]
-      do { quads = try EntityModels.quads(entity, assets: assets) } catch {
+      do { quads = try EntityModels.quads(entity, assets: assets, omitted: &unsupported) } catch {
         unsupported.insert(entity.type + ": " + error.localizedDescription)
         continue
       }

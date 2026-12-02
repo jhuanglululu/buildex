@@ -567,12 +567,13 @@ enum MonsterMobs {
         arm * pixels * rotation((left ? 90 : -90) * .pi / 180, [0, 1, 0])
         * translation([0, 0, 0.125]) * rotation(-.pi / 2, [1, 0, 0]) * rotation(.pi, [0, 1, 0])
         * translation([(left ? -1 : 1) / 16.0, 2 / 16.0, -10 / 16.0])
-      drawing.extra += try ItemEntityModel.item(
-        item, assets: context.assets,
-        context: left ? "thirdperson_lefthand" : "thirdperson_righthand",
-        skin: context.assets.skins[context.entity.id + ":" + slot],
-        appearance: context.entity.equipmentAppearance?[slot]
-      ).transformed { MobModel.apply(place, $0) }
+      drawing.extra += context.drawn(item) {
+        try ItemEntityModel.item(
+          item, assets: context.assets,
+          context: left ? "thirdperson_lefthand" : "thirdperson_righthand",
+          skin: context.assets.skins[context.entity.id + ":" + slot],
+          appearance: context.entity.equipmentAppearance?[slot])
+      }.transformed { MobModel.apply(place, $0) }
     }
     guard let head = model.transform(of: "head", pose: pose) else { return drawing }
     if let item = context.entity.equipment["SADDLE"],
@@ -594,18 +595,20 @@ enum MonsterMobs {
         let place =
           onHead * scaling(SIMD3(repeating: 1.1875)) * scaling([-1, -1, 1])
           * translation([-0.5, 0, -0.5])
-        drawing.extra += try SpecialBlockModels.quads(
-          block: Block(x: 0, y: 0, z: 0, material: "stone", rawState: item), snbt: nil,
-          assets: context.assets, skin: skin
-        ).transformed { MobModel.apply(place, $0) }
+        drawing.extra += context.drawn(item) {
+          try SpecialBlockModels.quads(
+            block: Block(x: 0, y: 0, z: 0, material: "stone", rawState: item), snbt: nil,
+            assets: context.assets, skin: skin)
+        }.transformed { MobModel.apply(place, $0) }
       } else {
         let place =
           onHead * translation([0, -0.25, 0]) * rotation(.pi, [0, 1, 0])
           * scaling([0.625, -0.625, -0.625])
-        drawing.extra += try ItemEntityModel.item(
-          item, assets: context.assets, context: "head", skin: skin,
-          appearance: context.entity.equipmentAppearance?["HEAD"]
-        ).transformed { MobModel.apply(place, $0) }
+        drawing.extra += context.drawn(item) {
+          try ItemEntityModel.item(
+            item, assets: context.assets, context: "head", skin: skin,
+            appearance: context.entity.equipmentAppearance?["HEAD"])
+        }.transformed { MobModel.apply(place, $0) }
       }
     }
     return drawing

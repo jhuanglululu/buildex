@@ -20,13 +20,18 @@ enum EntityModels {
       }
   }
 
-  static func quads(_ entity: RenderEntity, assets: VanillaAssets) throws -> [BakedBlockQuad] {
+  /// An entity's quads in world coordinates. Held and worn items it cannot draw are left out
+  /// and added to `omitted`.
+  static func quads(_ entity: RenderEntity, assets: VanillaAssets, omitted: inout Set<String>)
+    throws -> [BakedBlockQuad]
+  {
     let data = try SNBTValue.parse(entity.snbt)
     let name = entity.type.replacingOccurrences(of: "minecraft:", with: "")
     var quads: [BakedBlockQuad]
     switch name {
     case "player", "mannequin", "armor_stand":
-      quads = try HumanoidEntityModel.quads(entity, data: data, assets: assets)
+      quads = try HumanoidEntityModel.quads(
+        entity, data: data, assets: assets, omitted: &omitted)
       if entity.pose == "SLEEPING", let facing = entity.bedFacing {
         let direction: SIMD3<Float>
         let angle: Float
@@ -58,7 +63,7 @@ enum EntityModels {
     case "cushion": return try cushion(entity, data: data, assets: assets)
     default:
       if MobModels.drawings[name] != nil {
-        return try MobModels.quads(entity, data: data, assets: assets)
+        return try MobModels.quads(entity, data: data, assets: assets, omitted: &omitted)
       } else if name.contains("minecart") {
         quads = try cart(entity, name: name, data: data, assets: assets)
       } else if name.hasSuffix("boat") || name.hasSuffix("raft") {

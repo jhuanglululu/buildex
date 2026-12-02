@@ -65,6 +65,17 @@ extension MobModel {
   }
 }
 
+/// The items and blocks a mob's drawing could not draw and left out (a held item whose model
+/// the assets lack), as names for the unsupported things.
+final class MobOmissions {
+  var names: Set<String> = []
+
+  /// How an entity's item or block left out is named: `<entity type> <thing>: <reason>`.
+  static func name(_ entityType: String, _ thing: String, _ error: Error) -> String {
+    "\(entityType) \(thing): \(error.localizedDescription)"
+  }
+}
+
 /// The four models of a humanoid armour set (the game's `ArmorModelSet`), one per slot.
 struct MobArmorModels {
   var head: MobModel
@@ -100,6 +111,15 @@ extension MobContext {
     guard let value, !value.isNaN else { return nil }
     let clamped = min(max(value, Float(range.lowerBound)), Float(range.upperBound))
     return min(max(Int(clamped.rounded(.towardZero)), range.lowerBound), range.upperBound)
+  }
+
+  /// The quads `make` gives for `thing` (an item or block id); none when it throws, and then the
+  /// thing is named among the unsupported things, so a mob is drawn without what it cannot draw.
+  func drawn(_ thing: String, _ make: () throws -> [BakedBlockQuad]) -> [BakedBlockQuad] {
+    do { return try make() } catch {
+      omitted.names.insert(MobOmissions.name(entity.type, thing, error))
+      return []
+    }
   }
 
   /// Whether the mob's main hand is its left (`mainArm` LEFT).
@@ -148,21 +168,22 @@ extension MobContext {
   }
 
   /// The item in `slot` drawn with the item display context `display` (`thirdperson_righthand`,
-  /// `head`, `ground`...) at `stack`, in model space; none for an empty slot.
-  func itemQuads(_ slot: String, display: String, at stack: MobPoseStack) throws
-    -> [BakedBlockQuad]
-  {
+  /// `head`, `ground`...) at `stack`, in model space; none for an empty slot, and none for an
+  /// item that cannot be drawn, which is then named among the unsupported things.
+  func itemQuads(_ slot: String, display: String, at stack: MobPoseStack) -> [BakedBlockQuad] {
     guard let item = entity.equipment[slot], item != "minecraft:air" else { return [] }
     return stack.place(
-      try ItemEntityModel.item(
-        item, assets: assets, context: display, skin: assets.skins[entity.id + ":" + slot],
-        appearance: entity.equipmentAppearance?[slot]))
+      drawn(item) {
+        try ItemEntityModel.item(
+          item, assets: assets, context: display, skin: assets.skins[entity.id + ":" + slot],
+          appearance: entity.equipmentAppearance?[slot])
+      })
   }
 
   /// ItemInHandLayer.submitArmWithItem for one arm, `stack` being at the arm (after the
   /// model's `translateToHand`): the item turned to point forward from the hand, a baby's
   /// nearer the hand.
-  func handItem(right: Bool, at stack: MobPoseStack, babyOffset: Bool? = nil) throws
+  func handItem(right: Bool, at stack: MobPoseStack, babyOffset: Bool? = nil)
     -> [BakedBlockQuad]
   {
     var stack = stack
@@ -171,7 +192,7 @@ extension MobContext {
     let small = babyOffset ?? baby
     let offset: SIMD3<Float> = small ? [0, 1, -4.5] : [1, 2, -10]
     stack.translate((right ? 1 : -1) * offset.x / 16, offset.y / 16, offset.z / 16)
-    return try itemQuads(
+    return itemQuads(
       handSlot(right: right), display: right ? "thirdperson_righthand" : "thirdperson_lefthand",
       at: stack)
   }
@@ -180,12 +201,12 @@ extension MobContext {
   /// the end of its arm (parts `right_arm` and `left_arm` of `model`, posed by `pose`).
   func handItems(
     model: MobModel, pose: MobPose, rightArm: String = "right_arm", leftArm: String = "left_arm"
-  ) throws -> [BakedBlockQuad] {
+  ) -> [BakedBlockQuad] {
     var result: [BakedBlockQuad] = []
     for (right, part) in [(true, rightArm), (false, leftArm)] {
       var stack = MobPoseStack()
       stack.enter(model, part: part, pose: pose)
-      result += try handItem(right: right, at: stack)
+      result += handItem(right: right, at: stack)
     }
     return result
   }
@@ -196,7 +217,7 @@ extension MobContext {
   func headItem(
     model: MobModel, pose: MobPose, head: String = "head",
     transforms: MobHeadTransforms = .standard
-  ) throws -> [BakedBlockQuad] {
+  ) -> [BakedBlockQuad] {
     guard let item = entity.equipment["HEAD"], item != "minecraft:air", armorAsset("HEAD") == nil
     else { return [] }
     var stack = MobPoseStack()
@@ -208,20 +229,21 @@ extension MobContext {
       // SpecialBlockModels gives the skull as a placed block; SkullBlockRenderer puts the model
       // at the block's bottom centre, turned upside down.
       let block = Block(x: 0, y: 0, z: 0, material: "stone", rawState: item)
-      let skull = try SpecialBlockModels.quads(
-        block: block, snbt: nil, assets: assets, skin: assets.skins[entity.id + ":HEAD"]
-      ).transformed { ($0 - SIMD3(0.5, 0, 0.5)) * SIMD3(-1, -1, 1) }
+      let skull = drawn(item) {
+        try SpecialBlockModels.quads(
+          block: block, snbt: nil, assets: assets, skin: assets.skins[entity.id + ":HEAD"])
+      }.transformed { ($0 - SIMD3(0.5, 0, 0.5)) * SIMD3(-1, -1, 1) }
       return stack.place(skull)
     }
     stack.translate(0, -0.25 + transforms.yOffset, 0)
     stack.rotate([0, 1, 0], degrees: 180)
     stack.scale(0.625, -0.625, -0.625)
-    return try itemQuads("HEAD", display: "head", at: stack)
+    return itemQuads("HEAD", display: "head", at: stack)
   }
 
   /// CrossedArmsItemLayer: the main hand's item held in front of crossed arms (part `arms` of
   /// `model`), with the `ground` display context, as villagers and wandering traders hold it.
-  func crossedArmsItem(model: MobModel, pose: MobPose, arms: String = "arms") throws
+  func crossedArmsItem(model: MobModel, pose: MobPose, arms: String = "arms")
     -> [BakedBlockQuad]
   {
     var stack = MobPoseStack()
@@ -230,6 +252,6 @@ extension MobContext {
     stack.scale(1.07, 1.07, 1.07)
     stack.translate(0, 0.13, -0.34)
     stack.rotate([1, 0, 0], .pi)
-    return try itemQuads("HAND", display: "ground", at: stack)
+    return itemQuads("HAND", display: "ground", at: stack)
   }
 }

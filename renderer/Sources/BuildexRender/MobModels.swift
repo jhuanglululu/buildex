@@ -46,6 +46,8 @@ struct MobContext {
   let entity: RenderEntity
   let data: SNBTValue
   let assets: VanillaAssets
+  /// The items and blocks the drawing left out, named among the unsupported things.
+  let omitted = MobOmissions()
 
   /// The entity type without `minecraft:`.
   var type: String { entity.type.replacingOccurrences(of: "minecraft:", with: "") }
@@ -159,13 +161,15 @@ enum MobModels {
   private static let notYetModelledSet = Set(notYetModelled)
 
   /// The quads of a mob whose type is in `drawings`, in world coordinates: its model posed
-  /// standing at its position, turned to its body's yaw.
-  static func quads(_ entity: RenderEntity, data: SNBTValue, assets: VanillaAssets) throws
-    -> [BakedBlockQuad]
-  {
+  /// standing at its position, turned to its body's yaw. Items and blocks it could not draw are
+  /// added to `omitted`.
+  static func quads(
+    _ entity: RenderEntity, data: SNBTValue, assets: VanillaAssets, omitted: inout Set<String>
+  ) throws -> [BakedBlockQuad] {
     let context = MobContext(entity: entity, data: data, assets: assets)
     guard let draw = drawings[context.type] else { return [] }
     let drawing = try draw(context)
+    omitted.formUnion(context.omitted.names)
     var result: [BakedBlockQuad] = []
     for layer in drawing.layers
     where layer.equipment || layer.showsWhenInvisible || !context.invisible {

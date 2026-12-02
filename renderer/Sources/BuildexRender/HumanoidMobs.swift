@@ -212,8 +212,8 @@ enum HumanoidMobs {
     drawing.layers += professionLayers(
       context, path: "villager", model: model,
       noHat: context.baby ? MobLayers.villagerBabyNoHat : MobLayers.villagerNoHat)
-    drawing.held += try context.headItem(model: model, pose: pose, transforms: .villager)
-    drawing.held += try context.crossedArmsItem(model: model, pose: pose)
+    drawing.held += context.headItem(model: model, pose: pose, transforms: .villager)
+    drawing.held += context.crossedArmsItem(model: model, pose: pose)
     return drawing
   }
 
@@ -229,8 +229,8 @@ enum HumanoidMobs {
         .init(
           model: model, texture: MobContext.texture("entity/wandering_trader/wandering_trader"))
       ])
-    drawing.held += try context.headItem(model: model, pose: pose)
-    drawing.held += try context.crossedArmsItem(model: model, pose: pose)
+    drawing.held += context.headItem(model: model, pose: pose)
+    drawing.held += context.crossedArmsItem(model: model, pose: pose)
     return drawing
   }
 
@@ -254,8 +254,8 @@ enum HumanoidMobs {
     drawing.layers += professionLayers(
       context, path: "zombie_villager", model: model,
       noHat: context.baby ? MobLayers.zombieVillagerBabyNoHat : MobLayers.zombieVillagerNoHat)
-    drawing.held += try context.headItem(model: model, pose: pose, transforms: .villager)
-    drawing.held += try context.handItems(model: model, pose: pose)
+    drawing.held += context.headItem(model: model, pose: pose, transforms: .villager)
+    drawing.held += context.handItems(model: model, pose: pose)
     return drawing
   }
 
@@ -296,8 +296,8 @@ enum HumanoidMobs {
           texture: MobContext.texture(
             "entity/zombie/drowned_outer_layer" + (baby ? "_baby" : "")), order: 1))
     }
-    drawing.held += try context.headItem(model: model, pose: pose)
-    drawing.held += try context.handItems(model: model, pose: pose)
+    drawing.held += context.headItem(model: model, pose: pose)
+    drawing.held += context.handItems(model: model, pose: pose)
     return drawing
   }
 
@@ -311,7 +311,7 @@ enum HumanoidMobs {
       pose: pose,
       layers: [.init(model: model, texture: MobContext.texture("entity/zombie/zombie"))])
     drawing.layers += try context.armorLayers(.giant)
-    drawing.held += try context.handItems(model: model, pose: pose)
+    drawing.held += context.handItems(model: model, pose: pose)
     return drawing
   }
 
@@ -356,14 +356,14 @@ enum HumanoidMobs {
           model: clothes.model, texture: MobContext.texture("entity/skeleton/\(clothes.texture)"),
           order: 1))
     }
-    drawing.held += try context.headItem(model: model, pose: pose)
-    drawing.held += try skeletonHandItems(context, model: model, pose: pose)
+    drawing.held += context.headItem(model: model, pose: pose)
+    drawing.held += skeletonHandItems(context, model: model, pose: pose)
     return drawing
   }
 
   /// ItemInHandLayer with SkeletonModel's `translateToHand`, which moves each arm's pivot one
   /// pixel outward (the arms are thinner than a zombie's) while it places the item.
-  static func skeletonHandItems(_ context: MobContext, model: MobModel, pose: MobPose) throws
+  static func skeletonHandItems(_ context: MobContext, model: MobModel, pose: MobPose)
     -> [BakedBlockQuad]
   {
     var result: [BakedBlockQuad] = []
@@ -372,7 +372,7 @@ enum HumanoidMobs {
       moved.at[part] = (pose.at[part] ?? model.part(part)?.at ?? .zero) + [right ? 1 : -1, 0, 0]
       var stack = MobPoseStack()
       stack.enter(model, part: part, pose: moved)
-      result += try context.handItem(right: right, at: stack)
+      result += context.handItem(right: right, at: stack)
     }
     return result
   }
@@ -401,9 +401,9 @@ enum HumanoidMobs {
       stack.rotate([1, 0, 0], degrees: 140)
       stack.rotate([0, 0, 1], degrees: 10)
       stack.rotate([1, 0, 0], degrees: 180)
-      drawing.held += try context.itemQuads("HAND", display: "ground", at: stack)
+      drawing.held += context.itemQuads("HAND", display: "ground", at: stack)
     } else {
-      drawing.held += try context.crossedArmsItem(model: model, pose: pose)
+      drawing.held += context.crossedArmsItem(model: model, pose: pose)
     }
     return drawing
   }
@@ -448,8 +448,8 @@ enum HumanoidMobs {
           model: model, texture: MobContext.texture("entity/illager/\(context.type)"),
           showsWhenInvisible: context.type == "illusioner")
       ])
-    drawing.held += try context.headItem(model: model, pose: pose)
-    if pillager { drawing.held += try context.handItems(model: model, pose: pose) }
+    drawing.held += context.headItem(model: model, pose: pose)
+    if pillager { drawing.held += context.handItems(model: model, pose: pose) }
     return drawing
   }
 
@@ -491,7 +491,7 @@ enum HumanoidMobs {
       stack.enter(model, part: part, pose: pose)
       stack.scale(0.55, 0.55, 0.55)
       stack.translate(right ? 0.046875 : -0.046875, -0.15625, 0.078125)
-      drawing.held += try context.handItem(right: right, at: stack)
+      drawing.held += context.handItem(right: right, at: stack)
     }
     return drawing
   }
@@ -524,7 +524,7 @@ enum HumanoidMobs {
       stack.rotate([1, 0, 0], armPitch)
       stack.scale(0.7, 0.7, 0.7)
       stack.translate(0.0625, 0, 0)
-      drawing.held += try context.handItem(right: right, at: stack)
+      drawing.held += context.handItem(right: right, at: stack)
     }
     return drawing
   }
@@ -601,8 +601,8 @@ enum HumanoidMobs {
           translucent: true)
       ])
     drawing.layers += try context.armorLayers(armor)
-    drawing.held += try context.headItem(model: model, pose: pose, transforms: .piglin)
-    drawing.held += try context.handItems(model: model, pose: pose)
+    drawing.held += context.headItem(model: model, pose: pose, transforms: .piglin)
+    drawing.held += context.handItems(model: model, pose: pose)
     return drawing
   }
 
@@ -668,8 +668,8 @@ enum HumanoidMobs {
       stack.translate(0.25, 0.1875, 0.25)
       stack.scale(-0.5, -0.5, 0.5)
       stack.rotate([0, 1, 0], degrees: 90)
-      // A block the assets do not have is left out.
-      var quads = (try? ItemEntityModel.block(block, assets: context.assets)) ?? []
+      // A block the assets do not have is left out and named.
+      var quads = context.drawn(block) { try ItemEntityModel.block(block, assets: context.assets) }
       // Out of the world the game tints a block with its colours' defaults (a grass block's
       // grass colour at temperature 0.5 and downfall 1), which its item's tints also give.
       let id = String(block.prefix { $0 != "[" })
