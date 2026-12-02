@@ -16,12 +16,15 @@ extension DevelopmentScenes {
   // 2. cats of every variant (tame ones with collars, some sitting) and ocelots;
   // 3. foxes, red and snow, sleeping, sitting and crouching; pandas of every gene; polar bears;
   // 4. armadillos standing and rolled up, sniffers and frogs;
-  // 5. parrots of every variant, standing and sitting, bees (nectar, angry, stung) and bats.
+  // 5. parrots of every variant, standing and sitting, bees (nectar, angry, stung) and bats;
+  // 6. turtles (one with an egg), axolotls of every variant, tadpoles and fish of every kind,
+  //    size and puff state, a tropical fish with a `Variant` the game does not have;
+  // 7. squids, glow squids, dolphins, nautiluses and zombie nautiluses, saddled and armoured.
   // Some heads turn and look down or up.
   static func animalsScene() -> Scene {
-    var scene = Scene(box: [0, 64, 0, 39, 68, 25])
+    var scene = Scene(box: [0, 64, 0, 39, 68, 35])
     for x in 0...39 {
-      for z in 0...25 { scene.blocks[SIMD3(x, 64, z)] = "minecraft:grass_block[snowy=false]" }
+      for z in 0...35 { scene.blocks[SIMD3(x, 64, z)] = "minecraft:grass_block[snowy=false]" }
     }
     var n = 1000
     func next() -> Int {
@@ -162,6 +165,49 @@ extension DevelopmentScenes {
     scene.blocks[SIMD3(22, 66, 23)] = "minecraft:stone"
     mobs.append(
       mob(next(), "bat", x: 22.5, z: 23.5, head: 30, snbt: "{BatFlags:1b}", extra: ["y": 65.1]))
+    // Row 6: turtles, axolotls, tadpoles and fish, the fish swimming a little above the floor.
+    mobs.append(mob(next(), "turtle", x: 1.5, z: 28.5, head: 30))
+    mobs.append(mob(next(), "turtle", x: 3.5, z: 28.5, snbt: "{has_egg:1b}"))
+    mobs.append(mob(next(), "turtle", x: 5, z: 28.5, snbt: "{has_egg:1b}", baby: true))
+    for variant in 0..<5 {
+      mobs.append(
+        mob(next(), "axolotl", x: 6.5 + Double(variant) * 1.2, z: 28.5, head: variant == 0 ? 30 : nil,
+          snbt: "{Variant:\(variant)}"))
+    }
+    mobs.append(mob(next(), "axolotl", x: 12.5, z: 28.5, snbt: "{Variant:4}", baby: true))
+    func fish(_ type: String, _ x: Double, _ snbt: String = "{}") {
+      mobs.append(mob(next(), type, x: x, z: 28.5, snbt: snbt, extra: ["y": 65.3]))
+    }
+    fish("tadpole", 14)
+    fish("cod", 15)
+    for (i, size) in ["small", "medium", "large"].enumerated() {
+      fish("salmon", 16.5 + Double(i) * 1.2, "{type:\"\(size)\"}")
+    }
+    // Kob, sunstreak, flopper, clayfish, betty, and an unknown shape drawn as kob.
+    for (i, variant) in [65536, 459_008, 117_440_513, 234_947_841, 918_529, 67_830_537].enumerated() {
+      fish("tropical_fish", 20.5 + Double(i), "{Variant:\(variant)}")
+    }
+    for state in 0..<3 { fish("pufferfish", 27 + Double(state) * 1.3, "{PuffState:\(state)}") }
+    // Row 7: squids, dolphins and nautiluses. The squids float high enough for their tentacles
+    // to clear the floor.
+    mobs.append(mob(next(), "squid", x: 1.5, z: 33.5, extra: ["y": 66.3]))
+    mobs.append(mob(next(), "squid", x: 3, z: 33.5, baby: true, extra: ["y": 65.3]))
+    mobs.append(mob(next(), "glow_squid", x: 4.5, z: 33.5, extra: ["y": 66.3]))
+    mobs.append(mob(next(), "glow_squid", x: 6, z: 33.5, baby: true, extra: ["y": 65.3]))
+    mobs.append(mob(next(), "dolphin", x: 8.5, z: 33.5, head: 30, pitch: -20, extra: ["y": 65.3]))
+    mobs.append(mob(next(), "dolphin", x: 11, z: 33.5, baby: true, extra: ["y": 65.3]))
+    mobs.append(mob(next(), "nautilus", x: 14, z: 33.5))
+    mobs.append(
+      mob(
+        next(), "nautilus", x: 16.5, z: 33.5, head: 30,
+        extra: worn(["SADDLE": "minecraft:saddle", "BODY": "minecraft:golden_nautilus_armor"])))
+    mobs.append(mob(next(), "nautilus", x: 18.5, z: 33.5, baby: true))
+    mobs.append(mob(next(), "zombie_nautilus", x: 21, z: 33.5, snbt: "{variant:\"minecraft:temperate\"}"))
+    mobs.append(mob(next(), "zombie_nautilus", x: 23.5, z: 33.5, snbt: "{variant:\"minecraft:warm\"}"))
+    mobs.append(
+      mob(
+        next(), "zombie_nautilus", x: 26, z: 33.5, snbt: "{variant:\"minecraft:warm\"}",
+        extra: worn(["SADDLE": "minecraft:saddle", "BODY": "minecraft:iron_nautilus_armor"])))
     scene.entities = mobs
     return scene
   }
