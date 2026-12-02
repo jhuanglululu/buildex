@@ -18,13 +18,16 @@ enum NameLabels {
   static func minimumPixelsPerEm(height: Int) -> Double { max(14, Double(height) / 48) }
 
   /// The labels of `record` in a picture from `camera`, `height` pixels high; nil when none has
-  /// a name.
-  static func overlay(_ record: SnapshotRecord, camera: RenderCamera, height: Int)
-    -> PictureOverlay?
-  {
+  /// a name. With `show`, only when it holds `labels`, and only over the entities it shows.
+  static func overlay(
+    _ record: SnapshotRecord, camera: RenderCamera, height: Int, show: PictureShow? = nil
+  ) -> PictureOverlay? {
+    if let show, !show.labels { return nil }
     var overlay = PictureOverlay()
     for entity in record.entities ?? []
-    where entity.type == "minecraft:player" || entity.type == "minecraft:mannequin" {
+    where (entity.type == "minecraft:player" || entity.type == "minecraft:mannequin")
+      && show?.shows(entityType: entity.type) != false
+    {
       guard let name = entity.name?.trimmingCharacters(in: .whitespacesAndNewlines),
         !name.isEmpty
       else { continue }

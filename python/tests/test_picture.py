@@ -19,6 +19,9 @@ if args[0] == "skins":
         sys.exit(2)
     print(os.environ.get("STAND_IN_SKINS", ""), end="")
     sys.exit(0)
+if args[0] == "--list":
+    print("ids:\\n  blocks")
+    sys.exit(0)
 out = args[args.index("--out") + 1]
 print(out + "/before-top.png")
 print(out + "/before-iso-ne.png")
@@ -54,6 +57,8 @@ def _calls(log):
     (["--views", "top,iso-ne", "--width", "800"], ["--width", "800", "--views", "top,iso-ne"]),
     (["--views", "top", "--time", "sunset"], ["--time", "sunset", "--views", "top"]),
     (["--views", "top", "--time", "018000"], ["--time", "18000", "--views", "top"]),
+    (["--views", "top", "--show", "default,-mobs,cat"],
+     ["--show", "default,-mobs,cat", "--views", "top"]),
     (["--eye", "1", "-2", "3.5", "--look-at", "0", "64", "0", "--fov", "50"],
      ["--eye", "1", "-2", "3.5", "--look-at", "0", "64", "0", "--fov", "50"]),
 ])
@@ -69,6 +74,14 @@ def test_picture_runs_the_renderer_and_prints_relative_paths(renderer, tmp_path,
          str(store / "pictures"), "--skins", str(store / "skins"), *passed, manifest]]
     assert capsys.readouterr().out.splitlines() == [".buildex/pictures/before-top.png",
                                                     ".buildex/pictures/before-iso-ne.png"]
+
+
+def test_list_prints_the_renderers_list_without_a_capture(renderer, capfd):
+    log, _ = renderer
+    capfd.readouterr()
+    assert main(["picture", "--list"]) == 0
+    assert _calls(log) == [["--list"]]
+    assert capfd.readouterr().out == "ids:\n  blocks\n"
 
 
 def test_out_writes_the_pictures_to_another_folder(renderer, tmp_path, capsys):

@@ -3,13 +3,16 @@ import Foundation
 
 let usage = """
   usage: buildex-render --assets DIR --sections DIR --out DIR [--width N] [--height N]
-                        [--skins DIR] [--time TIME]
+                        [--skins DIR] [--time TIME] [--show LIST]
                         (--views NAME[,NAME...] | --eye X Y Z --look-at X Y Z [--fov DEGREES])
                         MANIFEST...
+         buildex-render --list
          buildex-render skins --sections DIR MANIFEST...
          buildex-render face-colors --assets DIR --out FILE
   views: \(PictureView.allCases.map(\.rawValue).joined(separator: " "))
   time: \(PictureTime.names.map(\.name).joined(separator: " ")), or ticks 0 to 23999 (default noon)
+  show: ids and sets separated by commas, applied left to right from none; a leading - removes
+        (default \(PictureShow.defaultSet)); --list prints every id and set
   """
 
 struct UsageError: Error {
@@ -28,6 +31,7 @@ struct Options {
   var lookAt: SIMD3<Double>?
   var fov: Double?
   var time = PictureTime.noon
+  var show = PictureShow.everything
   var manifests: [URL] = []
 }
 
@@ -86,6 +90,15 @@ func parse(_ arguments: [String]) throws -> Options {
         )
       }
       options.time = ticks
+    case "--show":
+      do { options.show = try PictureShow.resolve(try value(argument)) } catch let problem
+        as PictureShow.Problem
+      {
+        throw UsageError(message: problem.description)
+      }
+    case "--list":
+      print(PictureShow.listing)
+      exit(0)
     case "-h", "--help":
       print(usage)
       exit(0)
@@ -226,7 +239,7 @@ do {
     for (label, camera) in cameras {
       let png = try pictures.picture(
         capture, camera: camera, width: options.width, height: options.height,
-        time: options.time)
+        time: options.time, show: options.show)
       let url = options.out!.appendingPathComponent("\(capture.name)-\(label).png")
       do { try png.write(to: url, options: .atomic) } catch {
         throw CapturePictures.Failure(reason: "Cannot write \(url.path).")

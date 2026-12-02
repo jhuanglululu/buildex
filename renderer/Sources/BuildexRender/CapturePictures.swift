@@ -17,7 +17,9 @@ public final class Capture {
   /// The capture's name: the manifest's `name`, or its file name without `.json`.
   public let name: String
   let record: SnapshotRecord
+  /// The meshes of the last picture and what of the capture they hold.
   fileprivate var snapshot: MetalSnapshot?
+  fileprivate var meshed: MeshSelection?
 
   init(name: String, record: SnapshotRecord) {
     self.name = name
@@ -115,20 +117,25 @@ public final class CapturePictures {
   }
 
   /// A picture of `capture` from `camera`, `width` × `height` pixels, as PNG, lit for the time
-  /// of day `time` in ticks (0 to 23999; the moon is always full).
+  /// of day `time` in ticks (0 to 23999; the moon is always full), drawing what `show` selects.
+  /// Pictures of one capture with different selections share its section meshes; only its
+  /// entities are meshed again when the selection of blocks or entity types changes.
   public func picture(
     _ capture: Capture, camera: PictureCamera, width: Int, height: Int,
-    time: Int64 = PictureTime.noon
+    time: Int64 = PictureTime.noon, show: PictureShow = .everything
   ) throws -> Data
   {
     try OffscreenRenderer.check(width: width, height: height)
-    if capture.snapshot == nil {
+    let meshing = show.meshing
+    if capture.snapshot == nil || capture.meshed != meshing {
       let started = Date()
       let before = RendererCounters.snapshot()
       let prepared = try VanillaAssets.installed(version: assetsVersion)
       SkinLibrary.prepare(SkinLibrary.needs(capture.record), folder: skins, assets: prepared)
       capture.snapshot = try MetalSnapshot.build(
-        record: capture.record, skins: prepared, context: context, assets: assets)
+        record: capture.record, selection: meshing, skins: prepared, context: context,
+        assets: assets)
+      capture.meshed = meshing
       timings.meshing += Date().timeIntervalSince(started)
       timings.sectionsMeshed += RendererCounters.since(before)[.sectionMeshJobs] ?? 0
     }
@@ -146,10 +153,23 @@ public final class CapturePictures {
       }
       render = CameraPose(eye: eye, lookingAt: target).camera(fov: fov)
     }
+    let snapshot = capture.snapshot!
+    let background: RenderBackground
+    if show.sky {
+      background = .sky
+    } else {
+      // The horizon's colour at `time`, as the sky draws it below the horizon.
+      let horizon = SkyParameters(
+        record: capture.record, conditions: snapshot.environment.atTime(time).conditions,
+        skyColor: snapshot.skyColor
+      ).horizon
+      background = .color((simd_clamp(horizon, .zero, .one) * 255).rounded(.down) / 255)
+    }
     var started = Date()
     let image = try renderer.render(
-      capture.snapshot!, camera: render, width: width, height: height, time: time,
-      background: .sky, overlay: NameLabels.overlay(capture.record, camera: render, height: height))
+      snapshot, camera: render, width: width, height: height, time: time,
+      background: background,
+      overlay: NameLabels.overlay(capture.record, camera: render, height: height, show: show))
     timings.drawing += Date().timeIntervalSince(started)
     started = Date()
     defer { timings.encoding += Date().timeIntervalSince(started) }

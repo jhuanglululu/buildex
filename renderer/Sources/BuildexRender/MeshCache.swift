@@ -375,10 +375,12 @@ final class MetalSnapshot: @unchecked Sendable {
   /// The snapshot of `record` through the context's mesh cache: sections whose key is kept are
   /// drawn from the kept mesh; the others are meshed (nearest `nearest` first when given) and
   /// kept. `progress` is handed, from a worker thread, a snapshot of the sections meshed so
-  /// far about every `interval` seconds. The entities and beams are kept per record. Meshing
-  /// ends with a `CancellationError` once `stop` says so.
+  /// far about every `interval` seconds. The entities and beams are kept per record and
+  /// `selection`. Without the blocks no section is meshed. Meshing ends with a
+  /// `CancellationError` once `stop` says so.
   static func build(
-    record: SnapshotRecord, library: Bool = false, skins: VanillaAssets? = nil,
+    record: SnapshotRecord, selection: MeshSelection = .everything, library: Bool = false,
+    skins: VanillaAssets? = nil,
     context: RenderContext, assets: AssetCache,
     limits: DetailBudget.Limits = DetailBudget.Limits(), nearest: SIMD3<Double>? = nil,
     interval: TimeInterval = 0.1, stop: @Sendable () -> Bool = { false },
@@ -387,7 +389,7 @@ final class MetalSnapshot: @unchecked Sendable {
     let cache = context.meshes
     let mesher = try SectionMesher(
       record: record, assets: assets, library: library, skins: skins, limits: limits)
-    let coords = mesher.coords
+    let coords = selection.blocks ? mesher.coords : []
     let keys = Self.keys(coords, mesher: mesher)
     let shared = try Shared(record: record, context: context, assets: assets)
     let made = MeshUpload.Made(count: coords.count)
@@ -456,11 +458,12 @@ final class MetalSnapshot: @unchecked Sendable {
       }
       entries.append(entry)
     }
-    let effectsKey = Self.effectsKey(record, tick: mesher.tick, library: library, limits: limits)
+    let effectsKey = Self.effectsKey(
+      record, tick: mesher.tick, library: library, limits: limits, selection: selection)
     let effects =
       try cache.checkOut(effectsKey)
       ?? cache.insert(
-        try upload.entry(mesher.effects(), record: record, key: effectsKey), pin: true)
+        try upload.entry(mesher.effects(selection), record: record, key: effectsKey), pin: true)
     pinned.append(effects)
     entries.append(effects)
     return try MetalSnapshot(
@@ -482,15 +485,15 @@ final class MetalSnapshot: @unchecked Sendable {
   }
 
   /// The key of a record's entities and beams: the record itself, the tick they are posed at
-  /// and how it is meshed, under which detail limits.
+  /// and how it is meshed, under which detail limits, with which of them selected.
   static func effectsKey(
     _ record: SnapshotRecord, tick: Int, library: Bool,
-    limits: DetailBudget.Limits = DetailBudget.Limits()
+    limits: DetailBudget.Limits = DetailBudget.Limits(), selection: MeshSelection = .everything
   ) -> ContentHash {
     let budget = DetailBudget.Kind.allCases.map { String(limits.value($0)) }.joined(separator: ",")
     return ContentHash(
       of: Array(
-        "effects|\(SectionMesher.meshVersion)|\(record.renderIdentity)|\(tick)|\(library)|\(budget)"
+        "effects|\(SectionMesher.meshVersion)|\(record.renderIdentity)|\(tick)|\(library)|\(budget)\(selection.key)"
           .utf8))
   }
 

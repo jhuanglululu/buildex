@@ -129,8 +129,8 @@ def _parser():
     picture = commands.add_parser(
         "picture", help="render captures",
         usage="buildex picture CAPTURE... (--views LIST | --eye X Y Z (--look-at X Y Z | "
-              "--yaw DEG --pitch DEG) [--fov N]) [--time TIME] [--width N] [--height N] "
-              "[--out DIR] [--no-skins]",
+              "--yaw DEG --pitch DEG) [--fov N]) [--time TIME] [--show LIST] [--width N] "
+              "[--height N] [--out DIR] [--no-skins]\n       buildex picture --list",
         description="Render captures into .buildex/pictures/ (or --out DIR) and print the "
                     "picture paths. "
                     f"Views: {' '.join(VIEWS)}. A side view is level and named for the "
@@ -140,11 +140,17 @@ def _parser():
                     "capture's box, including its air. Files are named "
                     "<capture>-<view>.png, or <capture>-pose.png with --eye, and replace "
                     "earlier ones of the same name. Pictures are lit for --time, whatever the "
-                    "server's time is, under a clear sky with a full moon. Player skins the captures need are first "
-                    "downloaded from textures.minecraft.net into .buildex/skins/, unless "
-                    "--no-skins is given.")
-    picture.add_argument("captures", nargs="+", metavar="CAPTURE")
-    pose = picture.add_mutually_exclusive_group(required=True)
+                    "server's time is, under a clear sky with a full moon. --show chooses what "
+                    "is drawn: ids and sets separated by commas, applied left to right starting "
+                    "from nothing; a name adds its id or every id of its set, and a leading - "
+                    "removes them. Ids are blocks, sky, labels (name labels) and one per entity "
+                    "type the renderer draws; --list prints every id and every set with what it "
+                    "holds. Without blocks, entities keep the light the blocks give them; "
+                    "without sky the background is one flat colour, the horizon's. Player skins "
+                    "the captures need are first downloaded from textures.minecraft.net into "
+                    ".buildex/skins/, unless --no-skins is given.")
+    picture.add_argument("captures", nargs="*", metavar="CAPTURE")
+    pose = picture.add_mutually_exclusive_group()
     pose.add_argument("--views", metavar="LIST", help="comma-separated view names")
     pose.add_argument("--eye", type=_number, nargs=3, metavar=("X", "Y", "Z"),
                       help="camera position, absolute world coordinates")
@@ -160,6 +166,12 @@ def _parser():
     picture.add_argument("--time", metavar="TIME",
                          help=f"time of day: {', '.join(TIMES)} (as `/time set` has them), or "
                               "ticks 0 to 23999 (default noon)")
+    picture.add_argument("--show", metavar="LIST",
+                         help="what is drawn, e.g. default,-labels or blocks,sky (default "
+                              "default, every id)")
+    picture.add_argument("--list", action="store_true",
+                         help="print every id and set --show takes, then exit; takes no "
+                              "capture")
     picture.add_argument("--width", type=_positive, metavar="N", help="pixels (default 1024)")
     picture.add_argument("--height", type=_positive, metavar="N", help="pixels (default 768)")
     picture.add_argument("--out", metavar="DIR",
@@ -400,6 +412,14 @@ def _communicate(parser, options):
 
 def _picture(parser, options):
     from . import _picture
+    if options.list:
+        if options.captures or options.views is not None or options.eye is not None:
+            parser.error("--list takes no capture and no view")
+        return _picture.list_shown()
+    if not options.captures:
+        parser.error("name at least one capture")
+    if options.views is None and options.eye is None:
+        parser.error("give --views LIST or --eye X Y Z")
     angles = (options.yaw, options.pitch)
     if options.eye is None:
         if options.look_at is not None or options.fov is not None or angles != (None, None):
@@ -413,7 +433,7 @@ def _picture(parser, options):
         look_at = _picture.look_at(options.eye, options.yaw, options.pitch)
     return _picture.picture(options.captures, options.views, options.eye, look_at,
                             options.fov, options.width, options.height, not options.no_skins,
-                            options.out, options.time)
+                            options.out, options.time, options.show)
 
 
 def _extract(options):

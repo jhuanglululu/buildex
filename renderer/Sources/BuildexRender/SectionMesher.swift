@@ -462,7 +462,8 @@ final class SpecialContext {
 extension SectionMesher {
   /// The beams of the snapshot's beacons, which reach to the top of the capture, and its
   /// entities, with the skins prepared for them: built once per snapshot, not per section.
-  func effects() throws -> SnapshotEffects {
+  /// `selection` leaves out the beams without the blocks, and the entities it does not show.
+  func effects(_ selection: MeshSelection = .everything) throws -> SnapshotEffects {
     let assets = try VanillaAssets.installed(version: record.minecraftVersion)
     if let skins { assets.adopt(skins) }
     let environment = try SnapshotEnvironment(record: record, assets: assets)
@@ -524,7 +525,7 @@ extension SectionMesher {
       environment: environment)
     let beacons = Set(
       infos.indices.filter { infos[$0].block.blockType == "minecraft:beacon" }.map { UInt16($0) })
-    if !beacons.isEmpty {
+    if !beacons.isEmpty, selection.blocks {
       let core = record.coreBounds
       for (offset, section) in record.sections.enumerated()
       where !Set(section.blocks.states).isDisjoint(with: beacons) {
@@ -553,7 +554,7 @@ extension SectionMesher {
       }
     }
     // Entities, lit flat by the cell their position is in (BlockModelMesh.appendEntities).
-    for entity in record.entities ?? [] {
+    for entity in record.entities ?? [] where selection.shows(entity) {
       let quads: [BakedBlockQuad]
       do { quads = try EntityModels.quads(entity, assets: assets) } catch {
         unsupported.insert(entity.type + ": " + error.localizedDescription)

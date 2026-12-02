@@ -16,9 +16,10 @@ swift test
 
 ```
 buildex-render --assets DIR --sections DIR --out DIR [--width N] [--height N]
-               [--skins DIR] [--time TIME]
+               [--skins DIR] [--time TIME] [--show LIST]
                (--views NAME[,NAME...] | --eye X Y Z --look-at X Y Z [--fov DEGREES])
                MANIFEST...
+buildex-render --list
 buildex-render skins --sections DIR MANIFEST...
 buildex-render face-colors --assets DIR --out FILE
 ```
@@ -29,6 +30,8 @@ buildex-render face-colors --assets DIR --out FILE
 - `--width`, `--height`: picture size in pixels, 1024 × 768 by default.
 - `--skins`: a folder of downloaded skins (see Skins below). Without it every player, mannequin and player head has the default skin.
 - `--time`: the time of day the picture is lit for: `sunrise`, `day`, `noon`, `sunset`, `night` or `midnight` (the ticks `/time set` gives them), or ticks 0 to 23999; `noon` by default. It moves the sun and moon, colours the sky, shows the stars and sets how much sky light the blocks receive. The moon is always full.
+- `--show`: what the picture draws, `default` by default. See Selection below.
+- `--list`: prints every id `--show` takes, one per line, then every set with the ids it holds, and exits. It needs no other option.
 - `--views`: any of `top north south east west iso-ne iso-nw iso-se iso-sw`. Each view is fitted to the manifest's box: the camera, with a 70° vertical field of view, stands as close as it can with all eight corners of the box inside the picture, leaving 8 percent of the half-width and half-height free, and the box centred between its extremes. Air in the box counts, so a box with empty space above the build frames that space too. Side views are level and named for the side the camera stands on; iso views look 35° down from the named corner; `top` looks straight down with north at the top.
 - `--eye`, `--look-at`: absolute world coordinates of a perspective camera, `--fov` degrees across the height (70 by default).
 
@@ -46,6 +49,33 @@ Captures carry no light, so it is worked out from the blocks, close to the game'
 A player whose entity record has a `name` gets a name label above its head, as the game's name tag: white text on a dark translucent plate, turned to face the camera and hidden by blocks in front of it. Up close it is the game's size; further away it is drawn larger, with an em of text never under 14 pixels or a 48th of the picture's height, so names stay readable in the named views. A mannequin is labelled only when its record has a `name`; records without one (older captures) get no label.
 
 `BUILDEX_RENDER_TIMING=1` prints how long each phase took and how many sections were decoded and meshed to stderr.
+
+## Selection
+
+`--show` takes ids and sets separated by commas. They are applied left to right, starting from nothing: a name adds its id, or every id of its set; a name with a leading `-` removes them. Spaces around a name are ignored.
+
+```
+--show default                    everything (the default)
+--show default,-labels            everything but name labels
+--show blocks,sky                 no entities
+--show default,-entities,players  blocks, sky, labels, players and mannequins
+--show default,-sky               a flat background in place of the sky
+```
+
+The ids:
+
+- `blocks`: the blocks of the capture, with their block entities and beacon beams.
+- `sky`: the sky, sun, moon and stars. Without it the background is one flat colour: the sky's colour at the horizon for `--time`.
+- `labels`: the name labels above players and mannequins. A label is drawn only when its player or mannequin is drawn too.
+- one id per entity type the renderer draws, the game's entity id without `minecraft:`: `player`, `mannequin`, `armor_stand`, `item_frame`, `glow_item_frame`, `painting`, `block_display`, `item_display`, `text_display`, `end_crystal`, `cushion`, every boat, chest boat, raft and chest raft (`oak_boat`, `bamboo_chest_raft` and so on), and every minecart (`minecart`, `chest_minecart`, `hopper_minecart` and so on). An entity whose type is not an id is not drawn.
+
+The sets: `default` holds every id, `entities` every entity type, `players` `player` and `mannequin`. `--list` prints them all.
+
+A name that is neither an id nor a set is an error (exit status 2) that names the ids and sets close to it, unless a later entry removes it: `default,-zombie` is accepted.
+
+The selection changes what is drawn, not what is worked out. Without `blocks`, entities keep the light the blocks give them, and the picture is framed by the manifest's box as before. Each entity is drawn at its captured position, so a player riding a boat that is not drawn stays where it sat, in its riding pose.
+
+The library takes the selection per picture (`CapturePictures.picture(_:camera:width:height:time:show:)`). Pictures of one capture with different selections share its section meshes: only its entities are meshed again when the blocks or entity types selected change.
 
 ## Skins
 

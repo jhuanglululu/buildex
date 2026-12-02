@@ -18,11 +18,12 @@ TIMES = ("sunrise", "day", "noon", "sunset", "night", "midnight")
 
 
 def picture(captures, views=None, eye=None, look_at=None, fov=None, width=None, height=None,
-            skins=True, out=None, time=None):
+            skins=True, out=None, time=None, show=None):
     """Render each capture into out (default .buildex/pictures/); prints the written picture
     paths relative to the current directory. Returns the renderer's exit status. With skins,
     the player skins the captures need are downloaded first. time is a name in TIMES or ticks
-    0 to 23999; the renderer's default is noon."""
+    0 to 23999; the renderer's default is noon. show is the renderer's --show list, passed
+    unchecked: the renderer owns the ids and sets (see list_shown)."""
     if time is not None:
         time = _time(time)
     if views is not None:
@@ -51,6 +52,8 @@ def picture(captures, views=None, eye=None, look_at=None, fov=None, width=None, 
         command += ["--height", str(height)]
     if time is not None:
         command += ["--time", time]
+    if show is not None:
+        command += ["--show", show]
     if views is not None:
         command += ["--views", ",".join(views)]
     else:
@@ -64,6 +67,12 @@ def picture(captures, views=None, eye=None, look_at=None, fov=None, width=None, 
         if line.strip():
             print(os.path.relpath(line.strip()))
     return finished.returncode
+
+
+def list_shown():
+    """Print the renderer's --list: every id --show takes and every set with what it holds.
+    Returns the renderer's exit status."""
+    return subprocess.run([_renderer(), "--list"]).returncode
 
 
 def look_at(eye, yaw, pitch):
