@@ -15,6 +15,16 @@ enum HumanoidEquipmentLayers {
   ) throws -> [Layer] {
     let asset = material == "golden" ? "gold" : material == "turtle" ? "turtle_scute" : material
     let layerType = leggings ? "humanoid_leggings" : "humanoid"
+    return try layers(asset: asset, layerType: layerType, appearance: appearance, assets: assets)
+  }
+
+  /// The layers equipment asset `asset` (`assets/minecraft/equipment/<asset>.json`) draws for
+  /// the game's layer type `layerType` (`humanoid`, `horse_body`, `pig_saddle`...); none when
+  /// the asset has no such layer.
+  static func layers(
+    asset: String, layerType: String, appearance: RenderEntity.ItemAppearance?,
+    assets: VanillaAssets
+  ) throws -> [Layer] {
     let definition = try json(
       "minecraft:" + asset, directory: "assets/minecraft/equipment", assets: assets)
     let layers = (definition["layers"] as? [String: Any])?[layerType] as? [[String: Any]] ?? []

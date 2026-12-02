@@ -26,7 +26,7 @@ public struct PictureShow: Equatable, Sendable {
     "oak_chest_boat", "painting", "pale_oak_boat", "pale_oak_chest_boat", "player",
     "poplar_boat", "poplar_chest_boat", "spawner_minecart", "spruce_boat", "spruce_chest_boat",
     "text_display", "tnt_minecart",
-  ]
+  ] + MobModels.types
 
   /// Every id, in the order `--list` prints them.
   public static let ids = [blocks, sky, labels] + entityTypes
@@ -39,6 +39,7 @@ public struct PictureShow: Equatable, Sendable {
     (defaultSet, ids),
     ("entities", entityTypes),
     ("players", ["player", "mannequin"]),
+    ("mobs", MobModels.types), ("hostile", MobModels.hostile), ("passive", MobModels.passive),
   ]
 
   /// A name that is neither an id nor a set, with the ids and sets whose names are close to it.
