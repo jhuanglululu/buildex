@@ -1,14 +1,18 @@
 import simd
 
 /// Animals that are not farm animals: wolves, cats, ocelots, foxes, pandas, polar bears,
-/// armadillos, sniffers, frogs, parrots, bees and bats, adult and baby, from the 26.3 renderers (`WolfRenderer`,
+/// armadillos, sniffers, frogs, parrots, bees, bats, turtles, axolotls, tadpoles, fish, squids,
+/// dolphins and nautiluses, adult and baby, from the 26.3 renderers (`WolfRenderer`,
 /// `CatRenderer` and the rest) and the `setupAnim` of their models for a mob standing still.
 /// Where a model moves with time, the picture is the pose at age 0 (`ageInTicks` 0).
 enum AnimalMobs {
   static let drawings: [String: (MobContext) throws -> MobDrawing] = [
     "wolf": wolf, "cat": cat, "ocelot": ocelot, "fox": fox, "panda": panda,
     "polar_bear": polarBear, "armadillo": armadillo, "sniffer": sniffer, "frog": frog,
-    "parrot": parrot, "bee": bee, "bat": bat,
+    "parrot": parrot, "bee": bee, "bat": bat, "turtle": turtle, "axolotl": axolotl,
+    "tadpole": tadpole, "cod": cod, "salmon": salmon, "tropical_fish": tropicalFish,
+    "pufferfish": pufferfish, "squid": squid, "glow_squid": glowSquid, "dolphin": dolphin,
+    "nautilus": nautilus, "zombie_nautilus": zombieNautilus,
   ]
 
   /// LivingEntity.getAgeScale: 0.5 for a baby, 1 for an adult, unless the type sets its own.
@@ -458,6 +462,228 @@ enum AnimalMobs {
     }
     return MobDrawing(pose: pose, layers: [.init(model: model, texture: texture("bat/bat"))])
   }
+
+  // TurtleRenderer and TurtleModel: the head turned by the look; an adult with `has_egg`
+  // shows its egg belly and stands a pixel higher.
+  static func turtle(_ context: MobContext) throws -> MobDrawing {
+    let baby = context.baby
+    let model = baby ? MobLayers.turtleBaby : MobLayers.turtle
+    var pose = MobPose()
+    pose.set(model, "head", x: context.look.x, y: context.look.y)
+    if !baby, context.data["has_egg"]?.flag == true {
+      pose.at["root"] = model.root.at - [0, 1, 0]
+    } else {
+      pose.hidden.insert("egg_belly")
+    }
+    return MobDrawing(
+      pose: pose,
+      layers: [.init(model: model, texture: texture("turtle/turtle" + (baby ? "_baby" : "")))])
+  }
+
+  // AxolotlRenderer, AdultAxolotlModel and BabyAxolotlModel: the texture of `Variant` (an id;
+  // others are the default, lucy). Drawn hovering still in water (the record does not say
+  // whether it is in water), as the models pose it at age 0: the adult's body turned by the
+  // head's yaw with the hovering pose and its legs mirrored, the baby in its idle underwater
+  // animation's first frame.
+  static func axolotl(_ context: MobContext) throws -> MobDrawing {
+    let variants = ["lucy", "wild", "gold", "cyan", "blue"]
+    let id = integer(context.data["Variant"]) ?? 0
+    let name = variants[(0..<variants.count).contains(id) ? id : 0]
+    let baby = context.baby
+    let model = baby ? MobLayers.axolotlBaby : MobLayers.axolotl
+    var pose = MobPose()
+    let degrees: Float = .pi / 180
+    if baby {
+      // BabyAxolotlAnimation.IDLE_UNDERWATER at its start.
+      pose.add(model, "body", turn: [-8.9 * degrees, 0, 0])
+      pose.add(model, "head", turn: [11.7 * degrees, 0, 0])
+      pose.add(model, "left_gills", turn: [0, -25.6 * degrees, 0])
+      pose.add(model, "right_gills", turn: [0, 23 * degrees, 0])
+      pose.add(model, "top_gills", turn: [-19.2 * degrees, 0, 0])
+      pose.add(
+        model, "left_front_leg", at: [-0.15, 0.4, 0.3], turn: [0, 20 * degrees, 50 * degrees])
+      pose.add(
+        model, "left_hind_leg", at: [0, 0.5, 0],
+        turn: [-135 * degrees, -50 * degrees, -330 * degrees])
+      pose.add(
+        model, "right_front_leg", at: [0.15, 0.3391, 0.0876],
+        turn: [-5 * degrees, -20 * degrees, -55 * degrees])
+      pose.add(
+        model, "right_hind_leg", at: [0, 0.4, 0], turn: [60 * degrees, -60 * degrees, 15 * degrees])
+      pose.add(model, "tail", turn: [0, 15 * degrees, 0])
+    } else {
+      // AdultAxolotlModel.setupWaterHoveringAnimation with cos 1 and sin 0, then
+      // applyMirrorLegRotations: the right legs add the left ones' angles, y and z negated.
+      pose.add(model, "body", turn: [-0.075, context.look.y, 0])
+      pose.add(model, "head", turn: [0.075, 0, 0])
+      pose.add(model, "top_gills", turn: [0.2, 0, 0])
+      pose.add(model, "left_gills", turn: [0, -0.49, 0])
+      pose.add(model, "right_gills", turn: [0, 0.49, 0])
+      pose.add(model, "left_hind_leg", turn: [.pi * 3 / 4 - 0.11, 0.47123894, 1.7278761])
+      pose.add(model, "left_front_leg", turn: [.pi / 4 - 0.2, 2.042035, 0])
+      pose.add(model, "tail", turn: [0, 0.5, 0])
+      for side in ["hind", "front"] {
+        let left = pose.turn["left_\(side)_leg"] ?? .zero
+        pose.add(model, "right_\(side)_leg", turn: [left.x, -left.y, -left.z])
+      }
+    }
+    return MobDrawing(
+      pose: pose,
+      layers: [
+        .init(model: model, texture: texture("axolotl/axolotl_\(name)" + (baby ? "_baby" : "")))
+      ])
+  }
+
+  // TadpoleRenderer: swimming in water, its tail straight at age 0.
+  static func tadpole(_ context: MobContext) throws -> MobDrawing {
+    MobDrawing(layers: [.init(model: MobLayers.tadpole, texture: texture("tadpole/tadpole"))])
+  }
+
+  // CodRenderer: swimming in water, straight at age 0.
+  static func cod(_ context: MobContext) throws -> MobDrawing {
+    MobDrawing(layers: [.init(model: MobLayers.cod, texture: texture("fish/cod"))])
+  }
+
+  // SalmonRenderer: the small, medium or large model of `type`; medium for any other value.
+  static func salmon(_ context: MobContext) throws -> MobDrawing {
+    let model: MobModel
+    switch context.data["type"]?.text {
+    case "small": model = MobLayers.salmonSmall
+    case "large": model = MobLayers.salmonLarge
+    default: model = MobLayers.salmon
+    }
+    return MobDrawing(layers: [.init(model: model, texture: texture("fish/salmon"))])
+  }
+
+  // TropicalFishRenderer and TropicalFishPatternLayer: `Variant` packs the shape (low byte:
+  // 0 small, 1 large), the pattern (next byte, 0 to 5), the body's dye (third byte) and the
+  // pattern's dye (high byte). The body texture is tinted with the body's dye, the pattern drawn
+  // over it in the pattern's dye. A shape and pattern the game does not have is its default,
+  // kob (small, pattern 1); a dye id that is not a dye is white.
+  static func tropicalFish(_ context: MobContext) throws -> MobDrawing {
+    let packed = integer(context.data["Variant"]) ?? 0
+    var shape = packed & 0xFF
+    var pattern = (packed >> 8) & 0xFF
+    if shape > 1 || pattern > 5 {
+      (shape, pattern) = (0, 0)
+    }
+    let large = shape == 1
+    let letter = large ? "b" : "a"
+    return MobDrawing(layers: [
+      .init(
+        model: large ? MobLayers.tropicalFishLarge : MobLayers.tropicalFishSmall,
+        texture: texture("fish/tropical_\(letter)"),
+        color: dyeColor((packed >> 16) & 0xFF, fallback: 0)),
+      .init(
+        model: large ? MobLayers.tropicalFishLargePattern : MobLayers.tropicalFishSmallPattern,
+        texture: texture("fish/tropical_\(letter)_pattern_\(pattern + 1)"),
+        color: dyeColor((packed >> 24) & 0xFF, fallback: 0), order: 1),
+    ])
+  }
+
+  // PufferfishRenderer: the small, medium or big model of `PuffState` (0, 1, anything else),
+  // raised 0.08 blocks and with its fins as at age 0.
+  static func pufferfish(_ context: MobContext) throws -> MobDrawing {
+    let state = integer(context.data["PuffState"]) ?? 0
+    let model =
+      state == 0
+      ? MobLayers.pufferfishSmall : state == 1 ? MobLayers.pufferfishMedium : MobLayers.pufferfishBig
+    var pose = MobPose()
+    let fins = state == 0 ? ("right_fin", "left_fin") : ("right_blue_fin", "left_blue_fin")
+    pose.set(model, fins.0, z: -0.2)
+    pose.set(model, fins.1, z: 0.2)
+    return MobDrawing(
+      pose: pose,
+      layers: [.init(model: model.raised(blocks: 0.08), texture: texture("fish/pufferfish"))])
+  }
+
+  /// SquidRenderer.setupRotations for a squid upright in still water (its body tilts and its
+  /// tentacles swing only while it moves): 0.7 blocks down, 0.35 for a baby.
+  private static func squidModel(_ context: MobContext, adult: MobModel, baby: MobModel)
+    -> MobModel
+  {
+    context.baby ? baby.raised(blocks: 0.25 - 0.6) : adult.raised(blocks: 0.5 - 1.2)
+  }
+
+  // SquidRenderer: upright, tentacles straight down.
+  static func squid(_ context: MobContext) throws -> MobDrawing {
+    MobDrawing(layers: [
+      .init(
+        model: squidModel(context, adult: MobLayers.squid, baby: MobLayers.squidBaby),
+        texture: texture("squid/squid" + (context.baby ? "_baby" : "")))
+    ])
+  }
+
+  // GlowSquidRenderer: the squid with its own texture, lit at full brightness as the game
+  // lights it while it glows (the record does not hold `DarkTicksRemaining`, the time it stays
+  // dark after being hurt).
+  static func glowSquid(_ context: MobContext) throws -> MobDrawing {
+    let model = squidModel(context, adult: MobLayers.glowSquid, baby: MobLayers.glowSquidBaby)
+    let name = texture("squid/glow_squid" + (context.baby ? "_baby" : ""))
+    _ = try context.assets.texture(name)
+    var drawing = MobDrawing()
+    drawing.extra = model.quads(texture: name).map { quad in
+      var bright = quad
+      bright.emissive = true
+      return bright
+    }
+    return drawing
+  }
+
+  // DolphinRenderer and DolphinModel: the whole body turned by the look. The item it carries
+  // is not drawn.
+  static func dolphin(_ context: MobContext) throws -> MobDrawing {
+    let model = context.baby ? MobLayers.dolphinBaby : MobLayers.dolphin
+    var pose = MobPose()
+    pose.set(model, "body", x: context.look.x, y: context.look.y)
+    return MobDrawing(
+      pose: pose,
+      layers: [
+        .init(model: model, texture: texture("dolphin/dolphin" + (context.baby ? "_baby" : "")))
+      ])
+  }
+
+  /// NautilusModel.setupAnim: the body turned by the look, at most 10° each way (its idle swim
+  /// animation is still at age 0); and the armour of the body slot and the saddle on an adult.
+  private static func nautilusDrawing(
+    _ context: MobContext, model: MobModel, texture name: String, baby: Bool
+  ) throws -> MobDrawing {
+    var pose = MobPose()
+    let pitch = min(max(context.headPitch, -10), 10) * .pi / 180
+    let yaw = min(max(context.headYaw, -10), 10) * .pi / 180
+    pose.set(model, "body", x: pitch, y: yaw)
+    var drawing = MobDrawing(pose: pose, layers: [.init(model: model, texture: texture(name))])
+    guard !baby else { return drawing }
+    if let body = context.equipment("BODY") {
+      drawing.layers += try context.equipmentLayers(
+        body.asset, appearance: body.appearance, layerType: "nautilus_body",
+        model: MobLayers.nautilusArmor)
+    }
+    if let saddle = context.equipment("SADDLE") {
+      drawing.layers += try context.equipmentLayers(
+        saddle.asset, appearance: saddle.appearance, layerType: "nautilus_saddle",
+        model: MobLayers.nautilusSaddle)
+    }
+    return drawing
+  }
+
+  // NautilusRenderer: the nautilus or its baby, with armour and saddle on adults.
+  static func nautilus(_ context: MobContext) throws -> MobDrawing {
+    try nautilusDrawing(
+      context, model: context.baby ? MobLayers.nautilusBaby : MobLayers.nautilus,
+      texture: "nautilus/nautilus" + (context.baby ? "_baby" : ""), baby: context.baby)
+  }
+
+  // ZombieNautilusRenderer: the `variant` "warm" has the coral model and texture (its corals
+  // hidden under armour), any other the plain one. It has no baby.
+  static func zombieNautilus(_ context: MobContext) throws -> MobDrawing {
+    let warm = variant(context) == "warm"
+    var drawing = try nautilusDrawing(
+      context, model: warm ? MobLayers.zombieNautilusCoral : MobLayers.zombieNautilus,
+      texture: warm ? "nautilus/zombie_nautilus_coral" : "nautilus/zombie_nautilus", baby: false)
+    if context.entity.equipment["BODY"] != nil { drawing.pose.hidden.insert("corals") }
+    return drawing
+  }
 }
 
 extension MobModel {
@@ -472,6 +698,14 @@ extension MobModel {
     }
     var model = self
     model.root = strip(root)
+    return model
+  }
+
+  /// The model moved up by `blocks` (down when negative), as a translation the renderer's
+  /// `setupRotations` makes before the model.
+  fileprivate func raised(blocks: Float) -> MobModel {
+    var model = self
+    model.root = MobPart("raised", at: [0, -16 * blocks, 0], children: [root])
     return model
   }
 

@@ -66,6 +66,9 @@ struct MobContext {
     } else if name.hasSuffix("_horse_armor") {
       let material = String(name.dropLast("_horse_armor".count))
       asset = material == "golden" ? "gold" : material
+    } else if name.hasSuffix("_nautilus_armor") {
+      let material = String(name.dropLast("_nautilus_armor".count))
+      asset = material == "golden" ? "gold" : material
     } else if name.hasSuffix("_carpet") || name.hasSuffix("_harness") {
       asset = name
     } else {
@@ -111,16 +114,16 @@ enum MobModels {
   /// The 26.3 mob types that have no model yet. They are left out of pictures and named among
   /// the unsupported things. Each group of models removes its types from this list.
   static let notYetModelled = [
-    "allay", "axolotl", "blaze", "bogged", "breeze", "camel_husk",
-    "cave_spider", "cod", "copper_golem", "creaking", "creeper", "dolphin", "drowned",
+    "allay", "blaze", "bogged", "breeze", "camel_husk",
+    "cave_spider", "copper_golem", "creaking", "creeper", "drowned",
     "elder_guardian", "ender_dragon", "enderman", "endermite", "evoker", "ghast",
-    "giant", "glow_squid", "guardian", "happy_ghast", "hoglin", "husk", "illusioner",
-    "iron_golem", "magma_cube", "nautilus", "parched", "phantom",
-    "piglin", "piglin_brute", "pillager", "pufferfish", "ravager", "salmon",
+    "giant", "guardian", "happy_ghast", "hoglin", "husk", "illusioner",
+    "iron_golem", "magma_cube", "parched", "phantom",
+    "piglin", "piglin_brute", "pillager", "ravager",
     "shulker", "silverfish", "skeleton", "skeleton_horse", "slime", "snow_golem",
-    "spider", "squid", "stray", "strider", "sulfur_cube", "tadpole", "tropical_fish", "turtle",
+    "spider", "stray", "strider", "sulfur_cube",
     "vex", "villager", "vindicator", "wandering_trader", "warden", "witch", "wither",
-    "wither_skeleton", "zoglin", "zombie", "zombie_horse", "zombie_nautilus",
+    "wither_skeleton", "zoglin", "zombie", "zombie_horse",
     "zombie_villager", "zombified_piglin",
   ]
 
