@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import simd
 
@@ -11,7 +12,8 @@ enum HumanoidMobs {
     "zombie": zombie, "husk": zombie, "drowned": zombie, "giant": giant, "skeleton": skeleton,
     "stray": skeleton, "bogged": skeleton, "parched": skeleton, "wither_skeleton": skeleton,
     "witch": witch, "evoker": illager, "vindicator": illager, "pillager": illager,
-    "illusioner": illager, "ravager": ravager, "vex": vex, "allay": allay,
+    "illusioner": illager, "ravager": ravager, "vex": vex, "allay": allay, "piglin": piglin,
+    "piglin_brute": piglin, "zombified_piglin": piglin, "enderman": enderman,
   ]
 
   /// The game's `HumanoidModel.ArmPose` of an arm, the ones a mob standing still can have.
@@ -526,9 +528,185 @@ enum HumanoidMobs {
     }
     return drawing
   }
+
+  // MARK: Piglins and endermen
+
+  /// The items of the game's `ItemTags.PIGLIN_LOVED` (with `gold_ores`), from the 26.3 jar.
+  static let piglinLoved: Set<String> = [
+    "gold_ore", "nether_gold_ore", "deepslate_gold_ore", "gold_block", "gilded_blackstone",
+    "light_weighted_pressure_plate", "gold_ingot", "bell", "clock", "golden_carrot",
+    "glistering_melon_slice", "golden_apple", "enchanted_golden_apple", "golden_helmet",
+    "golden_chestplate", "golden_leggings", "golden_boots", "golden_horse_armor",
+    "golden_nautilus_armor", "golden_sword", "golden_spear", "golden_pickaxe", "golden_shovel",
+    "golden_axe", "golden_hoe", "raw_gold", "raw_gold_block", "golden_dandelion",
+  ]
+
+  // PiglinRenderer, ZombifiedPiglinRenderer and their models: translucent textures, the ears
+  // spread (30° on adults, 5° on babies, without their twitching), armour, the worn head and
+  // the items in both hands. A piglin with gold in its off hand admires it (head down, that
+  // arm raised) and one with a charged crossbow aims it; a zombified piglin holds its arms
+  // forward as a zombie. Piglin brutes have no babies. (Dancing piglins and piglins turning
+  // into zombified ones are not drawn.)
+  static func piglin(_ context: MobContext) throws -> MobDrawing {
+    let zombified = context.type == "zombified_piglin"
+    let baby = context.baby && context.type != "piglin_brute"
+    let model: MobModel
+    let armor: MobArmorModels
+    switch (context.type, baby) {
+    case ("zombified_piglin", true):
+      model = MobLayers.zombifiedPiglinBaby
+      armor = .zombifiedPiglinBaby
+    case ("zombified_piglin", false):
+      model = MobLayers.zombifiedPiglin
+      armor = .zombifiedPiglin
+    case ("piglin_brute", _):
+      model = MobLayers.piglinBrute
+      armor = .piglinBrute
+    case (_, true):
+      model = MobLayers.piglinBaby
+      armor = .piglinBaby
+    default:
+      model = MobLayers.piglin
+      armor = .piglin
+    }
+    var pose = humanoidPose(context)
+    let ear: Float = (baby ? 5 : 30) * .pi / 180
+    pose.turn["right_ear"] = [0, 0, ear]
+    pose.turn["left_ear"] = [0, 0, -ear]
+    if zombified {
+      zombieArms(context, pose: &pose)
+    } else if context.type == "piglin" {
+      // Piglin.getArmPose and PiglinModel.setupAnim.
+      let offHand = context.leftHanded ? "right_arm" : "left_arm"
+      let mainHand = context.leftHanded ? "left_arm" : "right_arm"
+      if piglinLoved.contains(context.item("OFF_HAND") ?? "") {
+        pose.turn["head"] = [0.5, 0, 0]
+        pose.turn[offHand] = [-0.9, context.leftHanded ? -0.5 : 0.5, 0]
+      } else if let slot = ["HAND", "OFF_HAND"].first(where: { context.item($0) == "crossbow" }),
+        let charge = context.entity.equipmentAppearance?[slot]?.chargeType, charge != "none"
+      {
+        let head = context.look
+        let invert: Float = context.leftHanded ? -1 : 1
+        pose.turn[mainHand] = [-.pi / 2 + head.x + 0.1, -0.3 * invert + head.y, 0]
+        pose.turn[offHand] = [-1.5 + head.x, 0.6 * invert + head.y, 0]
+      }
+    }
+    let name = context.type == "piglin_brute" ? "piglin_brute" : context.type
+    var drawing = MobDrawing(
+      pose: pose,
+      layers: [
+        .init(
+          model: model,
+          texture: MobContext.texture("entity/piglin/\(name)" + (baby ? "_baby" : "")),
+          translucent: true)
+      ])
+    drawing.layers += try context.armorLayers(armor)
+    drawing.held += try context.headItem(model: model, pose: pose, transforms: .piglin)
+    drawing.held += try context.handItems(model: model, pose: pose)
+    return drawing
+  }
+
+  /// An item model's tint source as a colour: the `minecraft:grass` type from the grass
+  /// colormap at its temperature and downfall (GrassColor.get), any other as items tint.
+  static func carriedTint(_ source: [String: Any], assets: VanillaAssets) -> SIMD3<Float> {
+    guard source["type"] as? String == "minecraft:grass" else {
+      return ItemModelSelection.tint(source, appearance: nil)
+    }
+    func unit(_ key: String) -> Float {
+      let value = (source[key] as? NSNumber)?.floatValue ?? 0.5
+      return value.isNaN ? 0.5 : min(max(value, 0), 1)
+    }
+    let temperature = unit("temperature")
+    let downfall = unit("downfall") * temperature
+    var bytes = [UInt8](repeating: 255, count: 4)
+    guard let texture = try? assets.texture("minecraft:colormap/grass"),
+      let pixel = texture.image.cropping(
+        to: CGRect(
+          x: Int((1 - temperature) * 255), y: Int((1 - downfall) * 255), width: 1, height: 1))
+    else { return SIMD3(repeating: 1) }
+    bytes.withUnsafeMutableBytes { data in
+      CGContext(
+        data: data.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+        space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?
+        .draw(pixel, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+    }
+    return SIMD3(Float(bytes[0]), Float(bytes[1]), Float(bytes[2])) / 255
+  }
+
+  // EndermanRenderer, EndermanModel, EnderEyesLayer and CarriedBlockLayer: limbs turned half
+  // as far as a humanoid's and at most 0.4 radians, the eyes full bright (shown even when it
+  // is invisible), and the `carriedBlockState` block held in front with both arms forward. (A
+  // screaming enderman's open mouth and shaking are not drawn: the record has no such state.)
+  static func enderman(_ context: MobContext) throws -> MobDrawing {
+    let model = MobLayers.enderman
+    var pose = humanoidPose(context) { _ in .empty }
+    for part in ["right_arm", "left_arm", "right_leg", "left_leg"] {
+      if var turn = pose.turn[part] {
+        turn.x = min(max(turn.x * 0.5, -0.4), 0.4)
+        pose.turn[part] = turn
+      }
+    }
+    let block = ItemEntityModel.blockState(context.data["carriedBlockState"])
+    if block != nil {
+      pose.turn["right_arm"] = [-0.5, pose.turn["right_arm"]?.y ?? 0, 0.05]
+      pose.turn["left_arm"] = [-0.5, pose.turn["left_arm"]?.y ?? 0, -0.05]
+    }
+    var drawing = MobDrawing(
+      pose: pose,
+      layers: [
+        .init(model: model, texture: MobContext.texture("entity/enderman/enderman")),
+        .init(
+          model: model, texture: MobContext.texture("entity/enderman/enderman_eyes"), order: 1,
+          emissive: true, showsWhenInvisible: true),
+      ])
+    if let block {
+      var stack = MobPoseStack()
+      stack.translate(0, 0.6875, -0.75)
+      stack.rotate([1, 0, 0], degrees: 20)
+      stack.rotate([0, 1, 0], degrees: 45)
+      stack.translate(0.25, 0.1875, 0.25)
+      stack.scale(-0.5, -0.5, 0.5)
+      stack.rotate([0, 1, 0], degrees: 90)
+      // A block the assets do not have is left out.
+      var quads = (try? ItemEntityModel.block(block, assets: context.assets)) ?? []
+      // Out of the world the game tints a block with its colours' defaults (a grass block's
+      // grass colour at temperature 0.5 and downfall 1), which its item's tints also give.
+      let id = String(block.prefix { $0 != "[" })
+      if let data = try? Data(contentsOf: context.assets.url(id, category: "items", suffix: "json")),
+        let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+        let tints = (json["model"] as? [String: Any])?["tints"] as? [[String: Any]]
+      {
+        for i in quads.indices where quads[i].tinted {
+          let index = quads[i].tintIndex ?? 0
+          if index >= 0, index < tints.count {
+            quads[i].color = carriedTint(tints[index], assets: context.assets)
+          }
+        }
+      }
+      drawing.held += stack.place(quads)
+    }
+    return drawing
+  }
 }
 
 extension MobArmorModels {
+  static let piglin = MobArmorModels(
+    head: MobLayers.piglinArmorHead, chest: MobLayers.piglinArmorChest,
+    legs: MobLayers.piglinArmorLegs, feet: MobLayers.piglinArmorFeet)
+  static let piglinBaby = MobArmorModels(
+    head: MobLayers.piglinBabyArmorHead, chest: MobLayers.piglinBabyArmorChest,
+    legs: MobLayers.piglinBabyArmorLegs, feet: MobLayers.piglinBabyArmorFeet)
+  static let piglinBrute = MobArmorModels(
+    head: MobLayers.piglinBruteArmorHead, chest: MobLayers.piglinBruteArmorChest,
+    legs: MobLayers.piglinBruteArmorLegs, feet: MobLayers.piglinBruteArmorFeet)
+  static let zombifiedPiglin = MobArmorModels(
+    head: MobLayers.zombifiedPiglinArmorHead, chest: MobLayers.zombifiedPiglinArmorChest,
+    legs: MobLayers.zombifiedPiglinArmorLegs, feet: MobLayers.zombifiedPiglinArmorFeet)
+  static let zombifiedPiglinBaby = MobArmorModels(
+    head: MobLayers.zombifiedPiglinBabyArmorHead,
+    chest: MobLayers.zombifiedPiglinBabyArmorChest,
+    legs: MobLayers.zombifiedPiglinBabyArmorLegs, feet: MobLayers.zombifiedPiglinBabyArmorFeet)
   static let zombieVillager = MobArmorModels(
     head: MobLayers.zombieVillagerArmorHead, chest: MobLayers.zombieVillagerArmorChest,
     legs: MobLayers.zombieVillagerArmorLegs, feet: MobLayers.zombieVillagerArmorFeet)

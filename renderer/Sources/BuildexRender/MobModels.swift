@@ -120,15 +120,14 @@ enum MobModels {
   static let notYetModelled = [
     "armadillo", "axolotl", "bat", "bee", "blaze", "breeze", "camel_husk",
     "cat", "cave_spider", "cod", "copper_golem", "creaking", "creeper", "dolphin",
-    "elder_guardian", "ender_dragon", "enderman", "endermite", "fox", "frog", "ghast",
+    "elder_guardian", "ender_dragon", "endermite", "fox", "frog", "ghast",
     "glow_squid", "guardian", "happy_ghast", "hoglin",
     "iron_golem", "magma_cube", "nautilus", "ocelot", "panda", "parrot", "phantom",
-    "piglin", "piglin_brute", "polar_bear", "pufferfish", "salmon",
+    "polar_bear", "pufferfish", "salmon",
     "shulker", "silverfish", "skeleton_horse", "slime", "sniffer", "snow_golem",
     "spider", "squid", "strider", "sulfur_cube", "tadpole", "tropical_fish", "turtle",
     "warden", "wither",
     "wolf", "zoglin", "zombie_horse", "zombie_nautilus",
-    "zombified_piglin",
   ]
 
   /// The 26.3 mob types in the game's monster category (`MobCategory.MONSTER`), drawn or not.
