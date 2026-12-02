@@ -12,7 +12,7 @@ extension DevelopmentScenes {
   // wandering traders; zombie villagers of several types and professions, in armour, holding
   // a sword (one left-handed) and babies.
   static func humanoidsScene() -> Scene {
-    var scene = Scene(box: [0, 64, 0, 41, 70, 31])
+    var scene = Scene(box: [0, 64, 0, 41, 80, 31])
     for x in 0...41 {
       for z in 0...31 { scene.blocks[SIMD3(x, 64, z)] = "minecraft:smooth_stone" }
     }
@@ -90,6 +90,138 @@ extension DevelopmentScenes {
         next(), "zombie_villager", x: 37.0, z: 2.5, snbt: villagerData("taiga", "none"),
         baby: true,
         extra: worn(["HAND": "minecraft:stone_sword", "HEAD": "minecraft:iron_helmet"])))
+    // Row 2: zombies, husks and drowned.
+    mobs.append(mob(next(), "zombie", x: 1.5, z: 7.5))
+    mobs.append(
+      mob(
+        next(), "zombie", x: 3.5, z: 7.5, head: 30, pitch: -20,
+        extra: worn([
+          "HEAD": "minecraft:iron_helmet", "CHEST": "minecraft:iron_chestplate",
+          "LEGS": "minecraft:iron_leggings", "FEET": "minecraft:iron_boots",
+          "HAND": "minecraft:iron_sword",
+        ])))
+    var dressed = mob(
+      next(), "zombie", x: 5.5, z: 7.5,
+      extra: worn(
+        [
+          "HEAD": "minecraft:leather_helmet", "CHEST": "minecraft:leather_chestplate",
+          "LEGS": "minecraft:leather_leggings", "FEET": "minecraft:leather_boots",
+          "OFF_HAND": "minecraft:shield",
+        ],
+        dyed: [
+          "minecraft:leather_helmet": 0xB02E26, "minecraft:leather_chestplate": 0x3C44AA,
+          "minecraft:leather_leggings": 0x3C44AA,
+        ]))
+    var appearances = dressed["equipmentAppearance"] as! [String: [String: Any]]
+    appearances["CHEST"]?["trimMaterial"] = "minecraft:gold"
+    appearances["CHEST"]?["trimPattern"] = "minecraft:sentry"
+    dressed["equipmentAppearance"] = appearances
+    mobs.append(dressed)
+    var shiny = mob(
+      next(), "zombie", x: 7.5, z: 7.5,
+      extra: worn([
+        "CHEST": "minecraft:diamond_chestplate", "FEET": "minecraft:netherite_boots",
+        "HAND": "minecraft:iron_spear", "HEAD": "minecraft:turtle_helmet",
+      ]))
+    appearances = shiny["equipmentAppearance"] as! [String: [String: Any]]
+    appearances["CHEST"]?["glint"] = true
+    shiny["equipmentAppearance"] = appearances
+    mobs.append(shiny)
+    var lefty = mob(
+      next(), "zombie", x: 9.5, z: 7.5,
+      extra: worn([
+        "HAND": "minecraft:golden_axe", "OFF_HAND": "minecraft:torch",
+        "LEGS": "minecraft:chainmail_leggings", "HEAD": "minecraft:creeper_head",
+      ]))
+    lefty["mainArm"] = "LEFT"
+    mobs.append(lefty)
+    var ghost = mob(
+      next(), "zombie", x: 11.5, z: 7.5,
+      extra: worn([
+        "HEAD": "minecraft:golden_helmet", "CHEST": "minecraft:copper_chestplate",
+        "HAND": "minecraft:stone_shovel",
+      ]))
+    ghost["invisible"] = true
+    mobs.append(ghost)
+    var jockey = mob(next(), "zombie", x: 13.5, z: 7.5, baby: true)
+    jockey["riding"] = true
+    jockey["y"] = 65.5
+    mobs.append(jockey)
+    mobs.append(mob(next(), "zombie", x: 15.0, z: 7.5, baby: true))
+    mobs.append(
+      mob(
+        next(), "zombie", x: 16.5, z: 7.5, baby: true,
+        extra: worn(["HAND": "minecraft:iron_sword", "CHEST": "minecraft:iron_chestplate"])))
+    mobs.append(
+      mob(
+        next(), "zombie", x: 18.0, z: 7.5, baby: true,
+        extra: worn(["HEAD": "minecraft:leather_helmet", "FEET": "minecraft:diamond_boots"])))
+    mobs.append(mob(next(), "husk", x: 20.0, z: 7.5))
+    mobs.append(
+      mob(
+        next(), "husk", x: 22.0, z: 7.5,
+        extra: worn(["HAND": "minecraft:iron_shovel", "HEAD": "minecraft:chainmail_helmet"])))
+    mobs.append(mob(next(), "husk", x: 23.5, z: 7.5, baby: true))
+    mobs.append(mob(next(), "drowned", x: 25.5, z: 7.5))
+    mobs.append(
+      mob(
+        next(), "drowned", x: 27.5, z: 7.5, yaw: -30,
+        extra: worn(["HAND": "minecraft:trident", "OFF_HAND": "minecraft:nautilus_shell"])))
+    mobs.append(
+      mob(
+        next(), "drowned", x: 29.5, z: 7.5, extra: worn(["HAND": "minecraft:fishing_rod"])))
+    mobs.append(mob(next(), "drowned", x: 31.0, z: 7.5, baby: true))
+    mobs.append(
+      mob(
+        next(), "drowned", x: 32.5, z: 7.5, baby: true,
+        extra: worn(["HEAD": "minecraft:iron_helmet", "LEGS": "minecraft:golden_leggings"])))
+    // Row 3: skeletons.
+    mobs.append(mob(next(), "skeleton", x: 1.5, z: 12.5, extra: worn(["HAND": "minecraft:bow"])))
+    mobs.append(
+      mob(
+        next(), "skeleton", x: 3.5, z: 12.5, head: -40, pitch: 20,
+        extra: worn([
+          "HAND": "minecraft:bow", "HEAD": "minecraft:golden_helmet",
+          "CHEST": "minecraft:chainmail_chestplate", "LEGS": "minecraft:iron_leggings",
+          "FEET": "minecraft:leather_boots",
+        ])))
+    var leftArcher = mob(
+      next(), "skeleton", x: 5.5, z: 12.5,
+      extra: worn(["HAND": "minecraft:bow", "HEAD": "minecraft:carved_pumpkin"]))
+    leftArcher["mainArm"] = "LEFT"
+    mobs.append(leftArcher)
+    mobs.append(mob(next(), "stray", x: 7.5, z: 12.5, extra: worn(["HAND": "minecraft:bow"])))
+    mobs.append(
+      mob(
+        next(), "stray", x: 9.5, z: 12.5,
+        extra: worn(["HAND": "minecraft:bow", "CHEST": "minecraft:iron_chestplate"])))
+    mobs.append(mob(next(), "bogged", x: 11.5, z: 12.5, extra: worn(["HAND": "minecraft:bow"])))
+    mobs.append(
+      mob(
+        next(), "bogged", x: 13.5, z: 12.5, snbt: "{sheared:1b}",
+        extra: worn(["HAND": "minecraft:bow"])))
+    mobs.append(mob(next(), "parched", x: 15.5, z: 12.5, extra: worn(["HAND": "minecraft:bow"])))
+    mobs.append(
+      mob(
+        next(), "parched", x: 17.5, z: 12.5,
+        extra: worn(["HAND": "minecraft:bow", "HEAD": "minecraft:leather_helmet"])))
+    mobs.append(
+      mob(
+        next(), "wither_skeleton", x: 20.0, z: 12.5,
+        extra: worn(["HAND": "minecraft:stone_sword"])))
+    mobs.append(
+      mob(
+        next(), "wither_skeleton", x: 22.5, z: 12.5, head: 25,
+        extra: worn([
+          "HAND": "minecraft:netherite_sword", "HEAD": "minecraft:wither_skeleton_skull",
+          "CHEST": "minecraft:netherite_chestplate",
+        ])))
+    mobs.append(mob(next(), "skeleton", x: 25.0, z: 12.5))
+    // The giant, at the south end.
+    mobs.append(
+      mob(
+        next(), "giant", x: 20.5, z: 26.5,
+        extra: worn(["HAND": "minecraft:iron_sword", "HEAD": "minecraft:iron_helmet"])))
     scene.entities = mobs
     return scene
   }
