@@ -8,11 +8,12 @@ extension DevelopmentScenes {
   // invisible), sulfur cubes plain, holding a block or a head, and babies; shulkers of several
   // colours, closed, peeking and open, on the floor, a wall and a ceiling. Row 3: blazes,
   // hoglins and zoglins with babies, striders warm and cold, saddled (one ridden) and babies.
-  // Row 4: a ghast, happy ghasts with harnesses (one ridden) and without, and ghastlings.
+  // Row 4: a ghast, happy ghasts with harnesses (one ridden) and without, and ghastlings. Row 5:
+  // iron, snow and copper golems. Row 6: wardens, withers and, south of them, the ender dragon.
   static func monstersScene() -> Scene {
-    var scene = Scene(box: [0, 64, 0, 47, 72, 39])
+    var scene = Scene(box: [0, 64, 0, 47, 79, 55])
     for x in 0...47 {
-      for z in 0...39 { scene.blocks[SIMD3(x, 64, z)] = "minecraft:stone" }
+      for z in 0...55 { scene.blocks[SIMD3(x, 64, z)] = "minecraft:stone" }
     }
     var n = 0
     func next() -> Int {
@@ -165,6 +166,17 @@ extension DevelopmentScenes {
       mob(
         next(), "copper_golem", x: 26.0, z: 31.5, snbt: "{weather_state:\"weathered\"}",
         extra: worn(["HEAD": "minecraft:zombie_head"])))
+    // Row 6: wardens (one invisible, showing nothing), withers at full health, with armour and
+    // charging after being made, and the ender dragon with yaw -90, its head to the west (the
+    // game's dragon faces away from its yaw).
+    mobs.append(mob(next(), "warden", x: 3.5, z: 37.5))
+    mobs.append(mob(next(), "warden", x: 7.0, z: 37.5, yaw: 20, head: 50, pitch: 25))
+    mobs.append(invisible(mob(next(), "warden", x: 10.0, z: 37.5)))
+    mobs.append(mob(next(), "wither", x: 14.5, z: 37.5, snbt: "{Health:300.0f}"))
+    mobs.append(
+      mob(next(), "wither", x: 19.5, z: 37.5, head: 30, pitch: 20, snbt: "{Health:150.0f}"))
+    mobs.append(mob(next(), "wither", x: 24.5, z: 37.5, snbt: "{Health:1.0f,Invul:200}"))
+    mobs.append(mob(next(), "ender_dragon", x: 26.5, z: 48.5, yaw: -90))
     scene.entities = mobs
     return scene
   }
