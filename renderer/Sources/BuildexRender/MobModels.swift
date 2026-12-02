@@ -80,6 +80,9 @@ struct MobContext {
     } else if name.hasSuffix("_horse_armor") {
       let material = String(name.dropLast("_horse_armor".count))
       asset = material == "golden" ? "gold" : material
+    } else if name.hasSuffix("_nautilus_armor") {
+      let material = String(name.dropLast("_nautilus_armor".count))
+      asset = material == "golden" ? "gold" : material
     } else if name.hasSuffix("_carpet") || name.hasSuffix("_harness") {
       asset = name
     } else {
@@ -121,20 +124,15 @@ enum MobModels {
   /// The function drawing each mob type the renderer draws, by type without `minecraft:`.
   static let drawings: [String: (MobContext) throws -> MobDrawing] = FarmMobs.drawings
     .merging(HumanoidMobs.drawings) { first, _ in first }
+    .merging(AnimalMobs.drawings) { first, _ in first }
 
   /// The 26.3 mob types that have no model yet. They are left out of pictures and named among
   /// the unsupported things. Each group of models removes its types from this list.
   static let notYetModelled = [
-    "armadillo", "axolotl", "bat", "bee", "blaze", "breeze", "camel_husk",
-    "cat", "cave_spider", "cod", "copper_golem", "creaking", "creeper", "dolphin",
-    "elder_guardian", "ender_dragon", "endermite", "fox", "frog", "ghast",
-    "glow_squid", "guardian", "happy_ghast", "hoglin",
-    "iron_golem", "magma_cube", "nautilus", "ocelot", "panda", "parrot", "phantom",
-    "polar_bear", "pufferfish", "salmon",
-    "shulker", "silverfish", "skeleton_horse", "slime", "sniffer", "snow_golem",
-    "spider", "squid", "strider", "sulfur_cube", "tadpole", "tropical_fish", "turtle",
-    "warden", "wither",
-    "wolf", "zoglin", "zombie_horse", "zombie_nautilus",
+    "blaze", "breeze", "cave_spider", "copper_golem", "creaking", "creeper",
+    "elder_guardian", "ender_dragon", "endermite", "ghast", "guardian", "happy_ghast",
+    "hoglin", "iron_golem", "magma_cube", "phantom", "shulker", "silverfish", "slime",
+    "snow_golem", "spider", "strider", "sulfur_cube", "warden", "wither", "zoglin",
   ]
 
   /// The 26.3 mob types in the game's monster category (`MobCategory.MONSTER`), drawn or not.
