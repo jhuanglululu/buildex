@@ -14,12 +14,14 @@ extension DevelopmentScenes {
   // 1. wolves of every variant, tame ones with collars, angry, sitting, in armour (whole and
   //    cracked);
   // 2. cats of every variant (tame ones with collars, some sitting) and ocelots;
-  // 3. foxes, red and snow, sleeping, sitting and crouching; pandas of every gene; polar bears;
+  // 3. foxes, red and snow, sleeping, sitting and crouching, some with an item in the mouth;
+  //    pandas of every gene; polar bears;
   // 4. armadillos standing and rolled up, sniffers and frogs;
   // 5. parrots of every variant, standing and sitting, bees (nectar, angry, stung) and bats;
   // 6. turtles (one with an egg), axolotls of every variant, tadpoles and fish of every kind,
   //    size and puff state, a tropical fish with a `Variant` the game does not have;
-  // 7. squids, glow squids, dolphins, nautiluses and zombie nautiluses, saddled and armoured;
+  // 7. squids, glow squids, dolphins (some carrying an item), nautiluses and zombie nautiluses,
+  //    saddled and armoured;
   // 8. skeleton horses and zombie horses, saddled and armoured, and camel husks, one saddled and
   //    ridden by a player.
   // Some heads turn and look down or up.
@@ -115,6 +117,25 @@ extension DevelopmentScenes {
     mobs.append(mob(next(), "fox", x: 11.5, z: 12.5, snbt: "{Type:\"red\"}", baby: true))
     mobs.append(mob(next(), "fox", x: 12.5, z: 12.5, snbt: "{Type:\"snow\",Sleeping:1b}", baby: true))
     mobs.append(mob(next(), "fox", x: 13.5, z: 12.5, snbt: "{Type:\"red\",Sitting:1b}", baby: true))
+    // Foxes with an item in the mouth: standing, looking aside and down, sleeping, sitting.
+    mobs.append(
+      mob(next(), "fox", x: 1.5, z: 15.5, snbt: "{Type:\"red\"}",
+        extra: worn(["HAND": "minecraft:sweet_berries"])))
+    mobs.append(
+      mob(next(), "fox", x: 3.5, z: 15.5, head: 35, pitch: 25, snbt: "{Type:\"snow\"}",
+        extra: worn(["HAND": "minecraft:emerald"])))
+    mobs.append(
+      mob(next(), "fox", x: 5.5, z: 15.5, snbt: "{Type:\"red\",Sleeping:1b}",
+        extra: worn(["HAND": "minecraft:feather"])))
+    mobs.append(
+      mob(next(), "fox", x: 7.5, z: 15.5, snbt: "{Type:\"red\",Sitting:1b}",
+        extra: worn(["HAND": "minecraft:rabbit_foot"])))
+    mobs.append(
+      mob(next(), "fox", x: 9.5, z: 15.5, snbt: "{Type:\"red\"}", baby: true,
+        extra: worn(["HAND": "minecraft:egg"])))
+    mobs.append(
+      mob(next(), "fox", x: 10.5, z: 15.5, snbt: "{Type:\"snow\",Sleeping:1b}", baby: true,
+        extra: worn(["HAND": "minecraft:sweet_berries"])))
     let genes = [
       ("normal", "normal"), ("lazy", "normal"), ("worried", "normal"), ("playful", "normal"),
       ("brown", "brown"), ("weak", "weak"), ("aggressive", "normal"), ("brown", "normal"),
@@ -210,6 +231,16 @@ extension DevelopmentScenes {
       mob(
         next(), "zombie_nautilus", x: 26, z: 33.5, snbt: "{variant:\"minecraft:warm\"}",
         extra: worn(["SADDLE": "minecraft:saddle", "BODY": "minecraft:iron_nautilus_armor"])))
+    // Dolphins carrying an item: level, nose up, nose down, and a baby.
+    for (i, (pitch, item, baby)) in [
+      (Float(0), "cod", false), (-40, "nautilus_shell", false), (40, "emerald", false),
+      (0, "cod", true),
+    ].enumerated() {
+      mobs.append(
+        mob(
+          next(), "dolphin", x: 29 + Double(i) * 2.5, z: 33.5, pitch: pitch, baby: baby,
+          extra: worn(["HAND": "minecraft:" + item]).merging(["y": 65.3]) { _, new in new }))
+    }
     // Row 8: the undead mounts.
     mobs.append(mob(next(), "skeleton_horse", x: 2.5, z: 39.5, head: 20, pitch: 20))
     mobs.append(
