@@ -15,8 +15,21 @@ enum SpecialItemGeometry {
       return try banner(
         color: color ?? "white", wall: attachment == "wall", appearance: appearance,
         assets: assets)
+    case "trident": return try trident(appearance: appearance, assets: assets)
     default: return nil
     }
+  }
+
+  /// TridentSpecialRenderer: the game's TRIDENT model layer with `entity/trident/trident`, its
+  /// enchantment glint over the whole model.
+  private static func trident(appearance: RenderEntity.ItemAppearance?, assets: VanillaAssets)
+    throws -> [BakedBlockQuad]
+  {
+    let texture = "minecraft:entity/trident/trident"
+    _ = try assets.texture(texture)
+    var result = MobLayers.trident.quads(texture: texture)
+    for i in result.indices { result[i].glint = appearance?.glint == true }
+    return result.transformed { $0 / 16 }
   }
 
   private static func shield(
