@@ -52,6 +52,8 @@ def _calls(log):
 
 @pytest.mark.parametrize("pose, passed", [
     (["--views", "top,iso-ne", "--width", "800"], ["--width", "800", "--views", "top,iso-ne"]),
+    (["--views", "top", "--time", "sunset"], ["--time", "sunset", "--views", "top"]),
+    (["--views", "top", "--time", "018000"], ["--time", "18000", "--views", "top"]),
     (["--eye", "1", "-2", "3.5", "--look-at", "0", "64", "0", "--fov", "50"],
      ["--eye", "1", "-2", "3.5", "--look-at", "0", "64", "0", "--fov", "50"]),
 ])
@@ -89,6 +91,8 @@ def test_renderer_failure_passes_its_stderr_and_status(renderer, capfd, monkeypa
 @pytest.mark.parametrize("argv, change, message", [
     (["picture", "after", "--views", "top"], None, "No capture is named 'after'; captures: before."),
     (["picture", "before", "--views", "top,diagonal"], None, "Unknown view 'diagonal'"),
+    (["picture", "before", "--views", "top", "--time", "dusk"], None, "Unknown time 'dusk'"),
+    (["picture", "before", "--views", "top", "--time", "24000"], None, "Unknown time '24000'"),
     (["picture", "before", "--views", "top"], "renderer", "swift build -c release"),
     (["picture", "before", "--views", "top"], "assets", "Run `buildex assets extract`"),
 ])

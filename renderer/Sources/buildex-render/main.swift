@@ -3,12 +3,13 @@ import Foundation
 
 let usage = """
   usage: buildex-render --assets DIR --sections DIR --out DIR [--width N] [--height N]
-                        [--skins DIR]
+                        [--skins DIR] [--time TIME]
                         (--views NAME[,NAME...] | --eye X Y Z --look-at X Y Z [--fov DEGREES])
                         MANIFEST...
          buildex-render skins --sections DIR MANIFEST...
          buildex-render face-colors --assets DIR --out FILE
   views: \(PictureView.allCases.map(\.rawValue).joined(separator: " "))
+  time: \(PictureTime.names.map(\.name).joined(separator: " ")), or ticks 0 to 23999 (default noon)
   """
 
 struct UsageError: Error {
@@ -26,6 +27,7 @@ struct Options {
   var eye: SIMD3<Double>?
   var lookAt: SIMD3<Double>?
   var fov: Double?
+  var time = PictureTime.noon
   var manifests: [URL] = []
 }
 
@@ -75,6 +77,15 @@ func parse(_ arguments: [String]) throws -> Options {
     case "--eye": options.eye = try point(argument)
     case "--look-at": options.lookAt = try point(argument)
     case "--fov": options.fov = try number(argument)
+    case "--time":
+      let text = try value(argument)
+      guard let ticks = PictureTime.ticks(text) else {
+        throw UsageError(
+          message:
+            "There is no time \"\(text)\"; times: \(PictureTime.names.map(\.name).joined(separator: " ")), or ticks 0 to 23999."
+        )
+      }
+      options.time = ticks
     case "-h", "--help":
       print(usage)
       exit(0)
@@ -214,7 +225,8 @@ do {
     let capture = try pictures.capture(manifest)
     for (label, camera) in cameras {
       let png = try pictures.picture(
-        capture, camera: camera, width: options.width, height: options.height)
+        capture, camera: camera, width: options.width, height: options.height,
+        time: options.time)
       let url = options.out!.appendingPathComponent("\(capture.name)-\(label).png")
       do { try png.write(to: url, options: .atomic) } catch {
         throw CapturePictures.Failure(reason: "Cannot write \(url.path).")

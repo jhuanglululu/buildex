@@ -14,13 +14,17 @@ BUILD_HINT = "Build it with `swift build -c release` in renderer/, or set BUILDE
 # The renderer's look-at camera keeps +y up, which is undefined looking straight up or down.
 # Steeper pitches are drawn at this one, so the yaw still turns the picture as it does in game.
 STEEPEST_PITCH = 89.9
+TIMES = ("sunrise", "day", "noon", "sunset", "night", "midnight")
 
 
 def picture(captures, views=None, eye=None, look_at=None, fov=None, width=None, height=None,
-            skins=True, out=None):
+            skins=True, out=None, time=None):
     """Render each capture into out (default .buildex/pictures/); prints the written picture
     paths relative to the current directory. Returns the renderer's exit status. With skins,
-    the player skins the captures need are downloaded first."""
+    the player skins the captures need are downloaded first. time is a name in TIMES or ticks
+    0 to 23999; the renderer's default is noon."""
+    if time is not None:
+        time = _time(time)
     if views is not None:
         views = _views(views)
     manifests = [_manifest(name) for name in captures]
@@ -45,6 +49,8 @@ def picture(captures, views=None, eye=None, look_at=None, fov=None, width=None, 
         command += ["--width", str(width)]
     if height is not None:
         command += ["--height", str(height)]
+    if time is not None:
+        command += ["--time", time]
     if views is not None:
         command += ["--views", ",".join(views)]
     else:
@@ -75,6 +81,12 @@ def look_at(eye, yaw, pitch):
 def _decimal(value):
     """Fixed-point text with at most six decimals; -0 prints as 0."""
     return f"{round(value, 6) + 0.0:.6f}".rstrip("0").rstrip(".")
+
+
+def _time(text):
+    if text not in TIMES and not (text.isascii() and text.isdigit() and int(text) < 24000):
+        raise BuildexError(f"Unknown time {text!r}; times: {' '.join(TIMES)}, or ticks 0 to 23999")
+    return text if text in TIMES else str(int(text))
 
 
 def _views(text):

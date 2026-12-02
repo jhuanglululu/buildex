@@ -114,9 +114,12 @@ public final class CapturePictures {
     return Capture(name: name, record: record)
   }
 
-  /// A picture of `capture` from `camera`, `width` × `height` pixels, as PNG.
-  public func picture(_ capture: Capture, camera: PictureCamera, width: Int, height: Int)
-    throws -> Data
+  /// A picture of `capture` from `camera`, `width` × `height` pixels, as PNG, lit for the time
+  /// of day `time` in ticks (0 to 23999; the moon is always full).
+  public func picture(
+    _ capture: Capture, camera: PictureCamera, width: Int, height: Int,
+    time: Int64 = PictureTime.noon
+  ) throws -> Data
   {
     try OffscreenRenderer.check(width: width, height: height)
     if capture.snapshot == nil {
@@ -145,7 +148,7 @@ public final class CapturePictures {
     }
     var started = Date()
     let image = try renderer.render(
-      capture.snapshot!, camera: render, width: width, height: height, time: CaptureStore.noon,
+      capture.snapshot!, camera: render, width: width, height: height, time: time,
       background: .sky, overlay: NameLabels.overlay(capture.record, camera: render, height: height))
     timings.drawing += Date().timeIntervalSince(started)
     started = Date()
