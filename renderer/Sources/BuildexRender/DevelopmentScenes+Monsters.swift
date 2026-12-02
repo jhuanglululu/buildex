@@ -136,6 +136,35 @@ extension DevelopmentScenes {
         next(), "happy_ghast", x: 27.5, z: 24.5, baby: true,
         extra: worn(["BODY": "minecraft:yellow_harness"])))
     mobs.append(mob(next(), "happy_ghast", x: 29.5, z: 24.5, baby: true))
+    // Row 5: iron golems at full health and at each crack level, snow golems with and without
+    // the pumpkin, copper golems of each weathering, one holding items, one with a block on its
+    // antenna and one wearing a head.
+    for (i, health) in [100, 70, 45, 20].enumerated() {
+      mobs.append(
+        mob(
+          next(), "iron_golem", x: 2.5 + Double(i) * 2.5, z: 31.5, head: i == 1 ? 35 : nil,
+          pitch: i == 1 ? 20 : 0, snbt: "{Health:\(health).0f}"))
+    }
+    mobs.append(mob(next(), "snow_golem", x: 12.5, z: 31.5, head: 40, snbt: "{Pumpkin:1b}"))
+    mobs.append(mob(next(), "snow_golem", x: 14.5, z: 31.5, snbt: "{Pumpkin:0b}"))
+    for (i, state) in ["unaffected", "exposed", "weathered", "oxidized"].enumerated() {
+      mobs.append(
+        mob(
+          next(), "copper_golem", x: 16.5 + Double(i) * 1.5, z: 31.5, head: i == 0 ? -40 : nil,
+          snbt: "{weather_state:\"\(state)\"}"))
+    }
+    mobs.append(
+      mob(
+        next(), "copper_golem", x: 23.0, z: 31.5, snbt: "{weather_state:\"unaffected\"}",
+        extra: worn(["HAND": "minecraft:poppy", "OFF_HAND": "minecraft:iron_ingot"])))
+    mobs.append(
+      mob(
+        next(), "copper_golem", x: 24.5, z: 31.5, snbt: "{weather_state:\"exposed\"}",
+        extra: worn(["SADDLE": "minecraft:lantern"])))
+    mobs.append(
+      mob(
+        next(), "copper_golem", x: 26.0, z: 31.5, snbt: "{weather_state:\"weathered\"}",
+        extra: worn(["HEAD": "minecraft:zombie_head"])))
     scene.entities = mobs
     return scene
   }
