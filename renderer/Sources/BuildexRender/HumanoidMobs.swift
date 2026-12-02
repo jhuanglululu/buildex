@@ -10,6 +10,8 @@ enum HumanoidMobs {
     "villager": villager, "wandering_trader": wanderingTrader, "zombie_villager": zombieVillager,
     "zombie": zombie, "husk": zombie, "drowned": zombie, "giant": giant, "skeleton": skeleton,
     "stray": skeleton, "bogged": skeleton, "parched": skeleton, "wither_skeleton": skeleton,
+    "witch": witch, "evoker": illager, "vindicator": illager, "pillager": illager,
+    "illusioner": illager, "ravager": ravager, "vex": vex, "allay": allay,
   ]
 
   /// The game's `HumanoidModel.ArmPose` of an arm, the ones a mob standing still can have.
@@ -366,6 +368,158 @@ enum HumanoidMobs {
       result += try context.handItem(right: right, at: stack)
     }
     return result
+  }
+
+  // MARK: Illagers and their allies
+
+  // WitchRenderer, WitchModel and WitchItemLayer: the villager's shape with the witch's hat;
+  // a potion in the main hand held at the nose, which then tilts up, any other item over the
+  // crossed arms. (The nose's idle wobble is left out.)
+  static func witch(_ context: MobContext) throws -> MobDrawing {
+    let model = MobLayers.witch
+    var pose = MobPose()
+    pose.turn["head"] = context.look
+    if context.item("HAND") != nil {
+      pose.at["nose"] = [0, 1, -1.5]
+      pose.turn["nose"] = [-0.9, 0, 0]
+    }
+    var drawing = MobDrawing(
+      pose: pose,
+      layers: [.init(model: model, texture: MobContext.texture("entity/witch/witch"))])
+    if context.item("HAND") == "potion" {
+      var stack = MobPoseStack()
+      stack.enter(model, part: "nose", pose: pose)
+      stack.translate(0.0625, 0.25, 0)
+      stack.rotate([0, 0, 1], degrees: 180)
+      stack.rotate([1, 0, 0], degrees: 140)
+      stack.rotate([0, 0, 1], degrees: 10)
+      stack.rotate([1, 0, 0], degrees: 180)
+      drawing.held += try context.itemQuads("HAND", display: "ground", at: stack)
+    } else {
+      drawing.held += try context.crossedArmsItem(model: model, pose: pose)
+    }
+    return drawing
+  }
+
+  // EvokerRenderer, VindicatorRenderer, PillagerRenderer, IllusionerRenderer and IllagerModel:
+  // arms crossed, except a pillager's, which holds a crossbow (in either hand) up to aim with
+  // both arms and otherwise lets its arms hang; the worn head. Only the pillager draws its
+  // held items: the others show theirs only while attacking or casting. The illusioner wears
+  // its hood and is drawn even when invisible (the game then draws copies of it around it,
+  // at offsets the record does not hold).
+  static func illager(_ context: MobContext) throws -> MobDrawing {
+    let model: MobModel
+    switch context.type {
+    case "evoker": model = MobLayers.evoker
+    case "vindicator": model = MobLayers.vindicator
+    case "pillager": model = MobLayers.pillager
+    default: model = MobLayers.illusioner
+    }
+    let pillager = context.type == "pillager"
+    let crossbow = pillager && (context.item("HAND") == "crossbow" || context.item("OFF_HAND") == "crossbow")
+    let crossed = !pillager
+    var pose = MobPose()
+    let head = context.look
+    pose.turn["head"] = head
+    if context.entity.riding == true {
+      pose.turn["right_arm"] = [-.pi / 5, 0, 0]
+      pose.turn["left_arm"] = [-.pi / 5, 0, 0]
+      pose.turn["right_leg"] = [-1.4137167, .pi / 10, 0.07853982]
+      pose.turn["left_leg"] = [-1.4137167, -.pi / 10, -0.07853982]
+    }
+    if crossbow {
+      // AnimationUtils.animateCrossbowHold, always with the crossbow in the right arm.
+      pose.turn["right_arm"] = [-.pi / 2 + head.x + 0.1, -0.3 + head.y, 0]
+      pose.turn["left_arm"] = [-1.5 + head.x, 0.6 + head.y, 0]
+    }
+    pose.hidden = crossed ? ["left_arm", "right_arm"] : ["arms"]
+    if context.type != "illusioner" { pose.hidden.insert("hat") }
+    var drawing = MobDrawing(
+      pose: pose,
+      layers: [
+        .init(
+          model: model, texture: MobContext.texture("entity/illager/\(context.type)"),
+          showsWhenInvisible: context.type == "illusioner")
+      ])
+    drawing.held += try context.headItem(model: model, pose: pose)
+    if pillager { drawing.held += try context.handItems(model: model, pose: pose) }
+    return drawing
+  }
+
+  // RavagerRenderer and RavagerModel: the neck at rest, the mouth slightly open, the head
+  // turned by the look. (Attacks, roars and stuns are not drawn.)
+  static func ravager(_ context: MobContext) throws -> MobDrawing {
+    var pose = MobPose()
+    pose.turn["head"] = context.look
+    pose.turn["mouth"] = [.pi * 0.01, 0, 0]
+    return MobDrawing(
+      pose: pose,
+      layers: [
+        .init(model: MobLayers.ravager, texture: MobContext.texture("entity/illager/ravager"))
+      ])
+  }
+
+  // VexRenderer and VexModel: translucent and lit as by a light of level 15, the body leaning
+  // forward, arms out, wings spread at their middle position, the items of both hands at the
+  // hands. (A charging vex's texture and arms are not drawn: the record has no charging state.)
+  static func vex(_ context: MobContext) throws -> MobDrawing {
+    let model = MobLayers.vex
+    var pose = MobPose()
+    pose.turn["head"] = context.look
+    pose.turn["body"] = [.pi / 20, 0, 0]
+    pose.turn["right_arm"] = [0, 0, .pi / 5]
+    pose.turn["left_arm"] = [0, 0, -.pi / 5]
+    pose.turn["left_wing"] = [0.47123888, 1.0995574, -0.47123888]
+    pose.turn["right_wing"] = [0.47123888, -1.0995574, 0.47123888]
+    var drawing = MobDrawing(
+      pose: pose,
+      layers: [
+        .init(
+          model: model, texture: MobContext.texture("entity/illager/vex"), translucent: true,
+          emissive: true)
+      ])
+    // VexModel.translateToHand: the arm, then smaller and moved to the hand.
+    for (right, part) in [(true, "right_arm"), (false, "left_arm")] {
+      var stack = MobPoseStack()
+      stack.enter(model, part: part, pose: pose)
+      stack.scale(0.55, 0.55, 0.55)
+      stack.translate(right ? 0.046875 : -0.046875, -0.15625, 0.078125)
+      drawing.held += try context.handItem(right: right, at: stack)
+    }
+    return drawing
+  }
+
+  // AllayRenderer and AllayModel: translucent and lit as by a light of level 15, hovering
+  // still with wings spread; holding an item, both arms reach forward and the item is held in
+  // front of the body. (The idle bob and wing flaps are left out at their middle position.)
+  static func allay(_ context: MobContext) throws -> MobDrawing {
+    let model = MobLayers.allay
+    let holding: Float = context.item("HAND") != nil ? 1 : 0
+    let armPitch = holding * -.pi / 3
+    var pose = MobPose()
+    pose.turn["head"] = context.look
+    pose.turn["right_wing"] = [0.43633232, -.pi / 4, 0]
+    pose.turn["left_wing"] = [0.43633232, .pi / 4, 0]
+    pose.turn["right_arm"] = [armPitch, 0.27925268 * holding, 0.43633232]
+    pose.turn["left_arm"] = [armPitch, -0.27925268 * holding, -0.43633232]
+    var drawing = MobDrawing(
+      pose: pose,
+      layers: [
+        .init(
+          model: model, texture: MobContext.texture("entity/allay/allay"), translucent: true,
+          emissive: true)
+      ])
+    // AllayModel.translateToHand: in front of the body whichever the arm.
+    for right in [true, false] {
+      var stack = MobPoseStack()
+      stack.enter(model, part: "body", pose: pose)
+      stack.translate(0, 0.0625, 0.1875)
+      stack.rotate([1, 0, 0], armPitch)
+      stack.scale(0.7, 0.7, 0.7)
+      stack.translate(0.0625, 0, 0)
+      drawing.held += try context.handItem(right: right, at: stack)
+    }
+    return drawing
   }
 }
 
