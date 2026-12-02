@@ -95,6 +95,20 @@ The mobs with models: cow, mooshroom, pig, sheep, chicken, horse, donkey, mule, 
 
 Differences from the game: rabbits named Toast and sheep named jeb_ look like any other (the record has no mob names); horse markings under armour lose their partly transparent pixels (each pixel is drawn or not); every mob is drawn at the size of its type (the record has no scale attribute).
 
+### Monsters and golems
+
+The layers of these mobs are in `Sources/BuildexRender/MonsterMobLayers.swift` (printed with `--extension`), their drawing in `MonsterMobs.swift`.
+
+- Eyes and other glowing layers (spider, cave spider and phantom eyes, the breeze's eyes) are drawn full bright, so they show in the dark. As in the game, an invisible mob still shows its eyes, and an invisible breeze its wind.
+- A creeper with `powered` true wears its swirling charge layer. The game adds that layer to the colour below it; here it is blended over it at half opacity.
+- A phantom is 1 + 0.15 × `size` times as large and its whole body is pitched by `pitch`. Its wings and tail are drawn level, where the flapping passes the middle.
+- The guardian's and elder guardian's whole body turns with the head, with the spikes out and the eye in the middle, as a guardian that is not moving.
+- The breeze is drawn at the start of its idle animation; its body and wind are translucent.
+
+The monsters and golems with models: creeper, spider, cave spider, phantom, guardian, elder guardian, creaking and breeze.
+
+Differences from the game: a creaking's eyes glow only while it is active (it has a target), which the record does not say, so they are drawn unlit; flat parts with transparent pixels (the creaking's side branches) can show a thin line along an edge, where the picture's multisampling reads the texture just outside the part.
+
 ## Skins
 
 The renderer does no networking. `buildex-render skins --sections DIR MANIFEST...` prints, one per line, sorted and each once, the texture URL of every skin and cape the captures' pictures need, exactly as written in the textures properties (the base64 JSON whose `textures` holds `SKIN` and `CAPE` with a `url`). It looks in the profiles and textures of players and mannequins, the cape of a player's appearance, player head blocks, head items on shelves, worn or held by an entity, in item frames and item displays, and any other textures property in an entity's SNBT; only blocks and entities inside each manifest's box count. Only `http(s)://textures.minecraft.net/texture/<hex>` URLs are taken. It reads the manifests, their sections and entities, and needs no assets. With nothing needed it prints nothing and exits 0.
@@ -134,4 +148,4 @@ Mojang's assets are not part of this repository. A capture of another Minecraft 
 
 ## Development scenes
 
-`buildex-render dev-scene NAME... --sections DIR --out DIR` writes the manifest and section files of a scene built in code (`blocks`, `shapes`, `details`; `room`, `shade` and `lamp` for light; `terrain`, 10 × 8 × 10 sections of hills, sea and a lit tunnel, for timing; `players`, named players, mannequins and heads with made-up skin URLs, for skins and labels; `farm`, every farm animal with a model in its variants, babies, equipment and riders), so pictures can be taken without a server. Their render properties approximate the server's. It is a developer command, not part of the interface.
+`buildex-render dev-scene NAME... --sections DIR --out DIR` writes the manifest and section files of a scene built in code (`blocks`, `shapes`, `details`; `room`, `shade` and `lamp` for light; `terrain`, 10 × 8 × 10 sections of hills, sea and a lit tunnel, for timing; `players`, named players, mannequins and heads with made-up skin URLs, for skins and labels; `farm`, every farm animal with a model in its variants, babies, equipment and riders; `monsters`, every monster and golem with a model in its variants), so pictures can be taken without a server. Their render properties approximate the server's. It is a developer command, not part of the interface.
