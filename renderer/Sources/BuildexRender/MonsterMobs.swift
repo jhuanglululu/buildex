@@ -8,6 +8,8 @@ enum MonsterMobs {
   static let drawings: [String: (MobContext) throws -> MobDrawing] = [
     "creeper": creeper, "spider": spider, "cave_spider": spider, "phantom": phantom,
     "guardian": guardian, "elder_guardian": guardian, "creaking": creaking, "breeze": breeze,
+    "silverfish": silverfish, "endermite": endermite, "slime": slime, "magma_cube": magmaCube,
+    "sulfur_cube": sulfurCube, "shulker": shulker,
   ]
 
   /// The look turning the part named `part`, as most models turn their head.
@@ -17,18 +19,64 @@ enum MonsterMobs {
     return pose
   }
 
-  /// `model` moved as a renderer's `scale` and `setupRotations` move a mob: shifted by `shift`
-  /// pixels, then scaled by `scale` and turned by `turn` about the feet (model y 24.016, where
-  /// the game's 1.501-block translation puts the origin).
-  static func placed(
-    _ model: MobModel, shift: SIMD3<Float> = .zero, scale: SIMD3<Float> = .one,
-    turn: SIMD3<Float> = .zero
-  ) -> MobModel {
-    let feet = SIMD3<Float>(0, 24.016, 0)
+  /// A whole number of the record, as the game reads an int: truncated and clamped to `range`
+  /// without trapping; `fallback` when absent or not a finite number.
+  static func whole(_ value: SNBTValue?, in range: ClosedRange<Int>, default fallback: Int)
+    -> Int
+  {
+    guard let number = value?.number else { return fallback }
+    let clamped = min(
+      max(number.rounded(.towardZero), Float(range.lowerBound)), Float(range.upperBound))
+    return Int(clamped)
+  }
+
+  static func translation(_ v: SIMD3<Float>) -> simd_float4x4 {
+    var matrix = matrix_identity_float4x4
+    matrix.columns.3 = SIMD4(v, 1)
+    return matrix
+  }
+
+  static func scaling(_ v: SIMD3<Float>) -> simd_float4x4 {
+    simd_float4x4(diagonal: SIMD4(v, 1))
+  }
+
+  static func rotation(_ angle: Float, _ axis: SIMD3<Float>) -> simd_float4x4 {
+    simd_float4x4(simd_quatf(angle: angle, axis: axis))
+  }
+
+  /// The model-space transform that moves a mob as a renderer moves it beyond the usual pose:
+  /// `pre` is what its `setupRotations` adds after turning the body (in the game's world
+  /// orientation, y up, blocks from the feet), `post` what its `scale` adds after
+  /// `scale(-1, -1, 1)` (blocks, y down). Both are written as the game's `PoseStack` calls,
+  /// multiplied in order.
+  static func placement(
+    pre: simd_float4x4 = matrix_identity_float4x4, post: simd_float4x4 = matrix_identity_float4x4
+  ) -> simd_float4x4 {
+    // Model pixels to blocks below the flip: the game's translate(0, -1.501, 0), 16 to a block.
+    let blocks = translation([0, -1.501, 0]) * scaling(SIMD3(repeating: 1.0 / 16))
+    let flip = scaling([-1, -1, 1])
+    return blocks.inverse * flip * pre * flip * post * blocks
+  }
+
+  /// `model` moved by `matrix`, a model-space transform without shear (see `placement`).
+  static func placed(_ model: MobModel, _ matrix: simd_float4x4) -> MobModel {
+    let columns = [matrix.columns.0, matrix.columns.1, matrix.columns.2].map {
+      SIMD3($0.x, $0.y, $0.z)
+    }
+    let scale = SIMD3(simd_length(columns[0]), simd_length(columns[1]), simd_length(columns[2]))
+    let r = simd_float3x3(columns[0] / scale.x, columns[1] / scale.y, columns[2] / scale.z)
+    // The angles of r as the game's rotationZYX(z, y, x) = Rz × Ry × Rx; r[column][row].
+    let turn: SIMD3<Float>
+    let sinY = min(max(-r[0][2], -1), 1)
+    if abs(sinY) < 0.9999 {
+      turn = [atan2(r[1][2], r[2][2]), asin(sinY), atan2(r[0][1], r[0][0])]
+    } else {
+      turn = [atan2(-r[2][1], r[1][1]), asin(sinY), 0]
+    }
     var placed = model
     placed.root = MobPart(
-      "placement", at: feet, turn: turn, scale: scale,
-      children: [MobPart("placement_shift", at: shift - feet, children: [model.root])])
+      "placement", at: SIMD3(matrix.columns.3.x, matrix.columns.3.y, matrix.columns.3.z),
+      turn: turn, scale: scale, children: [model.root])
     return placed
   }
 
@@ -78,11 +126,12 @@ enum MonsterMobs {
   // blocks down and 0.1875 back in the scaled space, the whole body pitched by the look; the
   // wings and tail where the flapping passes level (a quarter of its cycle).
   static func phantom(_ context: MobContext) throws -> MobDrawing {
-    let size = Float(min(max(context.data["size"]?.number ?? 0, 0), 64))
-    let scale = 1 + 0.15 * size
+    let size = Float(whole(context.data["size"], in: 0...64, default: 0))
     let model = placed(
-      MobLayers.phantom, shift: [0, 21, 3], scale: SIMD3(repeating: scale),
-      turn: [-context.headPitch * .pi / 180, 0, 0])
+      MobLayers.phantom,
+      placement(
+        pre: rotation(context.headPitch * .pi / 180, [1, 0, 0]),
+        post: scaling(SIMD3(repeating: 1 + 0.15 * size)) * translation([0, 1.3125, 0.1875])))
     var pose = MobPose()
     for part in ["left_wing_base", "left_wing_tip", "right_wing_base", "right_wing_tip"] {
       pose.turn[part] = .zero
@@ -144,5 +193,161 @@ enum MonsterMobs {
           model: MobLayers.breezeEyes, texture: MobContext.texture("entity/breeze/breeze_eyes"),
           order: 1, translucent: true, emissive: true, alwaysVisible: true),
       ])
+  }
+
+  // SilverfishRenderer and EndermiteRenderer: the segments straight, where the game's wriggle
+  // (which never stops) is centred.
+  static func silverfish(_ context: MobContext) throws -> MobDrawing {
+    MobDrawing(layers: [
+      .init(
+        model: MobLayers.silverfish, texture: MobContext.texture("entity/silverfish/silverfish"))
+    ])
+  }
+
+  static func endermite(_ context: MobContext) throws -> MobDrawing {
+    MobDrawing(layers: [
+      .init(model: MobLayers.endermite, texture: MobContext.texture("entity/endermite/endermite"))
+    ])
+  }
+
+  /// A slime's, magma cube's or sulfur cube's size: its saved `Size` plus one, 1 to 127 as the
+  /// game's `setSize` clamps it.
+  private static func cubeSize(_ context: MobContext) -> Float {
+    Float(whole(context.data["Size"], in: 0...126, default: 0) + 1)
+  }
+
+  // SlimeRenderer and SlimeOuterLayer: the core with its eyes and mouth, and the translucent
+  // outer cube, both `cubeSize` times as large (and 0.999 of that), not squished.
+  static func slime(_ context: MobContext) throws -> MobDrawing {
+    let size = cubeSize(context)
+    let matrix = placement(
+      post: scaling(SIMD3(repeating: 0.999)) * translation([0, 0.001, 0])
+        * scaling(SIMD3(repeating: size)))
+    let texture = MobContext.texture("entity/slime/slime")
+    return MobDrawing(layers: [
+      .init(model: placed(MobLayers.slime, matrix), texture: texture),
+      .init(
+        model: placed(MobLayers.slimeOuter, matrix), texture: texture, order: 1,
+        translucent: true),
+    ])
+  }
+
+  // MagmaCubeRenderer: `cubeSize` times as large, the layers closed up (not squished), lit at
+  // full block light, drawn here full bright.
+  static func magmaCube(_ context: MobContext) throws -> MobDrawing {
+    let matrix = placement(post: scaling(SIMD3(repeating: cubeSize(context))))
+    return MobDrawing(layers: [
+      .init(
+        model: placed(MobLayers.magmaCube, matrix),
+        texture: MobContext.texture("entity/slime/magmacube"), emissive: true)
+    ])
+  }
+
+  // SulfurCubeRenderer, SulfurCubeInnerLayer and CustomHeadLayer: the translucent outer cube
+  // and, drawn before it, the translucent inner cube, or the block or head swallowed into the
+  // `BODY` slot in its place; a baby (`baby`) has the small models and textures. The cube is
+  // `cubeSize` times as large, an adult's at half that, lifted as the game lifts it.
+  static func sulfurCube(_ context: MobContext) throws -> MobDrawing {
+    let baby = context.baby
+    let size = cubeSize(context)
+    let lift: Float = (baby ? 1.24 : 0.98) - (context.invisible ? 0 : 1.0 / 16)
+    let matrix = placement(
+      post: scaling(SIMD3(repeating: 0.999)) * translation([0, 0.001, 0])
+        * scaling(SIMD3(repeating: size)) * scaling(SIMD3(repeating: baby ? 1 : 0.5))
+        * translation([0, lift, 0]))
+    let suffix = baby ? "_small" : ""
+    var drawing = MobDrawing(layers: [
+      .init(
+        model: placed(baby ? MobLayers.sulfurCubeSmall : MobLayers.sulfurCube, matrix),
+        texture: MobContext.texture("entity/sulfur_cube/sulfur_cube_outer\(suffix)"),
+        translucent: true)
+    ])
+    let pixels = scaling(SIMD3(repeating: 16))
+    var swallowed: [BakedBlockQuad] = []
+    if let item = context.entity.equipment["BODY"] {
+      if SpecialBlockModels.isSkull(item) {
+        // CustomHeadLayer: scale 0.8421 (horizontal and vertical), 0.625 down, the skull at
+        // 1.1875.
+        let place =
+          matrix * pixels * scaling(SIMD3(repeating: 0.84210527)) * translation([0, 0.625, 0])
+          * scaling(SIMD3(repeating: 1.1875)) * scaling([-1, -1, 1])
+          * translation([-0.5, 0, -0.5])
+        let block = Block(x: 0, y: 0, z: 0, material: "stone", rawState: item)
+        swallowed = try SpecialBlockModels.quads(
+          block: block, snbt: nil, assets: context.assets,
+          skin: context.assets.skins[context.entity.id + ":BODY"]
+        ).transformed { MobModel.apply(place, $0) }
+      } else if let quads = swallowedBlock(item, assets: context.assets), !quads.isEmpty {
+        // The block upside down, half size in a baby, centred 0.018 blocks below the middle.
+        let place =
+          matrix * pixels * rotation(.pi, [1, 0, 0]) * scaling(SIMD3(repeating: baby ? 0.5 : 1))
+          * translation([-0.5, -0.518, -0.5])
+        swallowed = quads.transformed { MobModel.apply(place, $0) }
+      }
+    }
+    if swallowed.isEmpty {
+      drawing.layers.append(
+        .init(
+          model: placed(baby ? MobLayers.sulfurCubeSmallInner : MobLayers.sulfurCubeInner, matrix),
+          texture: MobContext.texture("entity/sulfur_cube/sulfur_cube_inner\(suffix)"),
+          order: -1, translucent: true))
+    }
+    drawing.extra = swallowed
+    return drawing
+  }
+
+  /// The block of block item `item` in its default state, in block units (0 to 1): the block's
+  /// model when its states need no properties, else the item's model, which for a block is the
+  /// block in its default state; nil when it is not a block.
+  private static func swallowedBlock(_ item: String, assets: VanillaAssets) -> [BakedBlockQuad]? {
+    if let quads = try? ItemEntityModel.block(item, assets: assets), !quads.isEmpty {
+      return quads
+    }
+    guard (try? assets.state(Block(x: 0, y: 0, z: 0, material: "stone", rawState: item).blockType))
+      != nil
+    else { return nil }
+    return try? ItemEntityModel.item(item, assets: assets).transformed {
+      $0 + SIMD3(repeating: 0.5)
+    }
+  }
+
+  // ShulkerRenderer and ShulkerModel: the texture of `Color` (16 or any value that is not a dye
+  // is the plain purple one); the shell turned so its base is on `AttachFace` (a 3D direction
+  // id, down when absent); the lid raised by `Peek` (0 to 100) and twisted when more than 30
+  // open; the head turned by the look less 180°, as the game turns the body 180°.
+  static func shulker(_ context: MobContext) throws -> MobDrawing {
+    let color = whole(context.data["Color"], in: -1...16, default: 16)
+    let texture =
+      (0...15).contains(color)
+      ? "entity/shulker/shulker_\(MobContext.dyeNames[color])" : "entity/shulker/shulker"
+    // Direction.from3DDataValue: the absolute value of the id modulo 6.
+    let face = abs(whole(context.data["AttachFace"], in: -1_000_000...1_000_000, default: 0) % 6)
+    // Direction.getRotation of the face opposite the attached one.
+    let x: SIMD3<Float> = [1, 0, 0]
+    let z: SIMD3<Float> = [0, 0, 1]
+    let opposite: simd_float4x4
+    switch face {
+    case 1: opposite = rotation(.pi, x)  // attached up: down
+    case 2: opposite = rotation(.pi / 2, x)  // attached north: south
+    case 3: opposite = rotation(.pi / 2, x) * rotation(.pi, z)  // attached south: north
+    case 4: opposite = rotation(.pi / 2, x) * rotation(-.pi / 2, z)  // attached west: east
+    case 5: opposite = rotation(.pi / 2, x) * rotation(.pi / 2, z)  // attached east: west
+    default: opposite = matrix_identity_float4x4  // attached down: up
+    }
+    let matrix = placement(
+      pre: rotation(.pi, [0, 1, 0]) * translation([0, 0.5, 0]) * opposite
+        * translation([0, -0.5, 0]))
+    let peek = Float(whole(context.data["Peek"], in: 0...100, default: 0)) * 0.01
+    let bs = (0.5 + peek) * Float.pi
+    var pose = MobPose()
+    pose.at["lid"] = [0, 16 + sin(bs) * 8, 0]
+    if peek > 0.3 {
+      let q = -1 + sin(bs)
+      pose.turn["lid"] = [0, q * q * q * q * .pi * 0.125, 0]
+    }
+    pose.turn["head"] = [context.headPitch * .pi / 180, (context.headYaw - 180) * .pi / 180, 0]
+    return MobDrawing(
+      pose: pose,
+      layers: [.init(model: placed(MobLayers.shulker, matrix), texture: MobContext.texture(texture))])
   }
 }
