@@ -189,7 +189,7 @@ enum AnimalMobs {
 
   // FoxRenderer and FoxModel: the red or snow texture of `Type`, the sleeping texture and pose
   // for `Sleeping`, and the poses for `Crouching` (fully crouched) and `Sitting`. The item in
-  // its mouth is not drawn.
+  // its mouth (the `HAND` slot) as FoxHeldItemLayer draws it.
   static func fox(_ context: MobContext) throws -> MobDrawing {
     let snow = context.data["Type"]?.text == "snow"
     let sleeping = context.data["Sleeping"]?.flag == true
@@ -258,7 +258,27 @@ enum AnimalMobs {
       pose.set(model, "head", x: context.look.x, y: context.look.y, z: 0)
     }
     let name = "fox/fox" + (snow ? "_snow" : "") + (sleeping ? "_sleep" : "") + (baby ? "_baby" : "")
-    return MobDrawing(pose: pose, layers: [.init(model: model, texture: texture(name))])
+    var drawing = MobDrawing(pose: pose, layers: [.init(model: model, texture: texture(name))])
+    if context.item("HAND") != nil {
+      // FoxHeldItemLayer: from the head's pivot, turned by the look (the record has no head
+      // roll, the tilt of an interested fox, so it is 0), to the mouth.
+      let head = pose.at["head"] ?? model.part("head")?.at ?? .zero
+      var stack = MobPoseStack()
+      stack.translate(head.x / 16, head.y / 16, head.z / 16)
+      if baby { stack.scale(0.75, 0.75, 0.75) }
+      stack.rotate([0, 1, 0], degrees: context.headYaw)
+      stack.rotate([1, 0, 0], degrees: context.headPitch)
+      switch (baby, sleeping) {
+      case (true, true): stack.translate(0.4, 0.26, 0.15)
+      case (true, false): stack.translate(0.06, 0.26, -0.5)
+      case (false, true): stack.translate(0.46, 0.26, 0.22)
+      case (false, false): stack.translate(0.06, 0.27, -0.5)
+      }
+      stack.rotate([1, 0, 0], degrees: 90)
+      if sleeping { stack.rotate([0, 0, 1], degrees: 90) }
+      drawing.held += context.itemQuads("HAND", display: "ground", at: stack)
+    }
+    return drawing
   }
 
   // PandaRenderer: the texture of the gene Panda.Gene.getVariantFromGenes picks from
@@ -631,17 +651,30 @@ enum AnimalMobs {
     return drawing
   }
 
-  // DolphinRenderer and DolphinModel: the whole body turned by the look. The item it carries
-  // is not drawn.
+  // DolphinRenderer and DolphinModel: the whole body turned by the look; the item it carries
+  // (the `HAND` slot) in front of its snout, as DolphinCarryingItemLayer draws it.
   static func dolphin(_ context: MobContext) throws -> MobDrawing {
     let model = context.baby ? MobLayers.dolphinBaby : MobLayers.dolphin
     var pose = MobPose()
     pose.set(model, "body", x: context.look.x, y: context.look.y)
-    return MobDrawing(
+    var drawing = MobDrawing(
       pose: pose,
       layers: [
         .init(model: model, texture: texture("dolphin/dolphin" + (context.baby ? "_baby" : "")))
       ])
+    if context.item("HAND") != nil {
+      // DolphinCarryingItemLayer: a block in front and below, moved with the pitch only.
+      let pitch = context.headPitch
+      let share = abs(pitch) / 60
+      var stack = MobPoseStack()
+      if pitch < 0 {
+        stack.translate(0, 1 - share * 0.5, -1 + share * 0.5)
+      } else {
+        stack.translate(0, 1 + share * 0.8, -1 + share * 0.2)
+      }
+      drawing.held += context.itemQuads("HAND", display: "ground", at: stack)
+    }
+    return drawing
   }
 
   /// NautilusModel.setupAnim: the body turned by the look, at most 10° each way (its idle swim
