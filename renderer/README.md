@@ -90,10 +90,21 @@ The models are the game's own: the parts, cubes, pivots, rotations and texture c
 - An invisible mob (`invisible` true) is not drawn, but its saddle, armour and carpet are, as in the game.
 - A rider is drawn at its captured position, which is its seat, in its riding pose; a player riding a horse sits on the saddle. Hiding the vehicle with `--show` leaves the rider where it sat.
 - A mob type of Minecraft 26.3 that has no model yet is not an id, is left out of the picture, and is named among the unsupported things (`<type>: no model yet`). The types without a model are listed in `MobModels.notYetModelled`.
+- The models of the mobs of human shape are printed by `Tools/MobLayerDump.java --extension Humanoids` into `Sources/BuildexRender/MobLayers+Humanoids.swift`.
+- A villager's look comes from its `VillagerData` in `snbt`: the `type` texture (biome clothes), the `profession` texture over it, and for a profession other than `none` and `nitwit` the badge of its `level` (1 to 5). Hats follow the game's rules: a profession whose texture's metadata says it has a full hat hides the type's hat, and a partial hat hides it only when the type's hat is not also full. Babies show only the baby type texture. Zombie villagers use the same data with their own textures; wandering traders have one texture. A type or profession the game does not have is drawn as `plains` or `none`.
+- Zombies, husks, drowned, giants, skeletons, strays, bogged, parched, wither skeletons, piglins, piglin brutes and zombified piglins wear armour in the `HEAD`, `CHEST`, `LEGS` and `FEET` slots, drawn from the game's equipment assets on the game's armour models, with dye colour, trims and enchantment glint. Only armour pieces in their own slot are worn as armour.
+- Any other item in the `HEAD` slot is worn on the head as the game's head layer draws it: a mob head as the skull block, a carved pumpkin, banner or other block or item on top of the head. Villagers, zombie villagers, wandering traders, illagers and the mobs above but giants wear head items.
+- Items in the `HAND` and `OFF_HAND` slots are held as each renderer holds them, the main hand on the arm `mainArm` names. Zombies, zombie villagers, husks, drowned, giants, skeletons of every kind, piglins, piglin brutes, zombified piglins, pillagers, vexes and allays hold them in their hands: a pillager with a crossbow and a piglin with a charged crossbow aim it, and a piglin with gold in its off hand looks at it. Villagers and wandering traders hold the main hand's item over their crossed arms. A witch holds a potion at its nose and any other item over its arms. Vindicators, evokers and illusioners hold nothing, as the game shows their items only while they attack or cast.
+- An enderman holds its `carriedBlockState` block in front of it with both arms forward. Its eyes, and the vex and the allay, are drawn full bright.
+- An invisible mob still shows its armour, worn head and held items, an enderman's eyes and carried block, and the illusioner, as the game does.
 
 The mobs with models: cow, mooshroom, pig, sheep, chicken, horse, donkey, mule, goat, rabbit, llama, trader llama and camel.
 
+The mobs of human shape with models: villager, wandering trader, zombie villager, witch, evoker, vindicator, pillager, illusioner, ravager, vex, allay, zombie, husk, drowned, skeleton, stray, bogged, parched, wither skeleton, giant, piglin, piglin brute, zombified piglin and enderman.
+
 Differences from the game: rabbits named Toast and sheep named jeb_ look like any other (the record has no mob names); horse markings under armour lose their partly transparent pixels (each pixel is drawn or not); every mob is drawn at the size of its type (the record has no scale attribute).
+
+Differences from the game for the mobs of human shape: the record has no state for attacking, casting spells, celebrating, charging, dancing, admiring a picked-up item, screaming, being unhappy or shaking while converting, so no mob is drawn in those poses (a skeleton's bow is held down, an enderman's mouth is closed, a vex uses its normal texture, an illusioner is drawn without its copies); the idle swaying of arms, ears, wings and noses is drawn at rest; an elytra is not drawn; worn armour and items use the vanilla items' equipment assets, as the record does not name an item's `equippable` asset.
 
 ## Skins
 
@@ -135,3 +146,5 @@ Mojang's assets are not part of this repository. A capture of another Minecraft 
 ## Development scenes
 
 `buildex-render dev-scene NAME... --sections DIR --out DIR` writes the manifest and section files of a scene built in code (`blocks`, `shapes`, `details`; `room`, `shade` and `lamp` for light; `terrain`, 10 × 8 × 10 sections of hills, sea and a lit tunnel, for timing; `players`, named players, mannequins and heads with made-up skin URLs, for skins and labels; `farm`, every farm animal with a model in its variants, babies, equipment and riders), so pictures can be taken without a server. Their render properties approximate the server's. It is a developer command, not part of the interface.
+
+The `humanoids` scene holds every mob of human shape with a model: villagers of each type, profession and level, babies, and the mobs with armour, worn heads, held items, carried blocks, riders and invisible ones.
