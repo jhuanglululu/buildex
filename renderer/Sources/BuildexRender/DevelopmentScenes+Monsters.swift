@@ -6,7 +6,9 @@ extension DevelopmentScenes {
   // eyes) and cave spiders, phantoms of two sizes (one pitched), guardians, the creaking and the
   // breeze. Row 2: silverfish, endermites, slimes and magma cubes of three sizes (one slime
   // invisible), sulfur cubes plain, holding a block or a head, and babies; shulkers of several
-  // colours, closed, peeking and open, on the floor, a wall and a ceiling.
+  // colours, closed, peeking and open, on the floor, a wall and a ceiling. Row 3: blazes,
+  // hoglins and zoglins with babies, striders warm and cold, saddled (one ridden) and babies.
+  // Row 4: a ghast, happy ghasts with harnesses (one ridden) and without, and ghastlings.
   static func monstersScene() -> Scene {
     var scene = Scene(box: [0, 64, 0, 47, 72, 39])
     for x in 0...47 {
@@ -79,6 +81,61 @@ extension DevelopmentScenes {
       mob(
         next(), "shulker", x: 39.5, z: 9.5, snbt: "{Color:0b,Peek:60b,AttachFace:1b}",
         extra: ["y": 66.0]))
+    func rider(_ id: Int, _ vehicle: Int, x: Double, y: Double, z: Double, yaw: Float = 0)
+      -> [String: Any]
+    {
+      [
+        "id": mobID(id), "type": "minecraft:player", "name": "Rider\(id)", "x": x, "y": y,
+        "z": z, "yaw": yaw, "pitch": 0, "bodyYaw": yaw, "pose": "STANDING", "snbt": "{}",
+        "textures": [String](), "equipment": [String: String](), "riding": true,
+        "vehicle": mobID(vehicle), "mainArm": "RIGHT",
+      ]
+    }
+    func ridden(_ record: [String: Any], by riderID: Int) -> [String: Any] {
+      var record = record
+      record["passengers"] = [mobID(riderID)]
+      return record
+    }
+    // Row 3.
+    mobs.append(mob(next(), "blaze", x: 2.5, z: 16.5))
+    mobs.append(mob(next(), "blaze", x: 4.5, z: 16.5, head: 40, pitch: 25))
+    mobs.append(mob(next(), "hoglin", x: 7.5, z: 16.5))
+    mobs.append(mob(next(), "hoglin", x: 10.5, z: 16.5, yaw: 30, head: -10, pitch: 30))
+    mobs.append(mob(next(), "hoglin", x: 13.0, z: 16.5, baby: true))
+    mobs.append(mob(next(), "zoglin", x: 15.5, z: 16.5))
+    mobs.append(mob(next(), "zoglin", x: 18.0, z: 16.5, baby: true))
+    mobs.append(mob(next(), "strider", x: 20.5, z: 16.5, extra: ["cold": false]))
+    mobs.append(mob(next(), "strider", x: 22.5, z: 16.5, head: 30, pitch: 20, extra: ["cold": true]))
+    let strider = next()
+    let striderRider = next()
+    mobs.append(
+      ridden(
+        mob(
+          strider, "strider", x: 24.5, z: 16.5, head: 30,
+          extra: worn(["SADDLE": "minecraft:saddle"]).merging(["cold": false]) { a, _ in a }),
+        by: striderRider))
+    mobs.append(rider(striderRider, strider, x: 24.5, y: 66.05, z: 16.5))
+    mobs.append(
+      mob(next(), "strider", x: 26.5, z: 16.5, extra: worn(["SADDLE": "minecraft:saddle"])))
+    mobs.append(mob(next(), "strider", x: 28.0, z: 16.5, baby: true, extra: ["cold": false]))
+    mobs.append(mob(next(), "strider", x: 29.5, z: 16.5, baby: true, extra: ["cold": true]))
+    // Row 4: a ghast and happy ghasts, one harnessed and ridden, and ghastlings.
+    mobs.append(mob(next(), "ghast", x: 4.5, z: 24.5))
+    let happy = next()
+    let happyRider = next()
+    mobs.append(
+      ridden(
+        mob(happy, "happy_ghast", x: 11.5, z: 24.5, extra: worn(["BODY": "minecraft:blue_harness"])),
+        by: happyRider))
+    mobs.append(rider(happyRider, happy, x: 11.5, y: 68.4, z: 24.5))
+    mobs.append(
+      mob(next(), "happy_ghast", x: 17.5, z: 24.5, extra: worn(["BODY": "minecraft:red_harness"])))
+    mobs.append(mob(next(), "happy_ghast", x: 23.5, z: 24.5, yaw: 30))
+    mobs.append(
+      mob(
+        next(), "happy_ghast", x: 27.5, z: 24.5, baby: true,
+        extra: worn(["BODY": "minecraft:yellow_harness"])))
+    mobs.append(mob(next(), "happy_ghast", x: 29.5, z: 24.5, baby: true))
     scene.entities = mobs
     return scene
   }
