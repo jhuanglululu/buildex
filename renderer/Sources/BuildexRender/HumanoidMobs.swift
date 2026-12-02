@@ -122,8 +122,13 @@ enum HumanoidMobs {
 
     init(_ context: MobContext) {
       let data = context.data["VillagerData"]
+      // Only names of the game's form, which can name no other file than a villager texture.
       func key(_ name: String) -> String? {
-        data?[name]?.text.map { $0.replacingOccurrences(of: "minecraft:", with: "") }
+        guard let value = data?[name]?.text?.replacingOccurrences(of: "minecraft:", with: ""),
+          !value.isEmpty, value.utf8.count <= 64,
+          value.allSatisfy({ ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "_" })
+        else { return nil }
+        return value
       }
       type = key("type") ?? type
       profession = key("profession") ?? profession
