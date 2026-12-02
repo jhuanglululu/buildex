@@ -20,6 +20,16 @@ public final class Capture {
   /// The meshes of the last picture and what of the capture they hold.
   fileprivate var snapshot: MetalSnapshot?
   fileprivate var meshed: MeshSelection?
+  /// The last picture's particles: for which time and types, the snapshot drawing them with
+  /// the meshes of `snapshot` (nil when there were none), and what they could not draw.
+  fileprivate var particles: Particles?
+  struct Particles {
+    var time: Int64
+    var types: Set<ParticleType>
+    var base: MetalSnapshot
+    var snapshot: MetalSnapshot?
+    var unsupported: Set<String>
+  }
 
   init(name: String, record: SnapshotRecord) {
     self.name = name
@@ -50,6 +60,10 @@ public final class CapturePictures {
     public var sectionsDecoded = 0
     /// Section meshes built (sections drawn from meshes already built are not counted).
     public var sectionsMeshed = 0
+    /// Working out particles and meshing them.
+    public var particles = 0.0
+    /// Particles drawn in the last picture.
+    public var particleCount = 0
   }
   public private(set) var timings = Timings()
 
@@ -153,7 +167,7 @@ public final class CapturePictures {
       }
       render = CameraPose(eye: eye, lookingAt: target).camera(fov: fov)
     }
-    let snapshot = capture.snapshot!
+    let snapshot = try particleSnapshot(capture, time: time, types: show.particles)
     let background: RenderBackground
     if show.sky {
       background = .sky
@@ -192,8 +206,54 @@ public final class CapturePictures {
     return urls.sorted()
   }
 
-  /// Blocks and entities a capture's pictures could not draw whole (drawn magenta or left out).
+  /// Blocks and entities a capture's pictures could not draw whole (drawn magenta or left out),
+  /// and particles left out.
   public func unsupported(_ capture: Capture) -> [String] {
-    (capture.snapshot?.unsupported ?? []).sorted()
+    (capture.snapshot?.unsupported ?? []).union(capture.particles?.unsupported ?? []).sorted()
+  }
+
+  /// Why the last picture of `capture` drew no particles though they were selected, when that
+  /// is the assets' doing; nil otherwise.
+  public func particleNote(_ capture: Capture) -> String? {
+    capture.particles?.unsupported.first { $0.hasPrefix(BlockParticles.noDefinitions) }
+  }
+
+  // The capture's snapshot with its particles at `time` of `types`; the capture's own snapshot
+  // when no particle is selected or none is alive.
+  private func particleSnapshot(_ capture: Capture, time: Int64, types: Set<ParticleType>) throws
+    -> MetalSnapshot
+  {
+    let base = capture.snapshot!
+    guard !types.isEmpty else {
+      capture.particles = nil
+      timings.particleCount = 0
+      return base
+    }
+    // Only firefly bushes depend on the time of day; the time is part of the key all the same.
+    if let kept = capture.particles, kept.time == time, kept.types == types,
+      kept.base === base
+    {
+      return kept.snapshot ?? base
+    }
+    let started = Date()
+    defer { timings.particles += Date().timeIntervalSince(started) }
+    let prepared = try VanillaAssets.installed(version: assetsVersion)
+    let made = BlockParticles.generate(capture.record, time: time, types: types, assets: prepared)
+    var snapshot: MetalSnapshot?
+    var unsupported = made.unsupported
+    if !made.instances.isEmpty {
+      let effects = ParticleMesh.effects(made, record: capture.record, assets: assets)
+      unsupported = effects.unsupported
+      let entry = try MeshUpload(context: context, assets: assets).entry(
+        effects, record: capture.record, key: nil)
+      snapshot = try MetalSnapshot(
+        record: capture.record, entries: base.entries + [entry], context: context,
+        assets: assets, shared: base.shared)
+    }
+    timings.particleCount = made.instances.count
+    capture.particles = Capture.Particles(
+      time: time, types: types, base: base, snapshot: snapshot,
+      unsupported: unsupported)
+    return snapshot ?? base
   }
 }

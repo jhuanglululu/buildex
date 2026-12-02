@@ -43,7 +43,7 @@ def test_extract_keeps_the_renderer_layout(home, tmp_path, capsys):
     assert (folder / KEPT[0]).read_text() == KEPT[0]
     assert json.loads((folder / "manifest.json").read_text()) == {
         "version": "26.3", "sha256": hashlib.sha256(jar.read_bytes()).hexdigest(), "files": 7,
-        "extraction_version": 10}
+        "extraction_version": 11}
 
     assert main(["assets", "extract", "--jar", str(jar)]) == 0
     assert capsys.readouterr().out.startswith("assets 26.3 already extracted  7 files")

@@ -48,7 +48,7 @@ Captures carry no light, so it is worked out from the blocks, close to the game'
 
 A player whose entity record has a `name` gets a name label above its head, as the game's name tag: white text on a dark translucent plate, turned to face the camera and hidden by blocks in front of it. Up close it is the game's size; further away it is drawn larger, with an em of text never under 14 pixels or a 48th of the picture's height, so names stay readable in the named views. A mannequin is labelled only when its record has a `name`; records without one (older captures) get no label.
 
-`BUILDEX_RENDER_TIMING=1` prints how long each phase took and how many sections were decoded and meshed to stderr.
+`BUILDEX_RENDER_TIMING=1` prints to stderr how long each phase took, how many sections were decoded and meshed, and how many particles were drawn.
 
 ## Selection
 
@@ -68,14 +68,43 @@ The ids:
 - `sky`: the sky, sun, moon and stars. Without it the background is one flat colour: the sky's colour at the horizon for `--time`.
 - `labels`: the name labels above players and mannequins. A label is drawn only when its player or mannequin is drawn too.
 - one id per entity type the renderer draws, the game's entity id without `minecraft:`: `player`, `mannequin`, `armor_stand`, `item_frame`, `glow_item_frame`, `painting`, `block_display`, `item_display`, `text_display`, `end_crystal`, `cushion`, every boat, chest boat, raft and chest raft (`oak_boat`, `bamboo_chest_raft` and so on), and every minecart (`minecart`, `chest_minecart`, `hopper_minecart` and so on). An entity whose type is not an id is not drawn.
+- one id per particle type the renderer draws, the game's particle id without `minecraft:`: `flame`, `smoke`, `campfire_cosy_smoke`, `dripping_water`, `cherry_leaves` and so on (see Particles below). A particle that is not selected is still worked out, so it still spawns what it spawns: `default,-dripping_water` keeps the falling water and the splashes that dripping water makes.
 
-The sets: `default` holds every id, `entities` every entity type, `players` `player` and `mannequin`. `--list` prints them all.
+The sets: `default` holds every id, `entities` every entity type, `players` `player` and `mannequin`, `particles` every particle type. `--list` prints them all. `default,-particles` draws what pictures drew before particles were added, pixel for pixel.
 
 A name that is neither an id nor a set is an error (exit status 2) that names the ids and sets close to it, unless a later entry removes it: `default,-zombie` is accepted.
 
 The selection changes what is drawn, not what is worked out. Without `blocks`, entities keep the light the blocks give them, and the picture is framed by the manifest's box as before. Each entity is drawn at its captured position, so a player riding a boat that is not drawn stays where it sat, in its riding pose.
 
 The library takes the selection per picture (`CapturePictures.picture(_:camera:width:height:time:show:)`). Pictures of one capture with different selections share its section meshes: only its entities are meshed again when the blocks or entity types selected change.
+
+## Particles
+
+Pictures show the particles that blocks give off by themselves: what a player standing near them would see at one instant, with nothing acting on the blocks. They are made from the block states and block entities of the capture alone, following the game's client code for 26.3.
+
+- Torches, soul and copper torches and their wall forms: smoke and a flame. Lit redstone torches, powered repeaters and levers, powered redstone wire and lit redstone ore: redstone dust.
+- Lit candles and candle cakes: small flames and some smoke. Lit campfires: cosy smoke, or signal smoke over a hay bale; a campfire (not a soul campfire) also pops lava.
+- Lit furnaces, blast furnaces and smokers, brewing stands, end portals, wither roses: smoke (furnaces also flames). Fire and soul fire: large smoke.
+- Lava under open air: lava pops, whose sparks leave smoke. Water and lava over a full block over open space: drips that fall, splash or land. Pointed dripstone tips: water or lava drips by the fluid above the stalactite. Crying obsidian: tears. Wet sponges: water drips. Beehives and bee nests full of honey: honey drips.
+- Leaves over an open cell: oak, birch, jungle, acacia, dark oak, mangrove and azalea leaves shed tinted leaves; cherry, pale oak and the three poplar leaves shed their own. Spruce leaves shed none.
+- Sand, red sand, gravel, concrete powder, suspicious sand and gravel, anvils and dragon eggs over a free cell: falling dust in the block's colour.
+- Nether portals, ender chests and end gateways: portal particles. Charged respawn anchors: reverse portal particles. End rods: end rod sparks. Enchanting tables with bookshelves round them: glyphs that fly from the shelves.
+- Spore blossoms: falling spores and floating spores up to 10 blocks round them. Mycelium: mycelium specks. Active sculk sensors: dust that turns from blue to red. Bubble columns: rising bubbles or a downward current. Dried ghasts: white smoke, or happy villager specks when waterlogged. Potent sulfur under a water source: sulfur bubbles. Firefly bushes: fireflies, only when the bush's light is 13 or less, so they show at night (`--time`).
+- Spawners whose block entity names a mob, trial spawners and vaults: their flames and smoke.
+
+Not drawn: beacon beams' particles, glow lichen, ambience underwater, in biomes or from weather, particles of entities, particles of block events (a note block played, a bell rung, a composter filled), the geysers and gas of potent sulfur, smoke from food cooking on a campfire, conduits, and leaves dripping in rain.
+
+The rules:
+
+- The game picks blocks near the player at random every tick and lets each picked block give off its particles. A block is taken to be picked as often, on average, as a block within 8 blocks of the player: about 0.078 times a tick. Block entities that act every tick (campfires, spawners, trial spawners, vaults) give off particles every tick.
+- The picture is one instant in a steady state. For each block the picks of the ticks before the picture are drawn at random at that rate; each particle then moves tick by tick as the game moves it, by its own speed, gravity, drag and the full cubes it hits, and spawns what it spawns. The particles still alive at the instant are drawn as they are at the start of that tick. So on average a block shows its rate times its particles' lifetime: a torch about 1.6 flames, a lit campfire about 30 puffs of smoke, a signal fire about 85. Rare particles are often absent: most leaf blocks show no falling leaf.
+- The random numbers of a block depend only on its position and its state. A picture is the same every time it is taken, and a block's particles change only when its own state changes, when a block they look at (the cell below, the shelves round an enchanting table, the fluid above a stalactite) or move through changes, or when the limits below leave some out. Their brightness follows the light, which other blocks change.
+- Only blocks inside the manifest's box give off particles. A particle that has moved out of the box through its sides or bottom is not drawn; one that has risen above the box is.
+- A particle collides only with full cubes; other shapes (slabs, stairs, fences) let it through.
+- Each particle is a square that faces the camera, textured with the game's particle sprite, its colour and its size at that instant. It is lit by the light of the cell it is in, as the game lights it: flames, portal particles and glyphs grow brighter with age, lava pops and tears glow with full block light, end rod sparks are fully bright, and fireflies light themselves. Campfire smoke, end rod sparks and fireflies are translucent and sorted with translucent blocks; the others have hard edges. Blocks in front of a particle hide it.
+- At most 1000 floating spores are kept, the youngest, as the game keeps. At most 262,144 particles are drawn, the youngest; more is reported among the unsupported things.
+
+Assets extracted before particles were drawn hold no particle definitions: no particles are drawn and the picture says so on stderr. `buildex assets extract` extracts them again.
 
 ## Skins
 
@@ -105,8 +134,10 @@ The renderer reads Minecraft 26.3 models, block states, textures, colour maps, b
 ```
 DIR/manifest.json                     {"version": "26.3", ...}
 DIR/assets/minecraft/blockstates/     models/  items/  atlases/  equipment/  font/  lang/
+                                      particles/
 DIR/assets/minecraft/textures/        block/  colormap/  entity/  environment/  item/  misc/
                                       painting/  trims/  palettes/  map/  font/  gui/sprites/map/
+                                      particle/
 DIR/data/minecraft/                   worldgen/biome/  banner_pattern/  decorated_pot_pattern/
                                       painting_variant/  trim_pattern/  trim_material/
                                       map_decoration_type/  tags/block/
@@ -116,4 +147,4 @@ Mojang's assets are not part of this repository. A capture of another Minecraft 
 
 ## Development scenes
 
-`buildex-render dev-scene NAME... --sections DIR --out DIR` writes the manifest and section files of a scene built in code (`blocks`, `shapes`, `details`; `room`, `shade` and `lamp` for light; `terrain`, 10 × 8 × 10 sections of hills, sea and a lit tunnel, for timing; `players`, named players, mannequins and heads with made-up skin URLs, for skins and labels), so pictures can be taken without a server. Their render properties approximate the server's. It is a developer command, not part of the interface.
+`buildex-render dev-scene NAME... --sections DIR --out DIR` writes the manifest and section files of a scene built in code (`blocks`, `shapes`, `details`; `room`, `shade` and `lamp` for light; `terrain`, 10 × 8 × 10 sections of hills, sea and a lit tunnel, for timing; `players`, named players, mannequins and heads with made-up skin URLs, for skins and labels; `particles`, every block that gives off particles), so pictures can be taken without a server. Their render properties approximate the server's. It is a developer command, not part of the interface.

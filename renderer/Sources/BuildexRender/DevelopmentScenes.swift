@@ -5,7 +5,7 @@ import Foundation
 /// their states are approximations of the server's, not read from it.
 public enum DevelopmentScenes {
   public static let names = [
-    "blocks", "shapes", "details", "room", "shade", "lamp", "terrain", "players",
+    "blocks", "shapes", "details", "room", "shade", "lamp", "terrain", "players", "particles",
   ]
 
   struct Scene {
@@ -98,8 +98,31 @@ public enum DevelopmentScenes {
       "stone", "grass_block", "dirt", "oak_planks", "bricks", "cobblestone", "gold_block",
       "diamond_block", "oak_log", "glowstone", "stone_bricks", "sandstone", "white_wool",
       "sand", "gravel", "deepslate", "coal_ore",
+      // Of the particles scene.
+      "netherrack", "soul_soil", "soul_sand", "obsidian", "crying_obsidian", "furnace",
+      "blast_furnace", "smoker", "bookshelf", "redstone_ore", "mycelium", "respawn_anchor",
+      "wet_sponge", "hay_block", "magma_block", "red_sand", "white_concrete_powder",
+      "suspicious_sand", "dripstone_block", "beehive", "redstone_block", "potent_sulfur",
     ]
-    let emission = ["glowstone": 15, "torch": 14, "wall_torch": 14, "lantern": 15][name] ?? 0
+    let emission =
+      [
+        "glowstone": 15, "torch": 14, "wall_torch": 14, "lantern": 15,
+        // Of the particles scene.
+        "soul_torch": 10, "soul_wall_torch": 10, "copper_torch": 14, "copper_wall_torch": 14,
+        "redstone_torch": 7, "redstone_wall_torch": 7, "campfire": 15, "soul_campfire": 10,
+        "furnace": 13, "blast_furnace": 13, "smoker": 13, "fire": 15, "soul_fire": 10,
+        "lava": 15, "nether_portal": 11, "end_rod": 14, "redstone_ore": 9, "crying_obsidian": 10,
+        "respawn_anchor": 15, "brewing_stand": 1, "sculk_sensor": 1,
+        "calibrated_sculk_sensor": 1, "candle": 6, "white_candle": 9, "red_candle": 12,
+        "lime_candle": 3, "candle_cake": 3, "end_gateway": 15, "end_portal": 15,
+        "magma_block": 3, "ender_chest": 7, "enchanting_table": 7, "firefly_bush": 2,
+        "vault": 12, "trial_spawner": 8,
+      ][name] ?? 0
+    if ["spawner", "trial_spawner", "vault"].contains(name) {
+      return .init(
+        shadeBrightness: 1, collisionFull: true, solidRender: false, lightDampening: 0,
+        lightEmission: emission, emissiveRendering: false, dynamicShape: false)
+    }
     if cubes.contains(name) || state.contains("type=double") {
       return .init(
         shadeBrightness: 0.2, collisionFull: true, solidRender: true, lightDampening: 15,
@@ -131,6 +154,7 @@ public enum DevelopmentScenes {
     case "lamp": return lamp()
     case "terrain": return terrain()
     case "players": return players()
+    case "particles": return particles()
     default: return nil
     }
   }
@@ -330,6 +354,134 @@ public enum DevelopmentScenes {
       if p.y <= 61 { return "minecraft:water[level=0]" }
       return nil
     }
+    return scene
+  }
+
+  // Every block that emits particles by itself, in rows on a stone floor: torches and redstone,
+  // candles, campfires and furnaces, fire, lava and portals, blocks over open air (falling
+  // blocks, leaves, drips), blocks under a ceiling (spore blossom, dripstone, fluid drips), and
+  // the rest on the ground. Bubble columns stand in glass tanks.
+  static func particles() -> Scene {
+    var scene = Scene(box: [0, 64, 0, 39, 75, 27])
+    floor(&scene, "minecraft:stone", y: 64, size: 40)
+    func put(_ x: Int, _ y: Int, _ z: Int, _ state: String, data: Bool = false) {
+      scene.blocks[SIMD3(x, y, z)] = "minecraft:" + state
+      if data { scene.data[SIMD3(x, y, z)] = ["clientSnbt": "{}"] }
+    }
+    // Torches and redstone, z 2; wall torches hang on a stone block to their north.
+    let row1 = [
+      "torch", "wall_torch[facing=south]", "soul_torch", "soul_wall_torch[facing=south]",
+      "copper_torch", "copper_wall_torch[facing=south]", "redstone_torch[lit=true]",
+      "redstone_wall_torch[facing=south,lit=true]",
+      "lever[face=floor,facing=north,powered=true]",
+      "repeater[delay=4,facing=north,locked=false,powered=true]",
+    ]
+    for (i, state) in row1.enumerated() {
+      let x = 1 + i * 3
+      put(x, 65, 2, state)
+      if state.contains("wall") { put(x, 65, 1, "stone") }
+    }
+    scene.blocks[SIMD3(31, 65, 2)] = "minecraft:spawner"
+    scene.data[SIMD3(31, 65, 2)] = ["clientSnbt": #"{SpawnData:{entity:{id:"minecraft:zombie"}}}"#]
+    put(34, 65, 2, "trial_spawner[ominous=false,trial_spawner_state=active]", data: true)
+    put(37, 65, 2, "vault[facing=south,ominous=false,vault_state=active]", data: true)
+    // Candles, campfires (the third a signal fire on hay), furnaces and a brewing stand, z 7.
+    for count in 1...4 {
+      let color = ["", "white_", "red_", "lime_"][count - 1]
+      put(count, 65, 7, "\(color)candle[candles=\(count),lit=true,waterlogged=false]")
+    }
+    put(6, 65, 7, "candle_cake[lit=true]")
+    put(9, 65, 7, "campfire[facing=south,lit=true,signal_fire=false,waterlogged=false]", data: true)
+    put(
+      12, 65, 7, "soul_campfire[facing=south,lit=true,signal_fire=false,waterlogged=false]",
+      data: true)
+    put(15, 64, 7, "hay_block[axis=y]")
+    put(15, 65, 7, "campfire[facing=south,lit=true,signal_fire=true,waterlogged=false]", data: true)
+    put(18, 65, 7, "furnace[facing=south,lit=true]")
+    put(21, 65, 7, "blast_furnace[facing=south,lit=true]")
+    put(24, 65, 7, "smoker[facing=south,lit=true]")
+    put(
+      27, 65, 7, "brewing_stand[has_bottle_0=false,has_bottle_1=false,has_bottle_2=false]",
+      data: true)
+    // Bubble columns in glass tanks: up over soul sand, down over magma.
+    for (x, below, drag) in [(31, "soul_sand", false), (35, "magma_block", true)] {
+      put(x, 64, 7, below)
+      for y in 65...67 {
+        put(x, y, 7, "bubble_column[drag=\(drag)]")
+        for (dx, dz) in [(-1, 0), (1, 0), (0, -1), (0, 1)] { put(x + dx, y, 7 + dz, "glass") }
+      }
+    }
+    // Fire, lava, a nether portal, an end rod, an enchanting table with its shelves, powered
+    // wire and lit redstone ore, end gateway and end portal, z 13.
+    put(1, 64, 13, "netherrack")
+    put(1, 65, 13, "fire[age=0,east=false,north=false,south=false,up=false,west=false]")
+    put(4, 64, 13, "soul_soil")
+    put(4, 65, 13, "soul_fire")
+    put(7, 64, 13, "lava[level=0]")
+    put(8, 64, 13, "lava[level=0]")
+    for x in 11...14 {
+      for y in 65...69 {
+        let frame = x == 11 || x == 14 || y == 65 || y == 69
+        put(x, y, 13, frame ? "obsidian" : "nether_portal[axis=x]")
+      }
+    }
+    put(17, 65, 13, "end_rod[facing=up]")
+    put(22, 65, 13, "enchanting_table", data: true)
+    for x in 20...24 {
+      for y in 65...66 { put(x, y, 11, "bookshelf") }
+    }
+    put(26, 65, 13, "redstone_block")
+    for x in 27...30 {
+      let east = x < 30 ? "side" : "none"
+      put(x, 65, 13, "redstone_wire[east=\(east),north=none,power=\(42 - x),south=none,west=side]")
+    }
+    put(33, 65, 13, "redstone_ore[lit=true]")
+    put(36, 66, 13, "end_gateway", data: true)
+    put(38, 64, 13, "end_portal", data: true)
+    // Blocks over open air, z 19, y 67.
+    let floating = [
+      "sand", "red_sand", "gravel", "white_concrete_powder", "suspicious_sand[dusted=0]",
+      "anvil[facing=north]", "dragon_egg", "crying_obsidian", "wet_sponge",
+      "beehive[facing=south,honey_level=5]",
+      "oak_leaves[distance=1,persistent=true,waterlogged=false]",
+      "birch_leaves[distance=1,persistent=true,waterlogged=false]",
+      "cherry_leaves[distance=1,persistent=true,waterlogged=false]",
+      "pale_oak_leaves[distance=1,persistent=true,waterlogged=false]",
+      "azalea_leaves[distance=1,persistent=true,waterlogged=false]",
+      "red_poplar_leaves[distance=1,persistent=true,waterlogged=false]",
+      "orange_poplar_leaves[distance=1,persistent=true,waterlogged=false]",
+      "yellow_poplar_leaves[distance=1,persistent=true,waterlogged=false]",
+    ]
+    for (i, state) in floating.enumerated() {
+      put(1 + i * 2, 67, 19, state, data: state.hasPrefix("beehive"))
+    }
+    // Under a stone ceiling at y 70, z 24: a spore blossom, stalactites under water, under
+    // lava and under nothing, and water and lava on the ceiling.
+    for x in 0...18 { put(x, 70, 24, "stone") }
+    put(2, 69, 24, "spore_blossom")
+    for (x, above) in [(5, "water[level=0]"), (8, "lava[level=0]"), (11, "air")] {
+      put(x, 69, 24, "pointed_dripstone[thickness=tip,vertical_direction=down,waterlogged=false]")
+      if above != "air" { put(x, 71, 24, above) }
+    }
+    put(14, 71, 24, "water[level=0]")
+    put(17, 71, 24, "lava[level=0]")
+    // On the ground, z 24.
+    for x in 20...22 {
+      for z in 23...25 { put(x, 64, z, "mycelium[snowy=false]") }
+    }
+    put(24, 65, 24, "respawn_anchor[charges=4]")
+    put(
+      26, 65, 24, "sculk_sensor[power=15,sculk_sensor_phase=active,waterlogged=false]", data: true)
+    put(
+      28, 65, 24,
+      "calibrated_sculk_sensor[facing=north,power=15,sculk_sensor_phase=active,waterlogged=false]",
+      data: true)
+    put(30, 65, 24, "ender_chest[facing=south,waterlogged=false]", data: true)
+    put(32, 65, 24, "wither_rose")
+    put(34, 65, 24, "dried_ghast[facing=south,hydration=0,waterlogged=false]")
+    put(36, 65, 24, "firefly_bush")
+    put(38, 64, 24, "potent_sulfur[potent_sulfur_state=wet]")
+    put(38, 65, 24, "water[level=0]")
     return scene
   }
 

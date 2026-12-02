@@ -248,6 +248,9 @@ do {
       fflush(stdout)
       if first == nil { first = Date().timeIntervalSince(launched) }
     }
+    if let note = pictures.particleNote(capture) {
+      FileHandle.standardError.write(Data("\(capture.name): \(note)\n".utf8))
+    }
     if timing {
       for thing in pictures.unsupported(capture) {
         FileHandle.standardError.write(Data("unsupported in \(capture.name): \(thing)\n".utf8))
@@ -258,9 +261,9 @@ do {
     let t = pictures.timings
     let lines = String(
       format:
-        "timing: first picture %.3f s after main; total %.3f s; context %.3f, reading %.3f (light %.4f), meshing %.3f, drawing %.3f, encoding %.3f; %d section files decoded, %d section meshes built\n",
+        "timing: first picture %.3f s after main; total %.3f s; context %.3f, reading %.3f (light %.4f), meshing %.3f, drawing %.3f, encoding %.3f, particles %.3f; %d section files decoded, %d section meshes built, %d particles drawn\n",
       first ?? 0, Date().timeIntervalSince(launched), t.context, t.reading, t.lighting, t.meshing, t.drawing,
-      t.encoding, t.sectionsDecoded, t.sectionsMeshed)
+      t.encoding, t.particles, t.sectionsDecoded, t.sectionsMeshed, t.particleCount)
     FileHandle.standardError.write(Data(lines.utf8))
   }
 } catch {

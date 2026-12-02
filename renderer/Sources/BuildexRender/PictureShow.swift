@@ -28,8 +28,11 @@ public struct PictureShow: Equatable, Sendable {
     "text_display", "tnt_minecart",
   ]
 
+  /// Every particle type the renderer draws, the game's particle id without `minecraft:`.
+  public static let particleTypes = ParticleType.allCases.map(\.rawValue)
+
   /// Every id, in the order `--list` prints them.
-  public static let ids = [blocks, sky, labels] + entityTypes
+  public static let ids = [blocks, sky, labels] + entityTypes + particleTypes
 
   /// The set `--show` is when not given.
   public static let defaultSet = "default"
@@ -39,6 +42,7 @@ public struct PictureShow: Equatable, Sendable {
     (defaultSet, ids),
     ("entities", entityTypes),
     ("players", ["player", "mannequin"]),
+    ("particles", particleTypes),
   ]
 
   /// A name that is neither an id nor a set, with the ids and sets whose names are close to it.
@@ -158,6 +162,11 @@ public struct PictureShow: Equatable, Sendable {
   /// Whether an entity of `type` (with or without `minecraft:`) is drawn.
   public func shows(entityType type: String) -> Bool {
     ids.contains(type.hasPrefix("minecraft:") ? String(type.dropFirst(10)) : type)
+  }
+
+  /// The particle types drawn.
+  var particles: Set<ParticleType> {
+    Set(ParticleType.allCases.filter { ids.contains($0.rawValue) })
   }
 
   /// What of a capture is meshed for this selection.

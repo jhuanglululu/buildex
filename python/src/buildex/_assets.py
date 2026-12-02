@@ -15,7 +15,7 @@ from pathlib import Path, PurePosixPath
 
 from .errors import BuildexError
 
-EXTRACTION_VERSION = 10
+EXTRACTION_VERSION = 11
 MAX_ENTRY = 16_777_216
 PREFIXES = (
     "assets/minecraft/blockstates/", "assets/minecraft/models/",
@@ -27,6 +27,7 @@ PREFIXES = (
     "assets/minecraft/equipment/", "assets/minecraft/lang/",
     "assets/minecraft/textures/map/", "assets/minecraft/textures/gui/sprites/map/",
     "assets/minecraft/textures/font/", "assets/minecraft/font/",
+    "assets/minecraft/particles/", "assets/minecraft/textures/particle/",
     "data/minecraft/banner_pattern/", "data/minecraft/decorated_pot_pattern/",
     "data/minecraft/worldgen/biome/", "data/minecraft/painting_variant/",
     "data/minecraft/trim_pattern/", "data/minecraft/trim_material/",

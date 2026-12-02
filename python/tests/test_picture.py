@@ -39,7 +39,7 @@ def renderer(plugin, home, tmp_path, monkeypatch):
     (assets / "assets").mkdir(parents=True)
     (assets / "assets" / "pack.png").write_bytes(b"png")
     (assets / "manifest.json").write_text(json.dumps(
-        {"version": "26.3", "sha256": "0" * 64, "files": 1, "extraction_version": 10}))
+        {"version": "26.3", "sha256": "0" * 64, "files": 1, "extraction_version": 11}))
     script = tmp_path / "stand-in"
     script.write_text(STAND_IN)
     script.chmod(0o755)
