@@ -98,6 +98,7 @@ The models are the game's own: the parts, cubes, pivots, rotations and texture c
 - Items in the `HAND` and `OFF_HAND` slots are held as each renderer holds them, the main hand on the arm `mainArm` names. Zombies, zombie villagers, husks, drowned, giants, skeletons of every kind, piglins, piglin brutes, zombified piglins, pillagers, vexes and allays hold them in their hands: a pillager with a crossbow and a piglin with a charged crossbow aim it, and a piglin with gold in its off hand looks at it. Villagers and wandering traders hold the main hand's item over their crossed arms. A witch holds a potion at its nose and any other item over its arms. Vindicators, evokers and illusioners hold nothing, as the game shows their items only while they attack or cast.
 - An enderman holds its `carriedBlockState` block in front of it with both arms forward. Its eyes, and the vex and the allay, are drawn full bright.
 - An invisible mob still shows its armour, worn head and held items, an enderman's eyes and carried block, and the illusioner, as the game does.
+- A held or worn item, or a carried block, that cannot be drawn is left out and named among the unsupported things (`<entity type> <item>: <reason>`); the mob, player or armour stand holding it is still drawn.
 
 The mobs with models: cow, mooshroom, pig, sheep, chicken, horse, donkey, mule, goat, rabbit, llama, trader llama and camel.
 
@@ -109,8 +110,9 @@ The other animals with models, whose layers are in `Sources/BuildexRender/Animal
 - Poses the record names are drawn: `Sitting` for wolves, cats and parrots, `Sleeping`, `Sitting` and `Crouching` for foxes, an armadillo's `state` (rolled up when scared), and a bat hanging upside down when `BatFlags` has its resting bit. A mob whose model moves all the time is drawn as the game draws it at age 0: bees fly; fish, tadpoles, axolotls, squids, dolphins and nautiluses hold still as in water.
 - Wolf armour is drawn on adult wolves, dyed when dyed, with the game's cracks for its damage. Nautiluses and zombie nautiluses wear nautilus armour and a saddle; skeleton horses and zombie horses wear horse armour and their saddles; camel husks wear their saddle.
 - A glow squid is drawn at full brightness.
+- A fox holds the item of its `HAND` slot in its mouth, and a dolphin carries its `HAND` item in front of its snout.
 
-Differences from the game for these animals: a fox's or dolphin's held item and a panda's are not drawn; a wolf's tail does not show its health (the record has none); a glow squid is always lit (the record has no `DarkTicksRemaining`); fish and axolotls are drawn as in water and frogs and turtles as on land, wherever they are, bees always fly, parrots always stand or sit, pandas never sit or roll, and cats never lie down (the record has none of these states); a squid is always upright.
+Differences from the game for these animals: a panda's held item is not drawn, and a fox's held item is not tilted with the head as an interested fox tilts it (the record has no such state); a wolf's tail does not show its health (the record has none); a glow squid is always lit (the record has no `DarkTicksRemaining`); fish and axolotls are drawn as in water and frogs and turtles as on land, wherever they are, bees always fly, parrots always stand or sit, pandas never sit or roll, and cats never lie down (the record has none of these states); a squid is always upright.
 
 Differences from the game: rabbits named Toast and sheep named jeb_ look like any other (the record has no mob names); horse markings under armour lose their partly transparent pixels (each pixel is drawn or not); every mob is drawn at the size of its type (the record has no scale attribute).
 
