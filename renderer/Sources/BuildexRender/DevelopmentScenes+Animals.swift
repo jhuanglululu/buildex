@@ -15,12 +15,13 @@ extension DevelopmentScenes {
   //    cracked);
   // 2. cats of every variant (tame ones with collars, some sitting) and ocelots;
   // 3. foxes, red and snow, sleeping, sitting and crouching; pandas of every gene; polar bears;
-  // 4. armadillos standing and rolled up, sniffers and frogs.
+  // 4. armadillos standing and rolled up, sniffers and frogs;
+  // 5. parrots of every variant, standing and sitting, bees (nectar, angry, stung) and bats.
   // Some heads turn and look down or up.
   static func animalsScene() -> Scene {
-    var scene = Scene(box: [0, 64, 0, 39, 68, 21])
+    var scene = Scene(box: [0, 64, 0, 39, 68, 25])
     for x in 0...39 {
-      for z in 0...21 { scene.blocks[SIMD3(x, 64, z)] = "minecraft:grass_block[snowy=false]" }
+      for z in 0...25 { scene.blocks[SIMD3(x, 64, z)] = "minecraft:grass_block[snowy=false]" }
     }
     var n = 1000
     func next() -> Int {
@@ -139,6 +140,28 @@ extension DevelopmentScenes {
       mobs.append(
         mob(next(), "frog", x: 19.5 + Double(i) * 1.5, z: 18.5, snbt: "{variant:\"minecraft:\(variant)\"}"))
     }
+    // Row 5: parrots, bees and bats; a resting bat hangs under a stone block.
+    for variant in 0..<5 {
+      mobs.append(
+        mob(next(), "parrot", x: 1.5 + Double(variant), z: 23.5, head: variant == 0 ? 40 : nil,
+          snbt: "{Variant:\(variant)}"))
+    }
+    mobs.append(mob(next(), "parrot", x: 6.5, z: 23.5, snbt: "{Variant:1,Sitting:1b}"))
+    let bees: [(String, Bool)] = [
+      ("{}", false), ("{HasNectar:1b}", false), ("{}", true), ("{HasNectar:1b}", true),
+      ("{HasStung:1b}", false),
+    ]
+    for (i, bee) in bees.enumerated() {
+      mobs.append(
+        mob(next(), "bee", x: 9.5 + Double(i) * 1.5, z: 23.5, snbt: bee.0, extra: ["angry": bee.1]))
+    }
+    mobs.append(mob(next(), "bee", x: 17, z: 23.5, baby: true))
+    mobs.append(
+      mob(next(), "bee", x: 18, z: 23.5, snbt: "{HasNectar:1b}", baby: true, extra: ["angry": true]))
+    mobs.append(mob(next(), "bat", x: 20.5, z: 23.5, extra: ["y": 65.5]))
+    scene.blocks[SIMD3(22, 66, 23)] = "minecraft:stone"
+    mobs.append(
+      mob(next(), "bat", x: 22.5, z: 23.5, head: 30, snbt: "{BatFlags:1b}", extra: ["y": 65.1]))
     scene.entities = mobs
     return scene
   }
