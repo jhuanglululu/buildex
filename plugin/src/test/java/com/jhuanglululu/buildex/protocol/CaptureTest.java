@@ -11,6 +11,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.jhuanglululu.buildex.fake.FakeWorld;
 import com.jhuanglululu.buildex.history.MemoryHistory;
+import com.jhuanglululu.buildex.world.CapturedEntity;
 import com.jhuanglululu.buildex.world.CellList;
 import com.jhuanglululu.buildex.world.SectionPos;
 import com.jhuanglululu.buildex.worktree.Worktrees;
@@ -118,6 +119,39 @@ class CaptureTest {
         // The manifest still lists everything.
         assertEquals(3, reply(withEntities).getAsJsonArray("sections").size());
         assertEquals(entities, reply(withEntities).get("entities").getAsString());
+    }
+
+    /** The ids in the capture's entities frame, in order; empty when it has none. */
+    private static List<String> entityIds(Captures.Result result) {
+        JsonObject reply = reply(result);
+        if (!reply.has("entities")) return List.of();
+        String hash = reply.get("entities").getAsString();
+        for (byte[] frame : result.frames()) {
+            if (!new String(frame, 0, 32, StandardCharsets.US_ASCII).equals(hash)) continue;
+            return JsonParser.parseString(new String(frame, 32, frame.length - 32, StandardCharsets.UTF_8)).getAsJsonArray()
+                    .asList().stream().map(entity -> entity.getAsJsonObject().get("id").getAsString()).toList();
+        }
+        throw new AssertionError("no entities frame");
+    }
+
+    @Test
+    void aWorktreeCaptureHasNoMobsAndNoEntityWhoseCellsTheWorktreeChanged() {
+        worktrees.create("world", "w");
+        main.addEntity(json("{\"id\":\"cow\",\"x\":2.5,\"y\":70,\"z\":0.5}"), true, new CapturedEntity.Cells(2, 69, 0, 2, 71, 0));
+        // Hangs on the block at (5, 70, 1), which the worktree changes.
+        main.addEntity(json("{\"id\":\"frame\",\"x\":5.5,\"y\":70.5,\"z\":0.97}"), false, new CapturedEntity.Cells(5, 70, 0, 5, 70, 1));
+        // Stands on the block at (8, 69, 0), which the worktree changes.
+        main.addEntity(json("{\"id\":\"stand\",\"x\":8.5,\"y\":70,\"z\":0.5}"), false, new CapturedEntity.Cells(8, 69, 0, 8, 71, 0));
+        // Its box reaches (15, 70, 0), which the worktree changes.
+        main.addEntity(json("{\"id\":\"cart\",\"x\":14.9,\"y\":70,\"z\":0.5}"), false, new CapturedEntity.Cells(14, 70, 0, 15, 70, 0));
+        // The worktree changes (11, 70, 2), next to its cells but not in them.
+        main.addEntity(json("{\"id\":\"painting\",\"x\":11.5,\"y\":70.5,\"z\":0.97}"), false, new CapturedEntity.Cells(11, 70, 0, 11, 70, 1));
+        commit("w", STONE, 5, 70, 1);
+        commit("w", STONE, 8, 69, 0);
+        commit("w", STONE, 15, 70, 0);
+        commit("w", STONE, 11, 70, 2);
+        assertEquals(List.of("cart", "cow", "frame", "painting", "stand"), entityIds(capture("main", "[0,64,0,31,79,15]", "[]")));
+        assertEquals(List.of("painting"), entityIds(capture("w", "[0,64,0,31,79,15]", "[]")));
     }
 
     @Test

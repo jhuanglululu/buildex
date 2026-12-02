@@ -44,6 +44,24 @@ final class SnbtFilter {
             // Armor stands and mannequins.
             "Pose", "ShowArms", "NoBasePlate", "Small", "LeftHanded");
 
+    /**
+     * The keys of a mob's SNBT a capture sends: {@link #ENTITY_SHOWN} and the saved data that
+     * changes how a mob looks. Age, taming and anger are sent as record fields instead, as their
+     * saved forms are tick counts or owners. Values that change every tick are left out.
+     */
+    static final Set<String> MOB_SHOWN = union(ENTITY_SHOWN, Set.of(
+            // Variants: cat, wolf, frog, pig, cow, chicken ("variant"); horse, llama, axolotl, parrot, tropical fish ("Variant").
+            "Variant", "RabbitType", "Type", "type", "VillagerData", "MainGene", "HiddenGene", "weather_state",
+            // Colours and worn or carried things not held in equipment.
+            "CollarColor", "Color", "Sheared", "sheared", "Pumpkin", "ChestedHorse", "carriedBlockState",
+            "HasLeftHorn", "HasRightHorn", "HasNectar", "HasStung", "has_egg", "powered",
+            // Size and shape.
+            "Size", "size", "PuffState", "AttachFace", "Peek", "state",
+            // Resting states.
+            "Sitting", "Sleeping", "Crouching", "BatFlags",
+            // Iron golem cracks and wither armour follow health.
+            "Health"));
+
     private static Set<String> union(Set<String> a, Set<String> b) {
         Set<String> all = new HashSet<>(a);
         all.addAll(b);

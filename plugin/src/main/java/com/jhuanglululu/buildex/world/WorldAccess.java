@@ -22,9 +22,9 @@ public interface WorldAccess {
     List<SectionContent> readSections(List<SectionPos> at) throws ProtocolError;
 
     /**
-     * The sections at {@code at}, as {@link #readSections} reads them, and the entity records of
-     * their chunks whose origin is inside {@code box} ({@code [x1, y1, z1, x2, y2, z2]}, lower
-     * corner first). Entities always come from the world itself, never from an overlay.
+     * The sections at {@code at}, as {@link #readSections} reads them, and the entities of their
+     * chunks whose origin is inside {@code box} ({@code [x1, y1, z1, x2, y2, z2]}, lower corner
+     * first). Entities always come from the world itself; a worktree only leaves some out.
      */
     Captured capture(List<SectionPos> at, int[] box) throws ProtocolError;
 

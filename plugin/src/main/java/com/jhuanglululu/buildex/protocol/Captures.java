@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.jhuanglululu.buildex.world.Captured;
+import com.jhuanglululu.buildex.world.CapturedEntity;
 import com.jhuanglululu.buildex.world.SectionContent;
 import com.jhuanglululu.buildex.world.SectionPos;
 import com.jhuanglululu.buildex.world.StateLight;
@@ -94,7 +95,7 @@ final class Captures {
                     if (used.add(content.cell(cell))) states.add(content.states().get(content.cell(cell)));
                 }
             }
-            entities.addAll(captured.entities());
+            for (CapturedEntity entity : captured.entities()) entities.add(entity.record());
         }
         Map<String, StateLight> lights = new TreeMap<>();
         for (String state : states) lights.put(state, world.light(state));

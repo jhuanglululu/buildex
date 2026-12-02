@@ -5,6 +5,7 @@ import com.google.gson.JsonObject;
 import com.jhuanglululu.buildex.protocol.ProtocolError;
 import com.jhuanglululu.buildex.world.Block;
 import com.jhuanglululu.buildex.world.Captured;
+import com.jhuanglululu.buildex.world.CapturedEntity;
 import com.jhuanglululu.buildex.world.CellList;
 import com.jhuanglululu.buildex.world.Change;
 import com.jhuanglululu.buildex.world.Prepared;
@@ -51,9 +52,38 @@ final class WorktreeWorld implements WorldAccess {
         return apply(at, main.readSections(at));
     }
 
+    /**
+     * {@code main}'s capture with the overlay over its sections. Of {@code main}'s entities it
+     * keeps none of the mobs, which stand where {@code main}'s blocks let them, and none whose
+     * cells (bounding box and what holds it up) the worktree changed.
+     */
     @Override public Captured capture(List<SectionPos> at, int[] box) {
         Captured captured = main.capture(at, box);
-        return new Captured(apply(at, captured.sections()), captured.entities());
+        List<CapturedEntity> entities = new ArrayList<>();
+        for (CapturedEntity entity : captured.entities()) {
+            if (!entity.mob() && !changed(entity.cells())) entities.add(entity);
+        }
+        return new Captured(apply(at, captured.sections()), entities);
+    }
+
+    /** Above this many cells, {@link #changed} looks through the entries instead of the cells. */
+    private static final int CELLS_LOOKED_UP = 4_096;
+
+    /** Whether the overlay has an entry in any of {@code cells}. */
+    private boolean changed(CapturedEntity.Cells cells) {
+        Overlay overlay = worktree.overlay();
+        if (cells.volume() > CELLS_LOOKED_UP) {
+            // An entity with a very large box, such as a display; its cells are too many to look up one by one.
+            return overlay.entries().stream().anyMatch(entry -> cells.contains(entry.x(), entry.y(), entry.z()));
+        }
+        for (int x = cells.x1(); x <= cells.x2(); x++) {
+            for (int y = cells.y1(); y <= cells.y2(); y++) {
+                for (int z = cells.z1(); z <= cells.z2(); z++) {
+                    if (overlay.get(x, y, z) != null) return true;
+                }
+            }
+        }
+        return false;
     }
 
     @Override public StateLight light(String state) { return main.light(state); }

@@ -11,7 +11,9 @@ import java.util.Map;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
+import org.bukkit.entity.Ageable;
 import org.bukkit.entity.ArmorStand;
+import org.bukkit.entity.Bee;
 import org.bukkit.entity.Boat;
 import org.bukkit.entity.Cushion;
 import org.bukkit.entity.Display;
@@ -21,21 +23,34 @@ import org.bukkit.entity.ItemFrame;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Mannequin;
 import org.bukkit.entity.Minecart;
+import org.bukkit.entity.Mob;
 import org.bukkit.entity.Painting;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.Strider;
+import org.bukkit.entity.Tameable;
+import org.bukkit.entity.Wolf;
 import org.bukkit.inventory.EquipmentSlot;
 
 /**
  * Immutable, bounded rendering data; captured only on the server thread. {@code name} is the
  * label drawn above a player or a mannequin, null for other entities and for a mannequin whose
- * custom name is not shown.
+ * custom name is not shown. For a mob, {@code yaw} is the head's yaw and {@code pitch} the head's
+ * pitch; {@code bodyYaw} is the body's yaw.
+ *
+ * <p>{@code vehicle} is the id of the entity this one rides and {@code passengers} the ids of
+ * those riding it, in the game's seat order; each is null when there is none or the capture
+ * leaves it out (a hidden player, an unsupported entity). The mob fields are null for other
+ * entities: {@code baby} for every mob that grows up, {@code tame} for every tameable mob,
+ * {@code angry} for wolves and bees, {@code cold} for striders, {@code invisible} for every mob.
  */
 public record RenderEntityData(String id, String type, String name, double x, double y, double z,
         float yaw, float pitch, float bodyYaw, String pose, String snbt,
         List<String> textures, Map<String, String> equipment, String displayBlock, Integer displayOffset,
         FrameAppearance frame, boolean riding, String bedFacing, String mainArm,
         Map<String, ItemAppearance> equipmentAppearance, String displayItem, ItemAppearance displayAppearance,
-        ClientHumanoidData.Appearance playerAppearance, ClientHumanoidData.Animation animation) {
+        ClientHumanoidData.Appearance playerAppearance, ClientHumanoidData.Animation animation,
+        String vehicle, List<String> passengers, Boolean baby, Boolean tame, Boolean angry, Boolean cold,
+        Boolean invisible) {
     public record FrameAppearance(String item, boolean invisible, int rotation, String facing,
             ItemAppearance appearance) {}
 
@@ -79,7 +94,7 @@ public record RenderEntityData(String id, String type, String name, double x, do
         return entity instanceof Display || entity instanceof ArmorStand || entity instanceof ItemFrame
                 || entity instanceof Painting || entity instanceof Player || entity instanceof Mannequin
                 || entity instanceof Boat || entity instanceof Minecart || entity instanceof EnderCrystal
-                || entity instanceof Cushion;
+                || entity instanceof Cushion || entity instanceof Mob;
     }
 
     static RenderEntityData capture(Entity entity) {
@@ -97,7 +112,7 @@ public record RenderEntityData(String id, String type, String name, double x, do
             if (variant != null) snbt = withString(snbt, "variant", variant.asString());
         }
         try {
-            snbt = SnbtFilter.only(snbt, SnbtFilter.ENTITY_SHOWN, SnbtFilter.HIDDEN_DATA);
+            snbt = SnbtFilter.only(snbt, entity instanceof Mob ? SnbtFilter.MOB_SHOWN : SnbtFilter.ENTITY_SHOWN, SnbtFilter.HIDDEN_DATA);
         } catch (IllegalArgumentException unreadable) {
             // Unfiltered data must not leave the server; the entity is drawn without it.
             snbt = "{}";
@@ -120,8 +135,7 @@ public record RenderEntityData(String id, String type, String name, double x, do
         Map<String, String> equipment = new LinkedHashMap<>();
         Map<String, ItemAppearance> equipmentAppearance = new LinkedHashMap<>();
         if (entity instanceof LivingEntity living && living.getEquipment() != null) {
-            for (EquipmentSlot slot : List.of(EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS,
-                    EquipmentSlot.FEET, EquipmentSlot.HAND, EquipmentSlot.OFF_HAND)) {
+            for (EquipmentSlot slot : entity instanceof Mob ? MOB_SLOTS : SLOTS) {
                 var item = living.getEquipment().getItem(slot);
                 if (!item.getType().isAir()) {
                     equipment.put(slot.name(), item.getType().getKey().asString());
@@ -131,7 +145,9 @@ public record RenderEntityData(String id, String type, String name, double x, do
         }
         return new RenderEntityData(entity.getUniqueId().toString(), entity.getType().getKey().asString(), name(entity),
                 rider == null ? location.getX() : rider.x(), rider == null ? location.getY() : rider.y(),
-                rider == null ? location.getZ() : rider.z(), rider == null ? location.getYaw() : rider.headYaw(), location.getPitch(),
+                rider == null ? location.getZ() : rider.z(),
+                rider != null ? rider.headYaw() : entity instanceof Mob mob ? ClientMobData.headYaw(mob) : location.getYaw(),
+                location.getPitch(),
                 rider != null ? rider.bodyYaw() : entity instanceof LivingEntity living ? living.getBodyYaw() : location.getYaw(),
                 entity.getPose().name(), snbt, textures, Map.copyOf(equipment),
                 entity instanceof Minecart cart ? cart.getDisplayBlockData().getAsString() : null,
@@ -155,7 +171,27 @@ public record RenderEntityData(String id, String type, String name, double x, do
                 Map.copyOf(equipmentAppearance),
                 entity instanceof org.bukkit.entity.ItemDisplay display ? display.getItemStack().getType().getKey().asString() : null,
                 entity instanceof org.bukkit.entity.ItemDisplay display ? ItemAppearance.capture(display.getItemStack()) : null,
-                humanoid == null ? null : humanoid.appearance(), humanoid == null ? null : humanoid.animation());
+                humanoid == null ? null : humanoid.appearance(), humanoid == null ? null : humanoid.animation(),
+                entity.getVehicle() != null && visible(entity.getVehicle()) ? entity.getVehicle().getUniqueId().toString() : null,
+                passengers(entity),
+                entity instanceof Ageable ageable ? !ageable.isAdult() : null,
+                entity instanceof Tameable tameable ? tameable.isTamed() : null,
+                entity instanceof Wolf wolf ? wolf.isAngry() : entity instanceof Bee bee ? bee.getAnger() > 0 : null,
+                entity instanceof Strider strider ? strider.isShivering() : null,
+                entity instanceof Mob mob ? mob.isInvisible() : null);
+    }
+
+    private static final List<EquipmentSlot> SLOTS = List.of(EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS,
+            EquipmentSlot.FEET, EquipmentSlot.HAND, EquipmentSlot.OFF_HAND);
+    /** A mob also wears body armour (horse and wolf armour, llama carpets, harnesses) and a saddle. */
+    private static final List<EquipmentSlot> MOB_SLOTS = List.of(EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS,
+            EquipmentSlot.FEET, EquipmentSlot.HAND, EquipmentSlot.OFF_HAND, EquipmentSlot.BODY, EquipmentSlot.SADDLE);
+
+    /** The ids of the riders a capture records, in seat order; null when there are none. */
+    private static List<String> passengers(Entity entity) {
+        List<String> ids = entity.getPassengers().stream().filter(RenderEntityData::visible)
+                .map(passenger -> passenger.getUniqueId().toString()).toList();
+        return ids.isEmpty() ? null : ids;
     }
 
     /**

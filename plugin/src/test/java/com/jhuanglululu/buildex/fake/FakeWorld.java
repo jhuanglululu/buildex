@@ -6,6 +6,7 @@ import com.google.gson.JsonParser;
 import com.jhuanglululu.buildex.protocol.ProtocolError;
 import com.jhuanglululu.buildex.world.Block;
 import com.jhuanglululu.buildex.world.Captured;
+import com.jhuanglululu.buildex.world.CapturedEntity;
 import com.jhuanglululu.buildex.world.CellList;
 import com.jhuanglululu.buildex.world.Change;
 import com.jhuanglululu.buildex.world.Prepared;
@@ -38,7 +39,7 @@ public final class FakeWorld implements WorldAccess {
     private static final Pattern STATE = Pattern.compile("minecraft:[a-z0-9_./]+(\\[[a-z0-9_]+=[a-z0-9_]+(,[a-z0-9_]+=[a-z0-9_]+)*])?");
     private final String name;
     private final Map<Long, Cell> cells = new HashMap<>();
-    private final List<JsonObject> entities = new ArrayList<>();
+    private final List<CapturedEntity> entities = new ArrayList<>();
     private static final StateLight AIR = new StateLight(1.0f, false, false, 0, 0, false, false);
     private static final StateLight OPAQUE = new StateLight(0.2f, true, true, 15, 0, false, false);
 
@@ -97,14 +98,15 @@ public final class FakeWorld implements WorldAccess {
     }
 
     @Override public synchronized Captured capture(List<SectionPos> at, int[] box) {
-        List<JsonObject> inside = new ArrayList<>();
-        for (JsonObject entity : entities) {
+        List<CapturedEntity> inside = new ArrayList<>();
+        for (CapturedEntity captured : entities) {
+            JsonObject entity = captured.record();
             int x = (int) Math.floor(entity.get("x").getAsDouble()), y = (int) Math.floor(entity.get("y").getAsDouble());
             int z = (int) Math.floor(entity.get("z").getAsDouble());
             // As on a server, the entities of the chunks the sections are in.
             boolean listed = at.stream().anyMatch(p -> p.x() == x >> 4 && p.z() == z >> 4);
             if (listed && x >= box[0] && y >= box[1] && z >= box[2] && x <= box[3] && y <= box[4] && z <= box[5]) {
-                inside.add(entity.deepCopy());
+                inside.add(new CapturedEntity(entity.deepCopy(), captured.mob(), captured.cells()));
             }
         }
         return new Captured(readSections(at), inside);
@@ -125,8 +127,17 @@ public final class FakeWorld implements WorldAccess {
         return result;
     }
 
-    /** Adds an entity record; it needs numbers {@code x}, {@code y} and {@code z}, its origin. */
-    public synchronized void addEntity(JsonObject record) { entities.add(record.deepCopy()); }
+    /** Adds a non-mob entity record whose only cell is its origin's; it needs numbers {@code x}, {@code y} and {@code z}, its origin. */
+    public synchronized void addEntity(JsonObject record) {
+        int x = (int) Math.floor(record.get("x").getAsDouble()), y = (int) Math.floor(record.get("y").getAsDouble());
+        int z = (int) Math.floor(record.get("z").getAsDouble());
+        addEntity(record, false, new CapturedEntity.Cells(x, y, z, x, y, z));
+    }
+
+    /** Adds an entity record, as {@link #addEntity(JsonObject)}, with whether it is a mob and its cells. */
+    public synchronized void addEntity(JsonObject record, boolean mob, CapturedEntity.Cells cells) {
+        entities.add(new CapturedEntity(record.deepCopy(), mob, cells));
+    }
 
     @Override public Prepared prepare(Write write) {
         for (int i = 0; i < write.states().size(); i++) {

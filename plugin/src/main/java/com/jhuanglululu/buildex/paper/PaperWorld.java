@@ -1,12 +1,17 @@
 package com.jhuanglululu.buildex.paper;
 
 import com.google.gson.JsonElement;
+import org.bukkit.entity.Display;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.Hanging;
+import org.bukkit.entity.Mob;
+import org.bukkit.util.BoundingBox;
 import org.bukkit.Location;
 import java.util.concurrent.Callable;
 import java.util.UUID;
 import com.jhuanglululu.buildex.world.StateLight;
 import com.jhuanglululu.buildex.world.Captured;
+import com.jhuanglululu.buildex.world.CapturedEntity;
 import com.jhuanglululu.buildex.world.Block;
 import com.google.gson.JsonObject;
 import com.jhuanglululu.buildex.protocol.ProtocolError;
@@ -79,8 +84,8 @@ final class PaperWorld implements WorldAccess {
     /** A chunk copied on the server thread, with the block-entity data of the sections asked for, by section y. */
     private record Copied(ChunkSnapshot snapshot, Map<Integer, SortedMap<Integer, JsonElement>> data) {}
 
-    /** What the server thread copied: the chunks, and the entity records in the box. */
-    private record Copies(Map<SnapshotChunkLoader.ChunkPos, Copied> chunks, List<JsonObject> entities) {}
+    /** What the server thread copied: the chunks, and the entities in the box. */
+    private record Copies(Map<SnapshotChunkLoader.ChunkPos, Copied> chunks, List<CapturedEntity> entities) {}
 
     @Override public List<SectionContent> readSections(List<SectionPos> at) {
         return read(at, null).sections();
@@ -267,7 +272,7 @@ final class PaperWorld implements WorldAccess {
         private final int[] box;
         private final CompletableFuture<Copies> future;
         private final Map<SnapshotChunkLoader.ChunkPos, Copied> copies = new HashMap<>();
-        private final Map<UUID, JsonObject> entities = new LinkedHashMap<>();
+        private final Map<UUID, CapturedEntity> entities = new LinkedHashMap<>();
         private World world;
         private SnapshotChunkLoader loader;
         private int next, waited;
@@ -333,8 +338,26 @@ final class PaperWorld implements WorldAccess {
                 Location location = entity.getLocation();
                 if (!RenderEntityData.visible(entity) || entities.containsKey(entity.getUniqueId())
                         || !inside(location.getBlockX(), location.getBlockY(), location.getBlockZ())) continue;
-                entities.put(entity.getUniqueId(), BlockEntityVisuals.JSON.toJsonTree(RenderEntityData.capture(entity)).getAsJsonObject());
+                JsonObject record = BlockEntityVisuals.JSON.toJsonTree(RenderEntityData.capture(entity)).getAsJsonObject();
+                entities.put(entity.getUniqueId(), new CapturedEntity(record, entity instanceof Mob, cells(entity)));
             }
+        }
+
+        /**
+         * The cells of {@code entity}'s bounding box and those that hold it up: the blocks behind
+         * a hanging entity, none for a display or a rider, and the blocks under any other entity.
+         */
+        private static CapturedEntity.Cells cells(Entity entity) {
+            BoundingBox box = entity.getBoundingBox();
+            if (entity instanceof Hanging hanging) {
+                var face = hanging.getAttachedFace();
+                return CapturedEntity.hanging(box.getMinX(), box.getMinY(), box.getMinZ(), box.getMaxX(), box.getMaxY(),
+                        box.getMaxZ(), face.getModX(), face.getModY(), face.getModZ());
+            }
+            if (entity instanceof Display || entity.isInsideVehicle()) {
+                return CapturedEntity.touched(box.getMinX(), box.getMinY(), box.getMinZ(), box.getMaxX(), box.getMaxY(), box.getMaxZ());
+            }
+            return CapturedEntity.standing(box.getMinX(), box.getMinY(), box.getMinZ(), box.getMaxX(), box.getMaxY(), box.getMaxZ());
         }
 
         private boolean inside(int x, int y, int z) {
