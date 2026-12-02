@@ -12,7 +12,8 @@ enum MonsterMobs {
     "sulfur_cube": sulfurCube, "shulker": shulker,
     "blaze": blaze, "ghast": ghast, "happy_ghast": happyGhast, "hoglin": hoglin, "zoglin": hoglin,
     "strider": strider, "iron_golem": ironGolem, "snow_golem": snowGolem,
-    "copper_golem": copperGolem,
+    "copper_golem": copperGolem, "warden": warden, "wither": wither,
+    "ender_dragon": enderDragon,
   ]
 
   /// The look turning the part named `part`, as most models turn their head.
@@ -608,5 +609,118 @@ enum MonsterMobs {
       }
     }
     return drawing
+  }
+
+  // WardenRenderer: the head turned by the look, the body in the middle of its idle sway; the
+  // translucent glowing (bioluminescent) layer full bright, and the first set of pulsating
+  // spots at the strength the game starts them at (a quarter), the second set then unseen. The
+  // tendrils and heart glow only after a vibration or with each heartbeat, so they are not lit.
+  static func warden(_ context: MobContext) throws -> MobDrawing {
+    MobDrawing(
+      pose: headPose(context),
+      layers: [
+        .init(model: MobLayers.warden, texture: MobContext.texture("entity/warden/warden")),
+        .init(
+          model: MobLayers.wardenBioluminescent,
+          texture: MobContext.texture("entity/warden/warden_bioluminescent_layer"), order: 1,
+          translucent: true, emissive: true),
+        .init(
+          model: MobLayers.wardenPulsatingSpots,
+          texture: MobContext.texture("entity/warden/warden_pulsating_spots_1"), order: 1,
+          translucent: true, emissive: true, opacity: 0.25),
+      ])
+  }
+
+  // WitherBossRenderer and WitherArmorLayer: twice as large, lit at full block light (drawn
+  // here full bright); the middle head turned by the look, the side heads facing ahead as
+  // they do with no target; the ribcage and tail in the middle of their sway. At or below half
+  // of its 300 `Health` it wears its swirling armour, drawn half blended over it as the
+  // creeper's charge. While a newly made wither charges (`Invul` ticks, 220 at the start) it is
+  // smaller and blue, flashing in its last 80 ticks.
+  static func wither(_ context: MobContext) throws -> MobDrawing {
+    var pose = headPose(context, part: "center_head")
+    let ribcage = 0.065 * Float.pi
+    pose.turn["ribcage"] = [ribcage, 0, 0]
+    pose.at["tail"] = [-2, 6.9 + cos(ribcage) * 10, -0.5 + sin(ribcage) * 10]
+    pose.turn["tail"] = [0.265 * .pi, 0, 0]
+    let invulnerable = whole(context.data["Invul"], in: 0...220, default: 0)
+    let blue = invulnerable > 0 && (invulnerable > 80 || invulnerable / 5 % 2 != 1)
+    let scale = 2 - Float(invulnerable) / 220 * 0.5
+    let matrix = placement(post: scaling(SIMD3(repeating: scale)))
+    var drawing = MobDrawing(
+      pose: pose,
+      layers: [
+        .init(
+          model: placed(MobLayers.wither, matrix),
+          texture: MobContext.texture("entity/wither/wither" + (blue ? "_invulnerable" : "")),
+          emissive: true)
+      ])
+    let health = min(max(context.data["Health"]?.number ?? 300, 0), 300)
+    if health <= 150 {
+      drawing.layers.append(
+        .init(
+          model: placed(MobLayers.witherArmor, matrix),
+          texture: MobContext.texture("entity/wither/wither_armor"), order: 1, translucent: true,
+          emissive: true, alwaysVisible: true, opacity: 0.5))
+    }
+    return drawing
+  }
+
+  // EnderDragonRenderer and EnderDragonModel for a dragon flying straight and level (its
+  // flight history all one place): the body turned to its yaw and moved a block forward, the
+  // neck and tail curving only by the game's own wave, the wings and jaw at the start of the
+  // flapping; the eyes full bright.
+  static func enderDragon(_ context: MobContext) throws -> MobDrawing {
+    let flap: Float = 0
+    var pose = MobPose()
+    pose.turn["jaw"] = [(sin(flap) + 1) * 0.2, 0, 0]
+    var bounce = sin(flap - 1) + 1
+    bounce = (bounce * bounce + bounce * 2) * 0.05
+    pose.at["root"] = [0, (bounce - 2) * 16, -48]
+    pose.turn["root"] = [bounce * 2 * .pi / 180, 0, 0]
+    var at = SIMD3<Float>(0, 20, -12)
+    for i in 0..<5 {
+      let x = cos(Float(i) * 0.45 + flap) * 0.15
+      pose.turn["neck\(i)"] = [x, 0, 0]
+      pose.at["neck\(i)"] = at
+      at += [0, sin(x) * 10, -cos(x) * 10]
+    }
+    pose.at["head"] = at
+    pose.turn["head"] = .zero
+    let wing = SIMD3<Float>(0.125 - cos(flap) * 0.2, -0.25, -(sin(flap) + 0.125) * 0.8)
+    let tip = (sin(flap + 2) + 0.5) * 0.75
+    pose.turn["left_wing"] = wing
+    pose.turn["left_wing_tip"] = [0, 0, tip]
+    pose.turn["right_wing"] = [wing.x, -wing.y, -wing.z]
+    pose.turn["right_wing_tip"] = [0, 0, -tip]
+    for side in ["left", "right"] {
+      pose.turn["\(side)_hind_leg"] = [1 + bounce * 0.1, 0, 0]
+      pose.turn["\(side)_hind_leg_tip"] = [0.5 + bounce * 0.1, 0, 0]
+      pose.turn["\(side)_hind_foot"] = [0.75 + bounce * 0.1, 0, 0]
+      pose.turn["\(side)_front_leg"] = [1.3 + bounce * 0.1, 0, 0]
+      pose.turn["\(side)_front_leg_tip"] = [-0.5 - bounce * 0.1, 0, 0]
+      pose.turn["\(side)_front_foot"] = [0.75 + bounce * 0.1, 0, 0]
+    }
+    var tailX: Float = 0
+    at = [0, 10, 60]
+    for i in 0..<12 {
+      tailX += sin(Float(i) * 0.45 + flap) * 0.05
+      pose.turn["tail\(i)"] = [tailX, .pi, 0]
+      pose.at["tail\(i)"] = at
+      at += [0, sin(tailX) * 10, cos(tailX) * 10]
+    }
+    // The renderer turns by -yaw and moves a block forward, where living mobs turn by
+    // 180° - yaw. It is not a living mob's renderer, so it draws an invisible dragon too.
+    let model = placed(
+      MobLayers.enderDragon,
+      placement(pre: rotation(.pi, [0, 1, 0]) * translation([0, 0, 1])))
+    return MobDrawing(
+      pose: pose,
+      layers: [
+        .init(
+          model: model, texture: MobContext.texture("entity/enderdragon/dragon"),
+          alwaysVisible: true),
+        eyes(model, "entity/enderdragon/dragon_eyes"),
+      ])
   }
 }

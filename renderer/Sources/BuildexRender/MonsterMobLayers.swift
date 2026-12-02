@@ -4,7 +4,8 @@
 // BREEZE_WIND BREEZE_EYES SILVERFISH ENDERMITE SLIME SLIME_OUTER MAGMA_CUBE SULFUR_CUBE
 // SULFUR_CUBE_INNER SULFUR_CUBE_SMALL SULFUR_CUBE_SMALL_INNER SHULKER BLAZE GHAST HAPPY_GHAST
 // HAPPY_GHAST_BABY HAPPY_GHAST_HARNESS HAPPY_GHAST_BABY_HARNESS HOGLIN HOGLIN_BABY ZOGLIN
-// ZOGLIN_BABY STRIDER STRIDER_SADDLE STRIDER_BABY IRON_GOLEM SNOW_GOLEM COPPER_GOLEM
+// ZOGLIN_BABY STRIDER STRIDER_SADDLE STRIDER_BABY IRON_GOLEM SNOW_GOLEM COPPER_GOLEM WARDEN
+// WARDEN_BIOLUMINESCENT WARDEN_PULSATING_SPOTS WITHER WITHER_ARMOR ENDER_DRAGON
 
 extension MobLayers {
   /// ModelLayers.CREEPER
@@ -1394,6 +1395,398 @@ extension MobLayers {
       MobPart("right_leg", at: [0, -5, 0],
         cubes: [
           MobCube(uv: [0, 27], from: [-4, 0, -2], size: [4, 5, 4]),
+        ]),
+    ])
+
+  /// ModelLayers.WARDEN
+  static let warden = MobModel(
+    texture: [128, 128],
+    parts: [
+      MobPart("bone", at: [0, 24, 0],
+        children: [
+          MobPart("body", at: [0, -21, 0],
+            cubes: [
+              MobCube(uv: [0, 0], from: [-9, -13, -4], size: [18, 21, 11]),
+            ],
+            children: [
+              MobPart("head", at: [0, -13, 0],
+                cubes: [
+                  MobCube(uv: [0, 32], from: [-8, -16, -5], size: [16, 16, 10]),
+                ],
+                children: [
+                  MobPart("left_tendril", at: [8, -12, 0],
+                    cubes: [
+                      MobCube(uv: [58, 0], from: [0, -13, 0], size: [16, 16, 0]),
+                    ]),
+                  MobPart("right_tendril", at: [-8, -12, 0],
+                    cubes: [
+                      MobCube(uv: [52, 32], from: [-16, -13, 0], size: [16, 16, 0]),
+                    ]),
+                ]),
+              MobPart("left_arm", at: [13, -13, 1],
+                cubes: [
+                  MobCube(uv: [0, 58], from: [-4, 0, -4], size: [8, 28, 8]),
+                ]),
+              MobPart("left_ribcage", at: [7, -2, -4],
+                cubes: [
+                  MobCube(uv: [90, 11], from: [-7, -11, -0.1], size: [9, 21, 0], mirror: true),
+                ]),
+              MobPart("right_arm", at: [-13, -13, 1],
+                cubes: [
+                  MobCube(uv: [44, 50], from: [-4, 0, -4], size: [8, 28, 8]),
+                ]),
+              MobPart("right_ribcage", at: [-7, -2, -4],
+                cubes: [
+                  MobCube(uv: [90, 11], from: [-2, -11, -0.1], size: [9, 21, 0]),
+                ]),
+            ]),
+          MobPart("left_leg", at: [5.9, -13, 0],
+            cubes: [
+              MobCube(uv: [76, 76], from: [-2.9, 0, -3], size: [6, 13, 6]),
+            ]),
+          MobPart("right_leg", at: [-5.9, -13, 0],
+            cubes: [
+              MobCube(uv: [76, 48], from: [-3.1, 0, -3], size: [6, 13, 6]),
+            ]),
+        ]),
+    ])
+
+  /// ModelLayers.WARDEN_BIOLUMINESCENT
+  static let wardenBioluminescent = MobModel(
+    texture: [128, 128],
+    parts: [
+      MobPart("bone", at: [0, 24, 0],
+        children: [
+          MobPart("body", at: [0, -21, 0],
+            children: [
+              MobPart("head", at: [0, -13, 0],
+                cubes: [
+                  MobCube(uv: [0, 32], from: [-8, -16, -5], size: [16, 16, 10]),
+                ],
+                children: [
+                  MobPart("left_tendril", at: [8, -12, 0]),
+                  MobPart("right_tendril", at: [-8, -12, 0]),
+                ]),
+              MobPart("left_arm", at: [13, -13, 1],
+                cubes: [
+                  MobCube(uv: [0, 58], from: [-4, 0, -4], size: [8, 28, 8]),
+                ]),
+              MobPart("left_ribcage", at: [7, -2, -4]),
+              MobPart("right_arm", at: [-13, -13, 1],
+                cubes: [
+                  MobCube(uv: [44, 50], from: [-4, 0, -4], size: [8, 28, 8]),
+                ]),
+              MobPart("right_ribcage", at: [-7, -2, -4]),
+            ]),
+          MobPart("left_leg", at: [5.9, -13, 0],
+            cubes: [
+              MobCube(uv: [76, 76], from: [-2.9, 0, -3], size: [6, 13, 6]),
+            ]),
+          MobPart("right_leg", at: [-5.9, -13, 0],
+            cubes: [
+              MobCube(uv: [76, 48], from: [-3.1, 0, -3], size: [6, 13, 6]),
+            ]),
+        ]),
+    ])
+
+  /// ModelLayers.WARDEN_PULSATING_SPOTS
+  static let wardenPulsatingSpots = MobModel(
+    texture: [128, 128],
+    parts: [
+      MobPart("bone", at: [0, 24, 0],
+        children: [
+          MobPart("body", at: [0, -21, 0],
+            cubes: [
+              MobCube(uv: [0, 0], from: [-9, -13, -4], size: [18, 21, 11]),
+            ],
+            children: [
+              MobPart("head", at: [0, -13, 0],
+                children: [
+                  MobPart("left_tendril", at: [8, -12, 0]),
+                  MobPart("right_tendril", at: [-8, -12, 0]),
+                ]),
+              MobPart("left_arm", at: [13, -13, 1]),
+              MobPart("left_ribcage", at: [7, -2, -4]),
+              MobPart("right_arm", at: [-13, -13, 1]),
+              MobPart("right_ribcage", at: [-7, -2, -4]),
+            ]),
+          MobPart("left_leg", at: [5.9, -13, 0],
+            cubes: [
+              MobCube(uv: [76, 76], from: [-2.9, 0, -3], size: [6, 13, 6]),
+            ]),
+          MobPart("right_leg", at: [-5.9, -13, 0],
+            cubes: [
+              MobCube(uv: [76, 48], from: [-3.1, 0, -3], size: [6, 13, 6]),
+            ]),
+        ]),
+    ])
+
+  /// ModelLayers.WITHER
+  static let wither = MobModel(
+    texture: [64, 64],
+    parts: [
+      MobPart("center_head",
+        cubes: [
+          MobCube(uv: [0, 0], from: [-4, -4, -4], size: [8, 8, 8]),
+        ]),
+      MobPart("left_head", at: [10, 4, 0],
+        cubes: [
+          MobCube(uv: [32, 0], from: [-4, -4, -4], size: [6, 6, 6]),
+        ]),
+      MobPart("ribcage", at: [-2, 6.9, -0.5], turn: [0.20420352, 0, 0],
+        cubes: [
+          MobCube(uv: [0, 22], from: [0, 0, 0], size: [3, 10, 3]),
+          MobCube(uv: [24, 22], from: [-4, 1.5, 0.5], size: [11, 2, 2]),
+          MobCube(uv: [24, 22], from: [-4, 4, 0.5], size: [11, 2, 2]),
+          MobCube(uv: [24, 22], from: [-4, 6.5, 0.5], size: [11, 2, 2]),
+        ]),
+      MobPart("right_head", at: [-8, 4, 0],
+        cubes: [
+          MobCube(uv: [32, 0], from: [-4, -4, -4], size: [6, 6, 6]),
+        ]),
+      MobPart("shoulders",
+        cubes: [
+          MobCube(uv: [0, 16], from: [-10, 3.9, -0.5], size: [20, 3, 3]),
+        ]),
+      MobPart("tail", at: [-2, 16.692408, 1.5270092], turn: [0.83252203, 0, 0],
+        cubes: [
+          MobCube(uv: [12, 22], from: [0, 0, 0], size: [3, 6, 3]),
+        ]),
+    ])
+
+  /// ModelLayers.WITHER_ARMOR
+  static let witherArmor = MobModel(
+    texture: [64, 64],
+    parts: [
+      MobPart("center_head",
+        cubes: [
+          MobCube(uv: [0, 0], from: [-4, -4, -4], size: [8, 8, 8], grow: 0.5),
+        ]),
+      MobPart("left_head", at: [10, 4, 0],
+        cubes: [
+          MobCube(uv: [32, 0], from: [-4, -4, -4], size: [6, 6, 6], grow: 0.5),
+        ]),
+      MobPart("ribcage", at: [-2, 6.9, -0.5], turn: [0.20420352, 0, 0],
+        cubes: [
+          MobCube(uv: [0, 22], from: [0, 0, 0], size: [3, 10, 3], grow: 0.5),
+          MobCube(uv: [24, 22], from: [-4, 1.5, 0.5], size: [11, 2, 2], grow: 0.5),
+          MobCube(uv: [24, 22], from: [-4, 4, 0.5], size: [11, 2, 2], grow: 0.5),
+          MobCube(uv: [24, 22], from: [-4, 6.5, 0.5], size: [11, 2, 2], grow: 0.5),
+        ]),
+      MobPart("right_head", at: [-8, 4, 0],
+        cubes: [
+          MobCube(uv: [32, 0], from: [-4, -4, -4], size: [6, 6, 6], grow: 0.5),
+        ]),
+      MobPart("shoulders",
+        cubes: [
+          MobCube(uv: [0, 16], from: [-10, 3.9, -0.5], size: [20, 3, 3], grow: 0.5),
+        ]),
+      MobPart("tail", at: [-2, 16.692408, 1.5270092], turn: [0.83252203, 0, 0],
+        cubes: [
+          MobCube(uv: [12, 22], from: [0, 0, 0], size: [3, 6, 3], grow: 0.5),
+        ]),
+    ])
+
+  /// ModelLayers.ENDER_DRAGON
+  static let enderDragon = MobModel(
+    texture: [256, 256],
+    parts: [
+      MobPart("body", at: [0, 20, 8],
+        cubes: [
+          MobCube(uv: [0, 0], from: [-12, -16, -16], size: [24, 24, 64]),
+          MobCube(uv: [220, 53], from: [-1, -22, -10], size: [2, 6, 12]),
+          MobCube(uv: [220, 53], from: [-1, -22, 10], size: [2, 6, 12]),
+          MobCube(uv: [220, 53], from: [-1, -22, 30], size: [2, 6, 12]),
+        ],
+        children: [
+          MobPart("left_front_leg", at: [12, 0, -6], turn: [1.3, 0, 0],
+            cubes: [
+              MobCube(uv: [112, 104], from: [-4, -4, -4], size: [8, 24, 8]),
+            ],
+            children: [
+              MobPart("left_front_leg_tip", at: [0, 20, -1], turn: [-0.5, 0, 0],
+                cubes: [
+                  MobCube(uv: [226, 138], from: [-3, -1, -3], size: [6, 24, 6]),
+                ],
+                children: [
+                  MobPart("left_front_foot", at: [0, 23, 0], turn: [0.75, 0, 0],
+                    cubes: [
+                      MobCube(uv: [144, 104], from: [-4, 0, -12], size: [8, 4, 16]),
+                    ]),
+                ]),
+            ]),
+          MobPart("left_hind_leg", at: [16, -4, 34], turn: [1, 0, 0],
+            cubes: [
+              MobCube(uv: [0, 0], from: [-8, -4, -8], size: [16, 32, 16]),
+            ],
+            children: [
+              MobPart("left_hind_leg_tip", at: [0, 32, -4], turn: [0.5, 0, 0],
+                cubes: [
+                  MobCube(uv: [196, 0], from: [-6, -2, 0], size: [12, 32, 12]),
+                ],
+                children: [
+                  MobPart("left_hind_foot", at: [0, 31, 4], turn: [0.75, 0, 0],
+                    cubes: [
+                      MobCube(uv: [112, 0], from: [-9, 0, -20], size: [18, 6, 24]),
+                    ]),
+                ]),
+            ]),
+          MobPart("left_wing", at: [12, -15, -6],
+            cubes: [
+              MobCube(uv: [112, 88], from: [0, -4, -4], size: [56, 8, 8], mirror: true),
+              MobCube(uv: [-56, 88], from: [0, 0, 2], size: [56, 0, 56], mirror: true),
+            ],
+            children: [
+              MobPart("left_wing_tip", at: [56, 0, 0],
+                cubes: [
+                  MobCube(uv: [112, 136], from: [0, -2, -2], size: [56, 4, 4], mirror: true),
+                  MobCube(uv: [-56, 144], from: [0, 0, 2], size: [56, 0, 56], mirror: true),
+                ]),
+            ]),
+          MobPart("right_front_leg", at: [-12, 0, -6], turn: [1.3, 0, 0],
+            cubes: [
+              MobCube(uv: [112, 104], from: [-4, -4, -4], size: [8, 24, 8]),
+            ],
+            children: [
+              MobPart("right_front_leg_tip", at: [0, 20, -1], turn: [-0.5, 0, 0],
+                cubes: [
+                  MobCube(uv: [226, 138], from: [-3, -1, -3], size: [6, 24, 6]),
+                ],
+                children: [
+                  MobPart("right_front_foot", at: [0, 23, 0], turn: [0.75, 0, 0],
+                    cubes: [
+                      MobCube(uv: [144, 104], from: [-4, 0, -12], size: [8, 4, 16]),
+                    ]),
+                ]),
+            ]),
+          MobPart("right_hind_leg", at: [-16, -4, 34], turn: [1, 0, 0],
+            cubes: [
+              MobCube(uv: [0, 0], from: [-8, -4, -8], size: [16, 32, 16]),
+            ],
+            children: [
+              MobPart("right_hind_leg_tip", at: [0, 32, -4], turn: [0.5, 0, 0],
+                cubes: [
+                  MobCube(uv: [196, 0], from: [-6, -2, 0], size: [12, 32, 12]),
+                ],
+                children: [
+                  MobPart("right_hind_foot", at: [0, 31, 4], turn: [0.75, 0, 0],
+                    cubes: [
+                      MobCube(uv: [112, 0], from: [-9, 0, -20], size: [18, 6, 24]),
+                    ]),
+                ]),
+            ]),
+          MobPart("right_wing", at: [-12, -15, -6],
+            cubes: [
+              MobCube(uv: [112, 88], from: [-56, -4, -4], size: [56, 8, 8]),
+              MobCube(uv: [-56, 88], from: [-56, 0, 2], size: [56, 0, 56]),
+            ],
+            children: [
+              MobPart("right_wing_tip", at: [-56, 0, 0],
+                cubes: [
+                  MobCube(uv: [112, 136], from: [-56, -2, -2], size: [56, 4, 4]),
+                  MobCube(uv: [-56, 144], from: [-56, 0, 2], size: [56, 0, 56]),
+                ]),
+            ]),
+        ]),
+      MobPart("head", at: [0, 20, -62],
+        cubes: [
+          MobCube(uv: [176, 44], from: [-6, -1, -24], size: [12, 5, 16]),
+          MobCube(uv: [112, 30], from: [-8, -8, -10], size: [16, 16, 16]),
+          MobCube(uv: [0, 0], from: [-5, -12, -4], size: [2, 4, 6], mirror: true),
+          MobCube(uv: [112, 0], from: [-5, -3, -22], size: [2, 2, 4], mirror: true),
+          MobCube(uv: [0, 0], from: [3, -12, -4], size: [2, 4, 6], mirror: true),
+          MobCube(uv: [112, 0], from: [3, -3, -22], size: [2, 2, 4], mirror: true),
+        ],
+        children: [
+          MobPart("jaw", at: [0, 4, -8],
+            cubes: [
+              MobCube(uv: [176, 65], from: [-6, 0, -16], size: [12, 4, 16]),
+            ]),
+        ]),
+      MobPart("neck0", at: [0, 20, -12],
+        cubes: [
+          MobCube(uv: [192, 104], from: [-5, -5, -5], size: [10, 10, 10]),
+          MobCube(uv: [48, 0], from: [-1, -9, -3], size: [2, 4, 6]),
+        ]),
+      MobPart("neck1", at: [0, 20, -22],
+        cubes: [
+          MobCube(uv: [192, 104], from: [-5, -5, -5], size: [10, 10, 10]),
+          MobCube(uv: [48, 0], from: [-1, -9, -3], size: [2, 4, 6]),
+        ]),
+      MobPart("neck2", at: [0, 20, -32],
+        cubes: [
+          MobCube(uv: [192, 104], from: [-5, -5, -5], size: [10, 10, 10]),
+          MobCube(uv: [48, 0], from: [-1, -9, -3], size: [2, 4, 6]),
+        ]),
+      MobPart("neck3", at: [0, 20, -42],
+        cubes: [
+          MobCube(uv: [192, 104], from: [-5, -5, -5], size: [10, 10, 10]),
+          MobCube(uv: [48, 0], from: [-1, -9, -3], size: [2, 4, 6]),
+        ]),
+      MobPart("neck4", at: [0, 20, -52],
+        cubes: [
+          MobCube(uv: [192, 104], from: [-5, -5, -5], size: [10, 10, 10]),
+          MobCube(uv: [48, 0], from: [-1, -9, -3], size: [2, 4, 6]),
+        ]),
+      MobPart("tail0", at: [0, 10, 60],
+        cubes: [
+          MobCube(uv: [192, 104], from: [-5, -5, -5], size: [10, 10, 10]),
+          MobCube(uv: [48, 0], from: [-1, -9, -3], size: [2, 4, 6]),
+        ]),
+      MobPart("tail1", at: [0, 10, 70],
+        cubes: [
+          MobCube(uv: [192, 104], from: [-5, -5, -5], size: [10, 10, 10]),
+          MobCube(uv: [48, 0], from: [-1, -9, -3], size: [2, 4, 6]),
+        ]),
+      MobPart("tail10", at: [0, 10, 160],
+        cubes: [
+          MobCube(uv: [192, 104], from: [-5, -5, -5], size: [10, 10, 10]),
+          MobCube(uv: [48, 0], from: [-1, -9, -3], size: [2, 4, 6]),
+        ]),
+      MobPart("tail11", at: [0, 10, 170],
+        cubes: [
+          MobCube(uv: [192, 104], from: [-5, -5, -5], size: [10, 10, 10]),
+          MobCube(uv: [48, 0], from: [-1, -9, -3], size: [2, 4, 6]),
+        ]),
+      MobPart("tail2", at: [0, 10, 80],
+        cubes: [
+          MobCube(uv: [192, 104], from: [-5, -5, -5], size: [10, 10, 10]),
+          MobCube(uv: [48, 0], from: [-1, -9, -3], size: [2, 4, 6]),
+        ]),
+      MobPart("tail3", at: [0, 10, 90],
+        cubes: [
+          MobCube(uv: [192, 104], from: [-5, -5, -5], size: [10, 10, 10]),
+          MobCube(uv: [48, 0], from: [-1, -9, -3], size: [2, 4, 6]),
+        ]),
+      MobPart("tail4", at: [0, 10, 100],
+        cubes: [
+          MobCube(uv: [192, 104], from: [-5, -5, -5], size: [10, 10, 10]),
+          MobCube(uv: [48, 0], from: [-1, -9, -3], size: [2, 4, 6]),
+        ]),
+      MobPart("tail5", at: [0, 10, 110],
+        cubes: [
+          MobCube(uv: [192, 104], from: [-5, -5, -5], size: [10, 10, 10]),
+          MobCube(uv: [48, 0], from: [-1, -9, -3], size: [2, 4, 6]),
+        ]),
+      MobPart("tail6", at: [0, 10, 120],
+        cubes: [
+          MobCube(uv: [192, 104], from: [-5, -5, -5], size: [10, 10, 10]),
+          MobCube(uv: [48, 0], from: [-1, -9, -3], size: [2, 4, 6]),
+        ]),
+      MobPart("tail7", at: [0, 10, 130],
+        cubes: [
+          MobCube(uv: [192, 104], from: [-5, -5, -5], size: [10, 10, 10]),
+          MobCube(uv: [48, 0], from: [-1, -9, -3], size: [2, 4, 6]),
+        ]),
+      MobPart("tail8", at: [0, 10, 140],
+        cubes: [
+          MobCube(uv: [192, 104], from: [-5, -5, -5], size: [10, 10, 10]),
+          MobCube(uv: [48, 0], from: [-1, -9, -3], size: [2, 4, 6]),
+        ]),
+      MobPart("tail9", at: [0, 10, 150],
+        cubes: [
+          MobCube(uv: [192, 104], from: [-5, -5, -5], size: [10, 10, 10]),
+          MobCube(uv: [48, 0], from: [-1, -9, -3], size: [2, 4, 6]),
         ]),
     ])
 }

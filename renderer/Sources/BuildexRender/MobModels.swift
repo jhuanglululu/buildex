@@ -119,13 +119,13 @@ enum MobModels {
   static let notYetModelled = [
     "allay", "armadillo", "axolotl", "bat", "bee", "bogged", "camel_husk",
     "cat", "cod", "dolphin", "drowned",
-    "ender_dragon", "enderman", "evoker", "fox", "frog",
+    "enderman", "evoker", "fox", "frog",
     "giant", "glow_squid", "husk", "illusioner",
     "nautilus", "ocelot", "panda", "parched", "parrot",
     "piglin", "piglin_brute", "pillager", "polar_bear", "pufferfish", "ravager", "salmon",
     "skeleton", "skeleton_horse", "sniffer",
     "squid", "stray", "tadpole", "tropical_fish", "turtle",
-    "vex", "villager", "vindicator", "wandering_trader", "warden", "witch", "wither",
+    "vex", "villager", "vindicator", "wandering_trader", "witch",
     "wither_skeleton", "wolf", "zombie", "zombie_horse", "zombie_nautilus",
     "zombie_villager", "zombified_piglin",
   ]
