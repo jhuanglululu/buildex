@@ -5,7 +5,7 @@ import Foundation
 /// their states are approximations of the server's, not read from it.
 public enum DevelopmentScenes {
   public static let names = [
-    "blocks", "shapes", "details", "room", "shade", "lamp", "terrain", "players",
+    "blocks", "shapes", "details", "room", "shade", "lamp", "terrain", "players", "farm",
   ]
 
   struct Scene {
@@ -131,6 +131,7 @@ public enum DevelopmentScenes {
     case "lamp": return lamp()
     case "terrain": return terrain()
     case "players": return players()
+    case "farm": return farmScene()
     default: return nil
     }
   }
