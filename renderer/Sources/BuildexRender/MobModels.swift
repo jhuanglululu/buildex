@@ -105,23 +105,22 @@ struct MobContext {
 /// draw yet, and the drawing of a mob from its model.
 enum MobModels {
   /// The function drawing each mob type the renderer draws, by type without `minecraft:`.
-  static let drawings: [String: (MobContext) throws -> MobDrawing] = [:]
+  static let drawings: [String: (MobContext) throws -> MobDrawing] = FarmMobs.drawings
 
   /// The 26.3 mob types that have no model yet. They are left out of pictures and named among
   /// the unsupported things. Each group of models removes its types from this list.
   static let notYetModelled = [
-    "allay", "armadillo", "axolotl", "bat", "bee", "blaze", "bogged", "breeze", "camel",
-    "camel_husk", "cat", "cave_spider", "chicken", "cod", "copper_golem", "cow", "creaking",
-    "creeper", "dolphin", "donkey", "drowned", "elder_guardian", "ender_dragon", "enderman",
-    "endermite", "evoker", "fox", "frog", "ghast", "giant", "glow_squid", "goat", "guardian",
-    "happy_ghast", "hoglin", "horse", "husk", "illusioner", "iron_golem", "llama", "magma_cube",
-    "mooshroom", "mule", "nautilus", "ocelot", "panda", "parched", "parrot", "phantom", "pig",
-    "piglin", "piglin_brute", "pillager", "polar_bear", "pufferfish", "rabbit", "ravager", "salmon",
-    "sheep", "shulker", "silverfish", "skeleton", "skeleton_horse", "slime", "sniffer",
-    "snow_golem", "spider", "squid", "stray", "strider", "sulfur_cube", "tadpole", "trader_llama",
-    "tropical_fish", "turtle", "vex", "villager", "vindicator", "wandering_trader", "warden",
-    "witch", "wither", "wither_skeleton", "wolf", "zoglin", "zombie", "zombie_horse",
-    "zombie_nautilus", "zombie_villager", "zombified_piglin",
+    "allay", "armadillo", "axolotl", "bat", "bee", "blaze", "bogged", "breeze", "camel_husk",
+    "cat", "cave_spider", "cod", "copper_golem", "creaking", "creeper", "dolphin", "drowned",
+    "elder_guardian", "ender_dragon", "enderman", "endermite", "evoker", "fox", "frog", "ghast",
+    "giant", "glow_squid", "guardian", "happy_ghast", "hoglin", "husk", "illusioner",
+    "iron_golem", "magma_cube", "nautilus", "ocelot", "panda", "parched", "parrot", "phantom",
+    "piglin", "piglin_brute", "pillager", "polar_bear", "pufferfish", "ravager", "salmon",
+    "shulker", "silverfish", "skeleton", "skeleton_horse", "slime", "sniffer", "snow_golem",
+    "spider", "squid", "stray", "strider", "sulfur_cube", "tadpole", "tropical_fish", "turtle",
+    "vex", "villager", "vindicator", "wandering_trader", "warden", "witch", "wither",
+    "wither_skeleton", "wolf", "zoglin", "zombie", "zombie_horse", "zombie_nautilus",
+    "zombie_villager", "zombified_piglin",
   ]
 
   /// The 26.3 mob types in the game's monster category (`MobCategory.MONSTER`), drawn or not.
