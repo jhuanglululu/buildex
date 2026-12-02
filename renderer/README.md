@@ -93,6 +93,15 @@ The models are the game's own: the parts, cubes, pivots, rotations and texture c
 
 The mobs with models: cow, mooshroom, pig, sheep, chicken, horse, donkey, mule, goat, rabbit, llama, trader llama and camel.
 
+The other animals with models, whose layers are in `Sources/BuildexRender/AnimalMobLayers.swift` (printed with `--extension AnimalMobLayers`): wolf, cat, ocelot, fox, panda, polar bear, armadillo, sniffer, frog, parrot, bee, bat, turtle, axolotl, tadpole, cod, salmon, tropical fish, pufferfish, squid, glow squid, dolphin, nautilus, zombie nautilus, skeleton horse, zombie horse and camel husk. For them:
+
+- The texture or model follows `snbt`: the `variant` of wolves, cats and frogs, a wolf's `CollarColor` and a cat's, a fox's `Type`, a panda's `MainGene` and `HiddenGene` (a recessive gene shows only when both genes are it), a parrot's and an axolotl's `Variant`, a bee's `HasNectar` and `HasStung` (no stinger), a turtle's `has_egg`, a salmon's `type` (size), a tropical fish's `Variant` (shape, pattern, body colour and pattern colour), a pufferfish's `PuffState`, and a zombie nautilus's `variant` (the warm one has corals). `tame` gives wolves their tame texture and wolves and cats a collar; `angry` gives wolves and bees their angry texture.
+- Poses the record names are drawn: `Sitting` for wolves, cats and parrots, `Sleeping`, `Sitting` and `Crouching` for foxes, an armadillo's `state` (rolled up when scared), and a bat hanging upside down when `BatFlags` has its resting bit. A mob whose model moves all the time is drawn as the game draws it at age 0: bees fly; fish, tadpoles, axolotls, squids, dolphins and nautiluses hold still as in water.
+- Wolf armour is drawn on adult wolves, dyed when dyed, with the game's cracks for its damage. Nautiluses and zombie nautiluses wear nautilus armour and a saddle; skeleton horses and zombie horses wear horse armour and their saddles; camel husks wear their saddle.
+- A glow squid is drawn at full brightness.
+
+Differences from the game for these animals: a fox's or dolphin's held item and a panda's are not drawn; a wolf's tail does not show its health (the record has none); a glow squid is always lit (the record has no `DarkTicksRemaining`); fish and axolotls are drawn as in water and frogs and turtles as on land, wherever they are, bees always fly, parrots always stand or sit, pandas never sit or roll, and cats never lie down (the record has none of these states); a squid is always upright.
+
 Differences from the game: rabbits named Toast and sheep named jeb_ look like any other (the record has no mob names); horse markings under armour lose their partly transparent pixels (each pixel is drawn or not); every mob is drawn at the size of its type (the record has no scale attribute).
 
 ## Skins
@@ -135,3 +144,5 @@ Mojang's assets are not part of this repository. A capture of another Minecraft 
 ## Development scenes
 
 `buildex-render dev-scene NAME... --sections DIR --out DIR` writes the manifest and section files of a scene built in code (`blocks`, `shapes`, `details`; `room`, `shade` and `lamp` for light; `terrain`, 10 × 8 × 10 sections of hills, sea and a lit tunnel, for timing; `players`, named players, mannequins and heads with made-up skin URLs, for skins and labels; `farm`, every farm animal with a model in its variants, babies, equipment and riders), so pictures can be taken without a server. Their render properties approximate the server's. It is a developer command, not part of the interface.
+
+The scene `animals` holds every other animal with a model in its variants, babies, poses and equipment.
