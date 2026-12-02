@@ -175,6 +175,16 @@ extension DevelopmentScenes {
       mob(
         next(), "drowned", x: 32.5, z: 7.5, baby: true,
         extra: worn(["HEAD": "minecraft:iron_helmet", "LEGS": "minecraft:golden_leggings"])))
+    // A drowned holding an item the renderer cannot draw (heavy_core) is drawn without it.
+    mobs.append(
+      mob(next(), "drowned", x: 34.0, z: 7.5, extra: worn(["HAND": "minecraft:heavy_core"])))
+    // A player and an armour stand with tridents, to compare with the drowned's.
+    var tridentPlayer = mob(
+      next(), "player", x: 36.0, z: 7.5, yaw: -30, extra: worn(["HAND": "minecraft:trident"]))
+    tridentPlayer["name"] = "Trident"
+    mobs.append(tridentPlayer)
+    mobs.append(
+      mob(next(), "armor_stand", x: 38.0, z: 7.5, extra: worn(["OFF_HAND": "minecraft:trident"])))
     // Row 3: skeletons.
     mobs.append(mob(next(), "skeleton", x: 1.5, z: 12.5, extra: worn(["HAND": "minecraft:bow"])))
     mobs.append(
