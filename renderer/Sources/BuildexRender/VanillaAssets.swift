@@ -186,7 +186,7 @@ struct ResolvedModel {
   var ambientOcclusion = true
   var display: [String: ModelDefinition.DisplayTransform] = [:]
   func isTranslucent(_ reference: String) -> Bool {
-    var value = reference
+    var value = !reference.hasPrefix("#") && textures[reference] != nil ? "#" + reference : reference
     var visited = Set<String>()
     while value.hasPrefix("#"), visited.insert(value).inserted {
       let key = String(value.dropFirst())
@@ -197,7 +197,9 @@ struct ResolvedModel {
     return false
   }
   func texture(_ reference: String) throws -> String {
-    var value = reference
+    // A face may name its texture variable without the `#` (heavy_core's faces say "all"); the
+    // game reads that as the variable too.
+    var value = !reference.hasPrefix("#") && textures[reference] != nil ? "#" + reference : reference
     var visited = Set<String>()
     while value.hasPrefix("#") {
       guard visited.insert(value).inserted, let next = textures[String(value.dropFirst())] else {
