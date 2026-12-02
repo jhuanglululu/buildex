@@ -27,6 +27,13 @@ struct MobDrawing {
 
 /// What a mob type's drawing function is given.
 struct MobContext {
+  /// The whole number under `key` in the look data, 0 when it is missing or not a number an
+  /// `Int` can hold. Records are untrusted: this never traps, and callers check the range.
+  func whole(_ key: String) -> Int {
+    guard let number = data[key]?.number, number.isFinite else { return 0 }
+    return Int(exactly: number.rounded(.towardZero)) ?? 0
+  }
+
   let entity: RenderEntity
   let data: SNBTValue
   let assets: VanillaAssets

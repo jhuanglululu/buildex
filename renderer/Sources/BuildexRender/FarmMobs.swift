@@ -119,7 +119,7 @@ enum FarmMobs {
   // SheepRenderer, SheepWoolUndercoatLayer and SheepWoolLayer: the shorn body, the dyed
   // undercoat on adults of a colour other than white, and the dyed wool unless sheared.
   static func sheep(_ context: MobContext) throws -> MobDrawing {
-    let dye = Int(context.data["Color"]?.number ?? 0)
+    let dye = context.whole("Color")
     let color = woolColor(dye)
     var drawing = MobDrawing(pose: headPose(context))
     if context.baby {
@@ -202,7 +202,7 @@ enum FarmMobs {
   // HorseRenderer and HorseMarkingLayer: the coat colour and markings packed in `Variant`
   // (colour in the low byte, markings in the next), body armour and the saddle.
   static func horse(_ context: MobContext) throws -> MobDrawing {
-    let variant = Int(context.data["Variant"]?.number ?? 0)
+    let variant = context.whole("Variant")
     let coats = ["white", "creamy", "chestnut", "brown", "black", "gray", "darkbrown"]
     let markings = [nil, "white", "whitefield", "whitedots", "blackdots"]
     let coat = coats[(0..<coats.count).contains(variant & 255) ? variant & 255 : 0]
@@ -282,7 +282,7 @@ enum FarmMobs {
       0: "brown", 1: "white", 2: "black", 3: "white_splotched", 4: "gold", 5: "salt",
       99: "caerbannog",
     ]
-    let type = types[Int(context.data["RabbitType"]?.number ?? 0)] ?? "brown"
+    let type = types[context.whole("RabbitType")] ?? "brown"
     return MobDrawing(
       pose: headPose(context),
       layers: [
@@ -298,7 +298,7 @@ enum FarmMobs {
   // llama's own blanket.
   static func llama(_ context: MobContext) throws -> MobDrawing {
     let variants = ["creamy", "white", "brown", "gray"]
-    let index = Int(context.data["Variant"]?.number ?? 0)
+    let index = context.whole("Variant")
     let variant = variants[(0..<variants.count).contains(index) ? index : 0]
     var pose = headPose(context)
     if context.baby || context.data["ChestedHorse"]?.flag != true {
