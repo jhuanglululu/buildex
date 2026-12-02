@@ -16,6 +16,12 @@ struct MobDrawing {
     var glint = false
     /// Whether it is equipment, which an invisible mob still shows.
     var equipment = false
+    /// Whether it is lit full bright whatever the light where it is (eyes, glowing spots).
+    var emissive = false
+    /// Whether an invisible mob still shows it, as the game's eyes layers.
+    var alwaysVisible = false
+    /// The layer's opacity, for translucent layers the game blends at less than full strength.
+    var opacity: Float = 1
   }
 
   /// The pose every layer's model is drawn in.
@@ -106,18 +112,19 @@ struct MobContext {
 enum MobModels {
   /// The function drawing each mob type the renderer draws, by type without `minecraft:`.
   static let drawings: [String: (MobContext) throws -> MobDrawing] = FarmMobs.drawings
+    .merging(MonsterMobs.drawings) { first, _ in first }
 
   /// The 26.3 mob types that have no model yet. They are left out of pictures and named among
   /// the unsupported things. Each group of models removes its types from this list.
   static let notYetModelled = [
-    "allay", "armadillo", "axolotl", "bat", "bee", "blaze", "bogged", "breeze", "camel_husk",
-    "cat", "cave_spider", "cod", "copper_golem", "creaking", "creeper", "dolphin", "drowned",
-    "elder_guardian", "ender_dragon", "enderman", "endermite", "evoker", "fox", "frog", "ghast",
-    "giant", "glow_squid", "guardian", "happy_ghast", "hoglin", "husk", "illusioner",
-    "iron_golem", "magma_cube", "nautilus", "ocelot", "panda", "parched", "parrot", "phantom",
+    "allay", "armadillo", "axolotl", "bat", "bee", "blaze", "bogged", "camel_husk",
+    "cat", "cod", "copper_golem", "dolphin", "drowned",
+    "ender_dragon", "enderman", "endermite", "evoker", "fox", "frog", "ghast",
+    "giant", "glow_squid", "happy_ghast", "hoglin", "husk", "illusioner",
+    "iron_golem", "magma_cube", "nautilus", "ocelot", "panda", "parched", "parrot",
     "piglin", "piglin_brute", "pillager", "polar_bear", "pufferfish", "ravager", "salmon",
     "shulker", "silverfish", "skeleton", "skeleton_horse", "slime", "sniffer", "snow_golem",
-    "spider", "squid", "stray", "strider", "sulfur_cube", "tadpole", "tropical_fish", "turtle",
+    "squid", "stray", "strider", "sulfur_cube", "tadpole", "tropical_fish", "turtle",
     "vex", "villager", "vindicator", "wandering_trader", "warden", "witch", "wither",
     "wither_skeleton", "wolf", "zoglin", "zombie", "zombie_horse", "zombie_nautilus",
     "zombie_villager", "zombified_piglin",
@@ -157,13 +164,15 @@ enum MobModels {
     guard let draw = drawings[context.type] else { return [] }
     let drawing = try draw(context)
     var result: [BakedBlockQuad] = []
-    for layer in drawing.layers where layer.equipment || !context.invisible {
+    for layer in drawing.layers where layer.equipment || layer.alwaysVisible || !context.invisible {
       _ = try assets.texture(layer.texture)
       for var quad in layer.model.quads(texture: layer.texture, pose: drawing.pose) {
         quad.color = layer.color
         quad.renderingOrder = layer.order
         quad.translucent = layer.translucent
         quad.glint = layer.glint
+        quad.emissive = layer.emissive
+        quad.opacity = layer.opacity
         // Equipment and translucent layers are drawn without culling, as their render types.
         quad.doubleSided = layer.equipment || layer.translucent
         result.append(quad)
