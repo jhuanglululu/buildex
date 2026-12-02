@@ -118,12 +118,12 @@ enum MobModels {
   /// the unsupported things. Each group of models removes its types from this list.
   static let notYetModelled = [
     "allay", "armadillo", "axolotl", "bat", "bee", "bogged", "camel_husk",
-    "cat", "cod", "copper_golem", "dolphin", "drowned",
+    "cat", "cod", "dolphin", "drowned",
     "ender_dragon", "enderman", "evoker", "fox", "frog",
     "giant", "glow_squid", "husk", "illusioner",
-    "iron_golem", "nautilus", "ocelot", "panda", "parched", "parrot",
+    "nautilus", "ocelot", "panda", "parched", "parrot",
     "piglin", "piglin_brute", "pillager", "polar_bear", "pufferfish", "ravager", "salmon",
-    "skeleton", "skeleton_horse", "sniffer", "snow_golem",
+    "skeleton", "skeleton_horse", "sniffer",
     "squid", "stray", "tadpole", "tropical_fish", "turtle",
     "vex", "villager", "vindicator", "wandering_trader", "warden", "witch", "wither",
     "wither_skeleton", "wolf", "zombie", "zombie_horse", "zombie_nautilus",

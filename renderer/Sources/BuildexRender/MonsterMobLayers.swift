@@ -4,7 +4,7 @@
 // BREEZE_WIND BREEZE_EYES SILVERFISH ENDERMITE SLIME SLIME_OUTER MAGMA_CUBE SULFUR_CUBE
 // SULFUR_CUBE_INNER SULFUR_CUBE_SMALL SULFUR_CUBE_SMALL_INNER SHULKER BLAZE GHAST HAPPY_GHAST
 // HAPPY_GHAST_BABY HAPPY_GHAST_HARNESS HAPPY_GHAST_BABY_HARNESS HOGLIN HOGLIN_BABY ZOGLIN
-// ZOGLIN_BABY STRIDER STRIDER_SADDLE STRIDER_BABY
+// ZOGLIN_BABY STRIDER STRIDER_SADDLE STRIDER_BABY IRON_GOLEM SNOW_GOLEM COPPER_GOLEM
 
 extension MobLayers {
   /// ModelLayers.CREEPER
@@ -1300,6 +1300,100 @@ extension MobLayers {
       MobPart("right_leg", at: [-1.5, 20, 0],
         cubes: [
           MobCube(uv: [0, 24], from: [-1, 0, -1], size: [2, 4, 2]),
+        ]),
+    ])
+
+  /// ModelLayers.IRON_GOLEM
+  static let ironGolem = MobModel(
+    texture: [128, 128],
+    parts: [
+      MobPart("body", at: [0, -7, 0],
+        cubes: [
+          MobCube(uv: [0, 40], from: [-9, -2, -6], size: [18, 12, 11]),
+          MobCube(uv: [0, 70], from: [-4.5, 10, -3], size: [9, 5, 6], grow: 0.5),
+        ]),
+      MobPart("head", at: [0, -7, -2],
+        cubes: [
+          MobCube(uv: [0, 0], from: [-4, -12, -5.5], size: [8, 10, 8]),
+          MobCube(uv: [24, 0], from: [-1, -5, -7.5], size: [2, 4, 2]),
+        ]),
+      MobPart("left_arm", at: [0, -7, 0],
+        cubes: [
+          MobCube(uv: [60, 58], from: [9, -2.5, -3], size: [4, 30, 6]),
+        ]),
+      MobPart("left_leg", at: [5, 11, 0],
+        cubes: [
+          MobCube(uv: [60, 0], from: [-3.5, -3, -3], size: [6, 16, 5], mirror: true),
+        ]),
+      MobPart("right_arm", at: [0, -7, 0],
+        cubes: [
+          MobCube(uv: [60, 21], from: [-13, -2.5, -3], size: [4, 30, 6]),
+        ]),
+      MobPart("right_leg", at: [-4, 11, 0],
+        cubes: [
+          MobCube(uv: [37, 0], from: [-3.5, -3, -3], size: [6, 16, 5]),
+        ]),
+    ])
+
+  /// ModelLayers.SNOW_GOLEM
+  static let snowGolem = MobModel(
+    texture: [64, 64],
+    parts: [
+      MobPart("head", at: [0, 4, 0],
+        cubes: [
+          MobCube(uv: [0, 0], from: [-4, -8, -4], size: [8, 8, 8], grow: -0.5),
+        ]),
+      MobPart("left_arm", at: [5, 6, 1], turn: [0, 0, 1],
+        cubes: [
+          MobCube(uv: [32, 0], from: [-1, 0, -1], size: [12, 2, 2], grow: -0.5),
+        ]),
+      MobPart("lower_body", at: [0, 24, 0],
+        cubes: [
+          MobCube(uv: [0, 36], from: [-6, -12, -6], size: [12, 12, 12], grow: -0.5),
+        ]),
+      MobPart("right_arm", at: [-5, 6, -1], turn: [0, 3.1415927, -1],
+        cubes: [
+          MobCube(uv: [32, 0], from: [-1, 0, -1], size: [12, 2, 2], grow: -0.5),
+        ]),
+      MobPart("upper_body", at: [0, 13, 0],
+        cubes: [
+          MobCube(uv: [0, 16], from: [-5, -10, -5], size: [10, 10, 10], grow: -0.5),
+        ]),
+    ])
+
+  /// ModelLayers.COPPER_GOLEM
+  static let copperGolem = MobModel(
+    texture: [64, 64],
+    root: MobPart("root", at: [0, 24, 0]),
+    parts: [
+      MobPart("body", at: [0, -5, 0],
+        cubes: [
+          MobCube(uv: [0, 15], from: [-4, -6, -3], size: [8, 6, 6]),
+        ],
+        children: [
+          MobPart("head", at: [0, -6, 0],
+            cubes: [
+              MobCube(uv: [0, 0], from: [-4, -5, -5], size: [8, 5, 10], grow: 0.015),
+              MobCube(uv: [56, 0], from: [-1, -2, -6], size: [2, 3, 2]),
+              MobCube(uv: [37, 8], from: [-1, -9, -1], size: [2, 4, 2], grow: -0.015),
+              MobCube(uv: [37, 0], from: [-2, -13, -2], size: [4, 4, 4], grow: -0.015),
+            ]),
+          MobPart("left_arm", at: [4, -6, 0],
+            cubes: [
+              MobCube(uv: [50, 16], from: [0, -1, -2], size: [3, 10, 4]),
+            ]),
+          MobPart("right_arm", at: [-4, -6, 0],
+            cubes: [
+              MobCube(uv: [36, 16], from: [-3, -1, -2], size: [3, 10, 4]),
+            ]),
+        ]),
+      MobPart("left_leg", at: [0, -5, 0],
+        cubes: [
+          MobCube(uv: [16, 27], from: [0, 0, -2], size: [4, 5, 4]),
+        ]),
+      MobPart("right_leg", at: [0, -5, 0],
+        cubes: [
+          MobCube(uv: [0, 27], from: [-4, 0, -2], size: [4, 5, 4]),
         ]),
     ])
 }

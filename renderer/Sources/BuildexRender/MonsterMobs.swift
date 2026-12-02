@@ -11,7 +11,8 @@ enum MonsterMobs {
     "silverfish": silverfish, "endermite": endermite, "slime": slime, "magma_cube": magmaCube,
     "sulfur_cube": sulfurCube, "shulker": shulker,
     "blaze": blaze, "ghast": ghast, "happy_ghast": happyGhast, "hoglin": hoglin, "zoglin": hoglin,
-    "strider": strider,
+    "strider": strider, "iron_golem": ironGolem, "snow_golem": snowGolem,
+    "copper_golem": copperGolem,
   ]
 
   /// The look turning the part named `part`, as most models turn their head.
@@ -469,6 +470,142 @@ enum MonsterMobs {
       drawing.layers += try context.equipmentLayers(
         saddle.asset, appearance: saddle.appearance, layerType: "strider_saddle",
         model: MobLayers.striderSaddle)
+    }
+    return drawing
+  }
+
+  // IronGolemRenderer and IronGolemCrackinessLayer: the head turned by the look, arms and legs
+  // straight; cracks by `Health` out of 100 (Crackiness.GOLEM: below 3/4 low, below 1/2 medium,
+  // below 1/4 high). The poppy it offers villagers is not drawn (the record does not say when).
+  static func ironGolem(_ context: MobContext) throws -> MobDrawing {
+    var drawing = MobDrawing(
+      pose: headPose(context),
+      layers: [
+        .init(
+          model: MobLayers.ironGolem, texture: MobContext.texture("entity/iron_golem/iron_golem"))
+      ])
+    let health = min(max(context.data["Health"]?.number ?? 100, 0), 100) / 100
+    let crack = health < 0.25 ? "high" : health < 0.5 ? "medium" : health < 0.75 ? "low" : nil
+    if let crack {
+      drawing.layers.append(
+        .init(
+          model: MobLayers.ironGolem,
+          texture: MobContext.texture("entity/iron_golem/iron_golem_crackiness_\(crack)"),
+          order: 1))
+    }
+    return drawing
+  }
+
+  // SnowGolemRenderer and SnowGolemHeadLayer: the head turned by the look, the upper body and
+  // arms by a quarter of its yaw; the carved pumpkin on the head unless `Pumpkin` is false.
+  static func snowGolem(_ context: MobContext) throws -> MobDrawing {
+    var pose = headPose(context)
+    let turn = context.headYaw * .pi / 180 * 0.25
+    pose.turn["upper_body"] = [0, turn, 0]
+    pose.turn["left_arm"] = [0, turn, 1]
+    pose.turn["right_arm"] = [0, turn + .pi, -1]
+    pose.at["left_arm"] = [cos(turn) * 5, 6, -sin(turn) * 5]
+    pose.at["right_arm"] = [-cos(turn) * 5, 6, sin(turn) * 5]
+    var drawing = MobDrawing(
+      pose: pose,
+      layers: [
+        .init(
+          model: MobLayers.snowGolem, texture: MobContext.texture("entity/snow_golem/snow_golem"))
+      ])
+    if context.data["Pumpkin"].map(\.flag) ?? true,
+      let head = MobLayers.snowGolem.transform(of: "head", pose: pose)
+    {
+      let place =
+        head * scaling(SIMD3(repeating: 16)) * translation([0, -0.34375, 0])
+        * rotation(.pi, [0, 1, 0]) * scaling([0.625, -0.625, -0.625])
+        * translation([-0.5, -0.5, -0.5])
+      drawing.extra = try ItemEntityModel.block(
+        "minecraft:carved_pumpkin[facing=north]", assets: context.assets
+      ).transformed { MobModel.apply(place, $0) }
+    }
+    return drawing
+  }
+
+  // CopperGolemRenderer: the texture and eyes of `weather_state` (the eyes full bright), the
+  // head turned by the look; the items in its hands, with the arms raised to hold them as the
+  // model raises them; a block on its antenna (the `SADDLE` slot) and a head or item in the
+  // `HEAD` slot.
+  static func copperGolem(_ context: MobContext) throws -> MobDrawing {
+    let state = (context.data["weather_state"]?.text ?? "").replacingOccurrences(
+      of: "minecraft:", with: "")
+    let suffix = ["exposed", "weathered", "oxidized"].contains(state) ? "_" + state : ""
+    var pose = headPose(context)
+    let hands = ["HAND", "OFF_HAND"].filter { context.entity.equipment[$0] != nil }
+    if !hands.isEmpty {
+      // CopperGolemModel.poseHeldItemArmsIfStill, from arms hanging straight.
+      pose.turn["right_arm"] = [-0.87266463, -0.1134464, -0.064577185]
+      pose.turn["left_arm"] = [-0.87266463, 0.1134464, 0.064577185]
+    }
+    let model = MobLayers.copperGolem
+    var drawing = MobDrawing(
+      pose: pose,
+      layers: [
+        .init(
+          model: model,
+          texture: MobContext.texture("entity/copper_golem/copper_golem\(suffix)")),
+        .init(
+          model: model,
+          texture: MobContext.texture("entity/copper_golem/copper_golem_eyes\(suffix)"),
+          order: 1, emissive: true),
+      ])
+    let pixels = scaling(SIMD3(repeating: 16))
+    let leftHanded = context.entity.mainArm == "LEFT"
+    for slot in hands {
+      guard let item = context.entity.equipment[slot] else { continue }
+      let left = (slot == "HAND") == leftHanded
+      guard let arm = model.transform(of: left ? "left_arm" : "right_arm", pose: pose) else {
+        continue
+      }
+      // translateToHand in the idle state, then ItemInHandLayer.
+      let place =
+        arm * pixels * rotation((left ? 90 : -90) * .pi / 180, [0, 1, 0])
+        * translation([0, 0, 0.125]) * rotation(-.pi / 2, [1, 0, 0]) * rotation(.pi, [0, 1, 0])
+        * translation([(left ? -1 : 1) / 16.0, 2 / 16.0, -10 / 16.0])
+      drawing.extra += try ItemEntityModel.item(
+        item, assets: context.assets,
+        context: left ? "thirdperson_lefthand" : "thirdperson_righthand",
+        skin: context.assets.skins[context.entity.id + ":" + slot],
+        appearance: context.entity.equipmentAppearance?[slot]
+      ).transformed { MobModel.apply(place, $0) }
+    }
+    guard let head = model.transform(of: "head", pose: pose) else { return drawing }
+    if let item = context.entity.equipment["SADDLE"],
+      let quads = swallowedBlock(item, assets: context.assets), !quads.isEmpty
+    {
+      // BlockDecorationLayer: 1.75 blocks above the head, the block upside down about its
+      // middle with its bottom centre there.
+      let place =
+        head * pixels * translation([0, -1.75, 0]) * translation([-0.5, 0, -0.5])
+        * translation([0.5, 0.5, 0.5]) * rotation(.pi, [0, 0, 1])
+        * translation([-0.5, -0.5, -0.5])
+      drawing.extra += quads.transformed { MobModel.apply(place, $0) }
+    }
+    if let item = context.entity.equipment["HEAD"] {
+      // CustomHeadLayer with CopperGolemModel.translateToHead: 0.125 down, 1.0625 times.
+      let onHead = head * pixels * translation([0, 0.125, 0]) * scaling(SIMD3(repeating: 1.0625))
+      let skin = context.assets.skins[context.entity.id + ":HEAD"]
+      if SpecialBlockModels.isSkull(item) {
+        let place =
+          onHead * scaling(SIMD3(repeating: 1.1875)) * scaling([-1, -1, 1])
+          * translation([-0.5, 0, -0.5])
+        drawing.extra += try SpecialBlockModels.quads(
+          block: Block(x: 0, y: 0, z: 0, material: "stone", rawState: item), snbt: nil,
+          assets: context.assets, skin: skin
+        ).transformed { MobModel.apply(place, $0) }
+      } else {
+        let place =
+          onHead * translation([0, -0.25, 0]) * rotation(.pi, [0, 1, 0])
+          * scaling([0.625, -0.625, -0.625])
+        drawing.extra += try ItemEntityModel.item(
+          item, assets: context.assets, context: "head", skin: skin,
+          appearance: context.entity.equipmentAppearance?["HEAD"]
+        ).transformed { MobModel.apply(place, $0) }
+      }
     }
     return drawing
   }
