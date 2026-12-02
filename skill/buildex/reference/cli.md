@@ -63,12 +63,18 @@ tower-taller  taller  7x9x7  2 sections (1 new)
 ```
 
 - Capture names are 1 to 64 of `a-z`, `0-9`, `_`, `-`, starting with a letter or digit, and not `list` or `remove`.
-- Entities in a capture always come from `main`, also for a worktree capture.
+- Entities in a capture come from `main`. A `main` capture holds every mob in the box. A worktree capture holds no mobs, and leaves out an entity when the worktree changed a block its bounding box touches or the block that holds it up.
+- A capture taken before mobs were recorded holds none; capture again to see them.
 - `capture list` shows each capture's branch, box and time. `capture remove` deletes captures and the stored sections no remaining capture uses.
 
 ## picture
 
 - `--eye` takes absolute world coordinates, decimals allowed. A pitch steeper than 89.9 is drawn at 89.9.
+- `--time` and `--show` change only the picture; one capture can be drawn at several times and with several selections.
+- `--show LIST` is ids and sets separated by commas, applied left to right starting from nothing; a leading `-` removes. Write a list that starts with `-` as `--show=-sky`. Ids: `blocks`, `sky`, `labels`, one per entity type (`zombie`, `item_frame`, `player`) and one per particle type (`flame`, `campfire_cosy_smoke`). Sets: `default` (every id), `entities`, `players`, `mobs`, `hostile`, `passive`, `particles`. A name that is neither is an error that lists close names.
+- Without `blocks`, entities keep the light the blocks give them. Without `sky` the background is the horizon's colour. A label is drawn only when `labels` and its player's type are both selected. A rider whose vehicle is hidden stays at its seat.
+- A particle type that is not selected is still worked out, so what it spawns is still drawn: `default,-dripping_water` keeps the splashes.
+- Mobs are drawn standing still, turned as captured, with armour, held items, saddles and riders. Invisible mobs show only their equipment.
 - Players, and mannequins whose custom name is always shown, get a name label above the head.
 - Skins come from texture data only. A player, mannequin or player head whose profile has a name and no texture is drawn with the default skin, and so is any skin whose download failed (a warning is printed and the picture is still rendered).
 - The renderer is found through `BUILDEX_RENDER`, then `buildex-render` on PATH, then `renderer/.build/release/` and `renderer/.build/debug/` of the checkout the package was loaded from.

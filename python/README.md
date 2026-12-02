@@ -48,7 +48,9 @@ frame; `run` fetches the list once when it starts.
 rendering it downloads the player skins the captures need from `textures.minecraft.net` into
 `.buildex/skins/` (`--no-skins` skips this). `--eye X Y Z --yaw DEG --pitch DEG` takes the angles
 `buildex players` prints, in place of `--look-at`. `--out DIR` writes the pictures to `DIR`
-instead of `.buildex/pictures/`.
+instead of `.buildex/pictures/`. `--time TIME` lights the picture for a time of day (`noon` by
+default, never the server's time), and `--show LIST` chooses what is drawn (blocks, sky, labels,
+entity types, particle types and sets of them; `buildex picture --list` prints them all).
 `assets extract` copies the renderer's vanilla files out of the client jar
 into `~/Library/Application Support/buildex/assets/<version>/`, then has `buildex-render
 face-colors` write `face-colors.json` there (also when the assets were already extracted and the
