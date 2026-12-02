@@ -67,15 +67,33 @@ The ids:
 - `blocks`: the blocks of the capture, with their block entities and beacon beams.
 - `sky`: the sky, sun, moon and stars. Without it the background is one flat colour: the sky's colour at the horizon for `--time`.
 - `labels`: the name labels above players and mannequins. A label is drawn only when its player or mannequin is drawn too.
-- one id per entity type the renderer draws, the game's entity id without `minecraft:`: `player`, `mannequin`, `armor_stand`, `item_frame`, `glow_item_frame`, `painting`, `block_display`, `item_display`, `text_display`, `end_crystal`, `cushion`, every boat, chest boat, raft and chest raft (`oak_boat`, `bamboo_chest_raft` and so on), and every minecart (`minecart`, `chest_minecart`, `hopper_minecart` and so on). An entity whose type is not an id is not drawn.
+- one id per entity type the renderer draws, the game's entity id without `minecraft:`: `player`, `mannequin`, `armor_stand`, `item_frame`, `glow_item_frame`, `painting`, `block_display`, `item_display`, `text_display`, `end_crystal`, `cushion`, every boat, chest boat, raft and chest raft (`oak_boat`, `bamboo_chest_raft` and so on), every minecart (`minecart`, `chest_minecart`, `hopper_minecart` and so on), and every mob type that has a model (see Mobs below). An entity whose type is not an id is not drawn.
 
-The sets: `default` holds every id, `entities` every entity type, `players` `player` and `mannequin`. `--list` prints them all.
+The sets: `default` holds every id, `entities` every entity type, `players` `player` and `mannequin`, `mobs` every mob type with a model, `hostile` those of them the game counts as monsters (its `monster` mob category) and `passive` the other mobs. A set can be empty while no mob of its kind has a model. `--list` prints them all.
 
 A name that is neither an id nor a set is an error (exit status 2) that names the ids and sets close to it, unless a later entry removes it: `default,-zombie` is accepted.
 
 The selection changes what is drawn, not what is worked out. Without `blocks`, entities keep the light the blocks give them, and the picture is framed by the manifest's box as before. Each entity is drawn at its captured position, so a player riding a boat that is not drawn stays where it sat, in its riding pose.
 
 The library takes the selection per picture (`CapturePictures.picture(_:camera:width:height:time:show:)`). Pictures of one capture with different selections share its section meshes: only its entities are meshed again when the blocks or entity types selected change.
+
+## Mobs
+
+A mob is drawn from a model of its type, standing still at its captured position: the body turned to `bodyYaw`, the head turned by `yaw` less `bodyYaw` and pitched by `pitch` where the game's model turns the head, and within the limits the model sets (a horse's head turns at most 20° either way, a camel's 30°). Walking, eating, sitting and every other animation are not drawn; `pose` is ignored for mobs.
+
+The models are the game's own: the parts, cubes, pivots, rotations and texture coordinates of Minecraft 26.3's model layers, printed from the client jar by `Tools/MobLayerDump.java` into `Sources/BuildexRender/MobLayers.swift`. The textures come from the assets folder. The choices the game makes when it draws a mob are ported from its renderers:
+
+- A baby (`baby` true) is drawn with the game's baby model and baby texture, which in 26.3 are separate models, not the adult made smaller.
+- The texture follows the look data in `snbt`: the `variant` of cows, pigs and chickens (warm and cold cows, cold pigs and cold chickens also have their own models), a mooshroom's `Type`, a sheep's `Color` and `Sheared`, a horse's `Variant` (coat colour and markings), a rabbit's `RabbitType`, a llama's `Variant`, a goat's `HasLeftHorn` and `HasRightHorn`, and `ChestedHorse` for the chests of donkeys, mules and llamas. A value the game does not have is drawn as the type's default.
+- Sheep wool is dyed with the sheep's colour; an adult of any colour but white also has the dyed undercoat, which is all a sheared one shows. Adult mooshrooms carry three mushrooms of their colour.
+- Equipment in the `SADDLE` and `BODY` slots is drawn from the game's equipment assets: saddles on pigs, horses, donkeys, mules and camels, horse armour (leather armour in its dye colour), and llama carpets. A trader llama without a carpet wears its own blanket. Babies show no saddle, armour or carpet. The reins of a saddle are drawn only while something rides the mob (`passengers` not empty).
+- An invisible mob (`invisible` true) is not drawn, but its saddle, armour and carpet are, as in the game.
+- A rider is drawn at its captured position, which is its seat, in its riding pose; a player riding a horse sits on the saddle. Hiding the vehicle with `--show` leaves the rider where it sat.
+- A mob type of Minecraft 26.3 that has no model yet is not an id, is left out of the picture, and is named among the unsupported things (`<type>: no model yet`). The types without a model are listed in `MobModels.notYetModelled`.
+
+The mobs with models: cow, mooshroom, pig, sheep, chicken, horse, donkey, mule, goat, rabbit, llama, trader llama and camel.
+
+Differences from the game: rabbits named Toast and sheep named jeb_ look like any other (the record has no mob names); horse markings under armour lose their partly transparent pixels (each pixel is drawn or not); every mob is drawn at the size of its type (the record has no scale attribute).
 
 ## Skins
 
@@ -116,4 +134,4 @@ Mojang's assets are not part of this repository. A capture of another Minecraft 
 
 ## Development scenes
 
-`buildex-render dev-scene NAME... --sections DIR --out DIR` writes the manifest and section files of a scene built in code (`blocks`, `shapes`, `details`; `room`, `shade` and `lamp` for light; `terrain`, 10 × 8 × 10 sections of hills, sea and a lit tunnel, for timing; `players`, named players, mannequins and heads with made-up skin URLs, for skins and labels), so pictures can be taken without a server. Their render properties approximate the server's. It is a developer command, not part of the interface.
+`buildex-render dev-scene NAME... --sections DIR --out DIR` writes the manifest and section files of a scene built in code (`blocks`, `shapes`, `details`; `room`, `shade` and `lamp` for light; `terrain`, 10 × 8 × 10 sections of hills, sea and a lit tunnel, for timing; `players`, named players, mannequins and heads with made-up skin URLs, for skins and labels; `farm`, every farm animal with a model in its variants, babies, equipment and riders), so pictures can be taken without a server. Their render properties approximate the server's. It is a developer command, not part of the interface.
