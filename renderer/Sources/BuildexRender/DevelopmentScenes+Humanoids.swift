@@ -263,6 +263,50 @@ extension DevelopmentScenes {
     mobs.append(mob(next(), "allay", x: 38.5, z: 17.5, extra: worn(["HAND": "minecraft:cookie"])))
     mobs.append(
       mob(next(), "allay", x: 40.0, z: 17.5, head: -40, extra: worn(["HAND": "minecraft:diamond"])))
+    // Row 5: piglins, piglin brutes, zombified piglins and endermen.
+    mobs.append(mob(next(), "piglin", x: 1.5, z: 22.5))
+    mobs.append(
+      mob(next(), "piglin", x: 3.5, z: 22.5, head: 30, extra: worn(["HAND": "minecraft:golden_sword"])))
+    var aiming = mob(
+      next(), "piglin", x: 5.5, z: 22.5,
+      extra: worn(["HAND": "minecraft:crossbow", "HEAD": "minecraft:golden_helmet"]))
+    var aimingLook = aiming["equipmentAppearance"] as! [String: [String: Any]]
+    aimingLook["HAND"]?["chargeType"] = "arrow"
+    aiming["equipmentAppearance"] = aimingLook
+    mobs.append(aiming)
+    mobs.append(
+      mob(
+        next(), "piglin", x: 7.5, z: 22.5,
+        extra: worn(["HAND": "minecraft:crossbow", "OFF_HAND": "minecraft:gold_ingot"])))
+    var leftAdmirer = mob(
+      next(), "piglin", x: 9.5, z: 22.5,
+      extra: worn(["OFF_HAND": "minecraft:golden_apple", "CHEST": "minecraft:golden_chestplate"]))
+    leftAdmirer["mainArm"] = "LEFT"
+    mobs.append(leftAdmirer)
+    mobs.append(mob(next(), "piglin", x: 11.0, z: 22.5, baby: true))
+    mobs.append(
+      mob(next(), "piglin", x: 12.0, z: 22.5, baby: true, extra: worn(["HAND": "minecraft:golden_sword"])))
+    mobs.append(
+      mob(next(), "piglin_brute", x: 13.5, z: 22.5, extra: worn(["HAND": "minecraft:golden_axe"])))
+    mobs.append(mob(next(), "zombified_piglin", x: 15.5, z: 22.5, extra: worn(["HAND": "minecraft:golden_sword"])))
+    mobs.append(
+      mob(next(), "zombified_piglin", x: 17.0, z: 22.5, baby: true,
+        extra: worn(["HEAD": "minecraft:iron_helmet"])))
+    mobs.append(mob(next(), "zombified_piglin", x: 18.0, z: 22.5, baby: true))
+    mobs.append(mob(next(), "enderman", x: 27.5, z: 22.5))
+    mobs.append(
+      mob(
+        next(), "enderman", x: 30.0, z: 22.5, head: 35, pitch: 20,
+        snbt: "{carriedBlockState:{Name:\"minecraft:grass_block\",Properties:{snowy:\"false\"}}}"))
+    mobs.append(
+      mob(
+        next(), "enderman", x: 32.5, z: 22.5, yaw: 45,
+        snbt: "{carriedBlockState:{Name:\"minecraft:tnt\",Properties:{unstable:\"false\"}}}"))
+    var invisibleEnderman = mob(
+      next(), "enderman", x: 35.0, z: 22.5,
+      snbt: "{carriedBlockState:{Name:\"minecraft:pumpkin\"}}")
+    invisibleEnderman["invisible"] = true
+    mobs.append(invisibleEnderman)
     // The giant, at the south end.
     mobs.append(
       mob(
