@@ -20,6 +20,8 @@ struct MobDrawing {
     var emissive = false
     /// Whether an invisible mob still shows it, as the game's eyes layers.
     var showsWhenInvisible = false
+    /// The layer's opacity, for translucent layers the game blends at less than full strength.
+    var opacity: Float = 1
   }
 
   /// The pose every layer's model is drawn in.
@@ -125,15 +127,11 @@ enum MobModels {
   static let drawings: [String: (MobContext) throws -> MobDrawing] = FarmMobs.drawings
     .merging(HumanoidMobs.drawings) { first, _ in first }
     .merging(AnimalMobs.drawings) { first, _ in first }
+    .merging(MonsterMobs.drawings) { first, _ in first }
 
   /// The 26.3 mob types that have no model yet. They are left out of pictures and named among
   /// the unsupported things. Each group of models removes its types from this list.
-  static let notYetModelled = [
-    "blaze", "breeze", "cave_spider", "copper_golem", "creaking", "creeper",
-    "elder_guardian", "ender_dragon", "endermite", "ghast", "guardian", "happy_ghast",
-    "hoglin", "iron_golem", "magma_cube", "phantom", "shulker", "silverfish", "slime",
-    "snow_golem", "spider", "strider", "sulfur_cube", "warden", "wither", "zoglin",
-  ]
+  static let notYetModelled: [String] = []
 
   /// The 26.3 mob types in the game's monster category (`MobCategory.MONSTER`), drawn or not.
   static let monsters: Set<String> = [
@@ -180,6 +178,7 @@ enum MobModels {
         // The game's entity glint, as on a player's armour.
         if layer.glint { quad.glintScale = 0.16 }
         quad.emissive = layer.emissive
+        quad.opacity = layer.opacity
         // Equipment and translucent layers are drawn without culling, as their render types.
         quad.doubleSided = layer.equipment || layer.translucent
         result.append(quad)

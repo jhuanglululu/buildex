@@ -6,7 +6,7 @@ import Foundation
 public enum DevelopmentScenes {
   public static let names = [
     "blocks", "shapes", "details", "room", "shade", "lamp", "terrain", "players", "particles",
-    "farm", "humanoids", "animals",
+    "farm", "humanoids", "animals", "monsters",
   ]
 
   struct Scene {
@@ -159,6 +159,7 @@ public enum DevelopmentScenes {
     case "farm": return farmScene()
     case "humanoids": return humanoidsScene()
     case "animals": return animalsScene()
+    case "monsters": return monstersScene()
     default: return nil
     }
   }

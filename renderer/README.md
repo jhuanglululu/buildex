@@ -116,6 +116,28 @@ Differences from the game: rabbits named Toast and sheep named jeb_ look like an
 
 Differences from the game for the mobs of human shape: the record has no state for attacking, casting spells, celebrating, charging, dancing, admiring a picked-up item, screaming, being unhappy or shaking while converting, so no mob is drawn in those poses (a skeleton's bow is held down, an enderman's mouth is closed, a vex uses its normal texture, an illusioner is drawn without its copies); the idle swaying of arms, ears, wings and noses is drawn at rest; an elytra is not drawn; worn armour and items use the vanilla items' equipment assets, as the record does not name an item's `equippable` asset.
 
+### Monsters and golems
+
+The layers of these mobs are in `Sources/BuildexRender/MonsterMobLayers.swift` (printed with `--extension`), their drawing in `MonsterMobs.swift`.
+
+- Eyes and other glowing layers (spider, cave spider and phantom eyes, the breeze's eyes) are drawn full bright, so they show in the dark. As in the game, an invisible mob still shows its eyes, and an invisible breeze its wind.
+- A creeper with `powered` true wears its swirling charge layer. The game adds that layer to the colour below it; here it is blended over it at half opacity.
+- A phantom is 1 + 0.15 × `size` times as large and its whole body is pitched by `pitch`. Its wings and tail are drawn level, where the flapping passes the middle.
+- The guardian's and elder guardian's whole body turns with the head, with the spikes out and the eye in the middle, as a guardian that is not moving.
+- The breeze is drawn at the start of its idle animation; its body and wind are translucent.
+- Slimes, magma cubes and sulfur cubes are `Size` + 1 times as large (1 to 127, as the game allows), not squished. A slime has its translucent outer cube; a magma cube is drawn full bright, as the game lights it at full block light. A sulfur cube has its translucent outer and inner cubes (the small ones on a baby); a block or head in its `BODY` slot is drawn inside it in place of the inner cube.
+- A shulker has the colour of `Color` (16, the default, is the plain purple one), sits with its base on the face `AttachFace` names, opens its lid by `Peek` (0 to 100) and turns its head by the look. Silverfish and endermites are drawn straight.
+- Blazes and magma cubes are drawn full bright, as the game lights them at full block light. Ghast and happy ghast tentacles are drawn in the middle of their swing, a blaze's rods where they start circling.
+- A happy ghast wears the harness of its `BODY` slot (its body drawn slightly smaller inside it), with the goggles over its eyes while ridden and up on its forehead otherwise. A ghastling (baby) has its own model; the game's harness model for it is small enough to stay inside the body.
+- Hoglins and zoglins hold their head tilted down and turn it by the yaw only. A strider is cold (`cold`) in the purple texture, turns its whole body by the look unless ridden, and wears its saddle as an adult.
+- An iron golem shows cracks by `Health` out of 100: light below 75, medium below 50, heavy below 25. A snow golem wears its carved pumpkin unless `Pumpkin` is false; its upper body and arms turn by a quarter of the head's yaw.
+- A copper golem has the texture and full-bright eyes of its `weather_state`, holds the items of its `HAND` and `OFF_HAND` slots with its arms raised, carries the block of its `SADDLE` slot on its antenna and wears the head or item of its `HEAD` slot.
+- A warden has its glowing spots full bright and its pulsating spots at a quarter strength; its tendrils and heart are unlit. A wither is drawn twice as large and full bright, with its middle head turned by the look; at or below 150 of its 300 `Health` it wears its swirling armour, half blended; while it charges after being made (`Invul`) it is blue and smaller. The ender dragon is drawn flying straight and level at the start of a wing beat, with full-bright eyes; its head points away from its yaw, as in the game.
+
+The monsters and golems with models: creeper, spider, cave spider, phantom, guardian, elder guardian, creaking, breeze, silverfish, endermite, slime, magma cube, sulfur cube, shulker, blaze, ghast, happy ghast, hoglin, zoglin, strider, iron golem, snow golem, copper golem, warden, wither and ender dragon.
+
+Differences from the game: a creaking's eyes glow only while it is active (it has a target), which the record does not say, so they are drawn unlit; flat parts with transparent pixels (the creaking's side branches, the warden's tendrils) can show a thin line along an edge, where the picture's multisampling reads the texture just outside the part; an invisible sulfur cube hides the block or head inside it, which the game still shows; a block in a sulfur cube is in its default state (the record has no block state for items); a ghast is never drawn with its shooting face and a happy ghast never with the ropes it shows while holding leads (the record says neither); an iron golem never holds out a poppy, and a copper golem is always in its idle state, not carrying items between chests (the record does not say); a warden never sways, sniffs or roars, and its tendrils and heart never glow; the side heads of a wither always face ahead, as with no target; the wither's armour and the charged creeper's are blended over the body instead of added to it, and do not move; the ender dragon never banks, turns its neck, perches, dies or shows its crystal beam (the record has no flight history).
+
 ## Particles
 
 Pictures show the particles that blocks give off by themselves: what a player standing near them would see at one instant, with nothing acting on the blocks. They are made from the block states and block entities of the capture alone, following the game's client code for 26.3.
@@ -185,7 +207,7 @@ Mojang's assets are not part of this repository. A capture of another Minecraft 
 
 ## Development scenes
 
-`buildex-render dev-scene NAME... --sections DIR --out DIR` writes the manifest and section files of a scene built in code (`blocks`, `shapes`, `details`; `room`, `shade` and `lamp` for light; `terrain`, 10 × 8 × 10 sections of hills, sea and a lit tunnel, for timing; `players`, named players, mannequins and heads with made-up skin URLs, for skins and labels; `particles`, every block that gives off particles; `farm`, every farm animal with a model in its variants, babies, equipment and riders), so pictures can be taken without a server. Their render properties approximate the server's. It is a developer command, not part of the interface.
+`buildex-render dev-scene NAME... --sections DIR --out DIR` writes the manifest and section files of a scene built in code (`blocks`, `shapes`, `details`; `room`, `shade` and `lamp` for light; `terrain`, 10 × 8 × 10 sections of hills, sea and a lit tunnel, for timing; `players`, named players, mannequins and heads with made-up skin URLs, for skins and labels; `particles`, every block that gives off particles; `farm`, every farm animal with a model in its variants, babies, equipment and riders; `monsters`, every monster and golem with a model in its variants), so pictures can be taken without a server. Their render properties approximate the server's. It is a developer command, not part of the interface.
 
 The `humanoids` scene holds every mob of human shape with a model: villagers of each type, profession and level, babies, and the mobs with armour, worn heads, held items, carried blocks, riders and invisible ones.
 
