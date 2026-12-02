@@ -106,10 +106,13 @@ The layers of these mobs are in `Sources/BuildexRender/MonsterMobLayers.swift` (
 - The breeze is drawn at the start of its idle animation; its body and wind are translucent.
 - Slimes, magma cubes and sulfur cubes are `Size` + 1 times as large (1 to 127, as the game allows), not squished. A slime has its translucent outer cube; a magma cube is drawn full bright, as the game lights it at full block light. A sulfur cube has its translucent outer and inner cubes (the small ones on a baby); a block or head in its `BODY` slot is drawn inside it in place of the inner cube.
 - A shulker has the colour of `Color` (16, the default, is the plain purple one), sits with its base on the face `AttachFace` names, opens its lid by `Peek` (0 to 100) and turns its head by the look. Silverfish and endermites are drawn straight.
+- Blazes and magma cubes are drawn full bright, as the game lights them at full block light. Ghast and happy ghast tentacles are drawn in the middle of their swing, a blaze's rods where they start circling.
+- A happy ghast wears the harness of its `BODY` slot (its body drawn slightly smaller inside it), with the goggles over its eyes while ridden and up on its forehead otherwise. A ghastling (baby) has its own model; the game's harness model for it is small enough to stay inside the body.
+- Hoglins and zoglins hold their head tilted down and turn it by the yaw only. A strider is cold (`cold`) in the purple texture, turns its whole body by the look unless ridden, and wears its saddle as an adult.
 
-The monsters and golems with models: creeper, spider, cave spider, phantom, guardian, elder guardian, creaking, breeze, silverfish, endermite, slime, magma cube, sulfur cube and shulker.
+The monsters and golems with models: creeper, spider, cave spider, phantom, guardian, elder guardian, creaking, breeze, silverfish, endermite, slime, magma cube, sulfur cube, shulker, blaze, ghast, happy ghast, hoglin, zoglin and strider.
 
-Differences from the game: a creaking's eyes glow only while it is active (it has a target), which the record does not say, so they are drawn unlit; flat parts with transparent pixels (the creaking's side branches) can show a thin line along an edge, where the picture's multisampling reads the texture just outside the part; an invisible sulfur cube hides the block or head inside it, which the game still shows; a block in a sulfur cube is in its default state (the record has no block state for items).
+Differences from the game: a creaking's eyes glow only while it is active (it has a target), which the record does not say, so they are drawn unlit; flat parts with transparent pixels (the creaking's side branches) can show a thin line along an edge, where the picture's multisampling reads the texture just outside the part; an invisible sulfur cube hides the block or head inside it, which the game still shows; a block in a sulfur cube is in its default state (the record has no block state for items); a ghast is never drawn with its shooting face and a happy ghast never with the ropes it shows while holding leads (the record says neither).
 
 ## Skins
 
