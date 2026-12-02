@@ -165,7 +165,16 @@ struct MobModel {
     let v1 = v + size.z
     let v2 = v1 + size.y
     var result: [BakedBlockQuad] = []
+    let extent = high - low
     for face in cube.faces {
+      // A face of no area (the edge of a flat cube) draws nothing in the game.
+      let area: Float
+      switch face {
+      case .down, .up: area = extent.x * extent.z
+      case .west, .east: area = extent.z * extent.y
+      case .north, .south: area = extent.x * extent.y
+      }
+      guard area != 0 else { continue }
       let vertices: [SIMD3<Float>]
       let r: (Float, Float, Float, Float)
       switch face {
