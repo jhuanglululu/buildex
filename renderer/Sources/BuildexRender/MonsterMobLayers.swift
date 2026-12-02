@@ -2,7 +2,9 @@
 // edit. To add layers, run it again with --extension, these names and the new ones:
 // CREEPER CREEPER_ARMOR SPIDER CAVE_SPIDER PHANTOM GUARDIAN ELDER_GUARDIAN CREAKING BREEZE
 // BREEZE_WIND BREEZE_EYES SILVERFISH ENDERMITE SLIME SLIME_OUTER MAGMA_CUBE SULFUR_CUBE
-// SULFUR_CUBE_INNER SULFUR_CUBE_SMALL SULFUR_CUBE_SMALL_INNER SHULKER
+// SULFUR_CUBE_INNER SULFUR_CUBE_SMALL SULFUR_CUBE_SMALL_INNER SHULKER BLAZE GHAST HAPPY_GHAST
+// HAPPY_GHAST_BABY HAPPY_GHAST_HARNESS HAPPY_GHAST_BABY_HARNESS HOGLIN HOGLIN_BABY ZOGLIN
+// ZOGLIN_BABY STRIDER STRIDER_SADDLE STRIDER_BABY
 
 extension MobLayers {
   /// ModelLayers.CREEPER
@@ -747,6 +749,557 @@ extension MobLayers {
       MobPart("lid", at: [0, 24, 0],
         cubes: [
           MobCube(uv: [0, 0], from: [-8, -16, -8], size: [16, 12, 16]),
+        ]),
+    ])
+
+  /// ModelLayers.BLAZE
+  static let blaze = MobModel(
+    texture: [64, 32],
+    parts: [
+      MobPart("head",
+        cubes: [
+          MobCube(uv: [0, 0], from: [-4, -4, -4], size: [8, 8, 8]),
+        ]),
+      MobPart("part0", at: [9, -1, 0],
+        cubes: [
+          MobCube(uv: [0, 16], from: [0, 0, 0], size: [2, 8, 2]),
+        ]),
+      MobPart("part1", at: [1.1021821E-15, -1.1224087, 9],
+        cubes: [
+          MobCube(uv: [0, 16], from: [0, 0, 0], size: [2, 8, 2]),
+        ]),
+      MobPart("part10", at: [-4.455076, 11.34671, -2.269867],
+        cubes: [
+          MobCube(uv: [0, 16], from: [0, 0, 0], size: [2, 8, 2]),
+        ]),
+      MobPart("part11", at: [2.269867, 10.614307, -4.455076],
+        cubes: [
+          MobCube(uv: [0, 16], from: [0, 0, 0], size: [2, 8, 2]),
+        ]),
+      MobPart("part2", at: [-9, -1.4596672, 1.1021821E-15],
+        cubes: [
+          MobCube(uv: [0, 16], from: [0, 0, 0], size: [2, 8, 2]),
+        ]),
+      MobPart("part3", at: [0, -1.9292085, -9],
+        cubes: [
+          MobCube(uv: [0, 16], from: [0, 0, 0], size: [2, 8, 2]),
+        ]),
+      MobPart("part4", at: [4.9497476, 1.5839192, 4.9497476],
+        cubes: [
+          MobCube(uv: [0, 16], from: [0, 0, 0], size: [2, 8, 2]),
+        ]),
+      MobPart("part5", at: [-4.9497476, 1.1989107, 4.9497476],
+        cubes: [
+          MobCube(uv: [0, 16], from: [0, 0, 0], size: [2, 8, 2]),
+        ]),
+      MobPart("part6", at: [-4.9497476, 1.0100093, -4.9497476],
+        cubes: [
+          MobCube(uv: [0, 16], from: [0, 0, 0], size: [2, 8, 2]),
+        ]),
+      MobPart("part7", at: [4.9497476, 1.0635324, -4.9497476],
+        cubes: [
+          MobCube(uv: [0, 16], from: [0, 0, 0], size: [2, 8, 2]),
+        ]),
+      MobPart("part8", at: [4.455076, 11.960163, 2.269867],
+        cubes: [
+          MobCube(uv: [0, 16], from: [0, 0, 0], size: [2, 8, 2]),
+        ]),
+      MobPart("part9", at: [-2.269867, 11.893008, 4.455076],
+        cubes: [
+          MobCube(uv: [0, 16], from: [0, 0, 0], size: [2, 8, 2]),
+        ]),
+    ])
+
+  /// ModelLayers.GHAST
+  static let ghast = MobModel(
+    texture: [64, 32],
+    root: MobPart("root", at: [0, -84.056, 0], scale: [4.5, 4.5, 4.5]),
+    parts: [
+      MobPart("body", at: [0, 17.6, 0],
+        cubes: [
+          MobCube(uv: [0, 0], from: [-8, -8, -8], size: [16, 16, 16]),
+        ]),
+      MobPart("tentacle0", at: [-3.75, 24.6, -5],
+        cubes: [
+          MobCube(uv: [0, 0], from: [-1, 0, -1], size: [2, 8, 2]),
+        ]),
+      MobPart("tentacle1", at: [1.25, 24.6, -5],
+        cubes: [
+          MobCube(uv: [0, 0], from: [-1, 0, -1], size: [2, 13, 2]),
+        ]),
+      MobPart("tentacle2", at: [6.25, 24.6, -5],
+        cubes: [
+          MobCube(uv: [0, 0], from: [-1, 0, -1], size: [2, 9, 2]),
+        ]),
+      MobPart("tentacle3", at: [-6.25, 24.6, 0],
+        cubes: [
+          MobCube(uv: [0, 0], from: [-1, 0, -1], size: [2, 11, 2]),
+        ]),
+      MobPart("tentacle4", at: [-1.25, 24.6, 0],
+        cubes: [
+          MobCube(uv: [0, 0], from: [-1, 0, -1], size: [2, 11, 2]),
+        ]),
+      MobPart("tentacle5", at: [3.75, 24.6, 0],
+        cubes: [
+          MobCube(uv: [0, 0], from: [-1, 0, -1], size: [2, 10, 2]),
+        ]),
+      MobPart("tentacle6", at: [-3.75, 24.6, 5],
+        cubes: [
+          MobCube(uv: [0, 0], from: [-1, 0, -1], size: [2, 12, 2]),
+        ]),
+      MobPart("tentacle7", at: [1.25, 24.6, 5],
+        cubes: [
+          MobCube(uv: [0, 0], from: [-1, 0, -1], size: [2, 9, 2]),
+        ]),
+      MobPart("tentacle8", at: [6.25, 24.6, 5],
+        cubes: [
+          MobCube(uv: [0, 0], from: [-1, 0, -1], size: [2, 12, 2]),
+        ]),
+    ])
+
+  /// ModelLayers.HAPPY_GHAST
+  static let happyGhast = MobModel(
+    texture: [64, 64],
+    root: MobPart("root", at: [0, -72.048004, 0], scale: [4, 4, 4]),
+    parts: [
+      MobPart("body", at: [0, 16, 0],
+        cubes: [
+          MobCube(uv: [0, 0], from: [-8, -8, -8], size: [16, 16, 16]),
+        ],
+        children: [
+          MobPart("tentacle0", at: [-3.75, 7, -5],
+            cubes: [
+              MobCube(uv: [0, 0], from: [-1, 0, -1], size: [2, 5, 2]),
+            ]),
+          MobPart("tentacle1", at: [1.25, 7, -5],
+            cubes: [
+              MobCube(uv: [0, 0], from: [-1, 0, -1], size: [2, 7, 2]),
+            ]),
+          MobPart("tentacle2", at: [6.25, 7, -5],
+            cubes: [
+              MobCube(uv: [0, 0], from: [-1, 0, -1], size: [2, 4, 2]),
+            ]),
+          MobPart("tentacle3", at: [-6.25, 7, 0],
+            cubes: [
+              MobCube(uv: [0, 0], from: [-1, 0, -1], size: [2, 5, 2]),
+            ]),
+          MobPart("tentacle4", at: [-1.25, 7, 0],
+            cubes: [
+              MobCube(uv: [0, 0], from: [-1, 0, -1], size: [2, 5, 2]),
+            ]),
+          MobPart("tentacle5", at: [3.75, 7, 0],
+            cubes: [
+              MobCube(uv: [0, 0], from: [-1, 0, -1], size: [2, 7, 2]),
+            ]),
+          MobPart("tentacle6", at: [-3.75, 7, 5],
+            cubes: [
+              MobCube(uv: [0, 0], from: [-1, 0, -1], size: [2, 8, 2]),
+            ]),
+          MobPart("tentacle7", at: [1.25, 7, 5],
+            cubes: [
+              MobCube(uv: [0, 0], from: [-1, 0, -1], size: [2, 8, 2]),
+            ]),
+          MobPart("tentacle8", at: [6.25, 7, 5],
+            cubes: [
+              MobCube(uv: [0, 0], from: [-1, 0, -1], size: [2, 5, 2]),
+            ]),
+        ]),
+    ])
+
+  /// ModelLayers.HAPPY_GHAST_BABY
+  static let happyGhastBaby = MobModel(
+    texture: [64, 64],
+    root: MobPart("root", at: [0, 1.2008, 0], scale: [0.95, 0.95, 0.95]),
+    parts: [
+      MobPart("body", at: [0, 16, 0],
+        cubes: [
+          MobCube(uv: [0, 0], from: [-8, -8, -8], size: [16, 16, 16]),
+        ],
+        children: [
+          MobPart("inner_body", at: [0, 8, 0],
+            cubes: [
+              MobCube(uv: [0, 32], from: [-8, -16, -8], size: [16, 16, 16], grow: -0.5),
+            ]),
+          MobPart("tentacle0", at: [-3.75, 7, -5],
+            cubes: [
+              MobCube(uv: [0, 0], from: [-1, 0, -1], size: [2, 5, 2]),
+            ]),
+          MobPart("tentacle1", at: [1.25, 7, -5],
+            cubes: [
+              MobCube(uv: [0, 0], from: [-1, 0, -1], size: [2, 7, 2]),
+            ]),
+          MobPart("tentacle2", at: [6.25, 7, -5],
+            cubes: [
+              MobCube(uv: [0, 0], from: [-1, 0, -1], size: [2, 4, 2]),
+            ]),
+          MobPart("tentacle3", at: [-6.25, 7, 0],
+            cubes: [
+              MobCube(uv: [0, 0], from: [-1, 0, -1], size: [2, 5, 2]),
+            ]),
+          MobPart("tentacle4", at: [-1.25, 7, 0],
+            cubes: [
+              MobCube(uv: [0, 0], from: [-1, 0, -1], size: [2, 5, 2]),
+            ]),
+          MobPart("tentacle5", at: [3.75, 7, 0],
+            cubes: [
+              MobCube(uv: [0, 0], from: [-1, 0, -1], size: [2, 7, 2]),
+            ]),
+          MobPart("tentacle6", at: [-3.75, 7, 5],
+            cubes: [
+              MobCube(uv: [0, 0], from: [-1, 0, -1], size: [2, 8, 2]),
+            ]),
+          MobPart("tentacle7", at: [1.25, 7, 5],
+            cubes: [
+              MobCube(uv: [0, 0], from: [-1, 0, -1], size: [2, 8, 2]),
+            ]),
+          MobPart("tentacle8", at: [6.25, 7, 5],
+            cubes: [
+              MobCube(uv: [0, 0], from: [-1, 0, -1], size: [2, 5, 2]),
+            ]),
+        ]),
+    ])
+
+  /// ModelLayers.HAPPY_GHAST_HARNESS
+  static let happyGhastHarness = MobModel(
+    texture: [64, 64],
+    root: MobPart("root", at: [0, -72.048004, 0], scale: [4, 4, 4]),
+    parts: [
+      MobPart("goggles", at: [0, 14, -5.5],
+        cubes: [
+          MobCube(uv: [0, 32], from: [-8, -2.5, -2.5], size: [16, 5, 5], grow: 0.15),
+        ]),
+      MobPart("harness", at: [0, 24, 0],
+        cubes: [
+          MobCube(uv: [0, 0], from: [-8, -16, -8], size: [16, 16, 16]),
+        ]),
+    ])
+
+  /// ModelLayers.HAPPY_GHAST_BABY_HARNESS
+  static let happyGhastBabyHarness = MobModel(
+    texture: [64, 64],
+    root: MobPart("root", at: [0, 18.597391, 0], scale: [0.225625, 0.225625, 0.225625]),
+    parts: [
+      MobPart("goggles", at: [0, 14, -5.5],
+        cubes: [
+          MobCube(uv: [0, 32], from: [-8, -2.5, -2.5], size: [16, 5, 5], grow: 0.15),
+        ]),
+      MobPart("harness", at: [0, 24, 0],
+        cubes: [
+          MobCube(uv: [0, 0], from: [-8, -16, -8], size: [16, 16, 16]),
+        ]),
+    ])
+
+  /// ModelLayers.HOGLIN
+  static let hoglin = MobModel(
+    texture: [128, 64],
+    parts: [
+      MobPart("body", at: [0, 7, 0],
+        cubes: [
+          MobCube(uv: [1, 1], from: [-8, -7, -13], size: [16, 14, 26]),
+        ],
+        children: [
+          MobPart("mane", at: [0, -14, -7],
+            cubes: [
+              MobCube(uv: [90, 33], from: [0, 0, -9], size: [0, 10, 19], grow: 0.001),
+            ]),
+        ]),
+      MobPart("head", at: [0, 2, -12], turn: [0.87266463, 0, 0],
+        cubes: [
+          MobCube(uv: [61, 1], from: [-7, -3, -19], size: [14, 6, 19]),
+        ],
+        children: [
+          MobPart("left_ear", at: [6, -2, -3], turn: [0, 0, 0.6981317],
+            cubes: [
+              MobCube(uv: [1, 6], from: [0, -1, -2], size: [6, 1, 4]),
+            ]),
+          MobPart("left_horn", at: [7, 2, -12],
+            cubes: [
+              MobCube(uv: [1, 13], from: [-1, -11, -1], size: [2, 11, 2]),
+            ]),
+          MobPart("right_ear", at: [-6, -2, -3], turn: [0, 0, -0.6981317],
+            cubes: [
+              MobCube(uv: [1, 1], from: [-6, -1, -2], size: [6, 1, 4]),
+            ]),
+          MobPart("right_horn", at: [-7, 2, -12],
+            cubes: [
+              MobCube(uv: [10, 13], from: [-1, -11, -1], size: [2, 11, 2]),
+            ]),
+        ]),
+      MobPart("left_front_leg", at: [4, 10, -8.5],
+        cubes: [
+          MobCube(uv: [41, 42], from: [-3, 0, -3], size: [6, 14, 6]),
+        ]),
+      MobPart("left_hind_leg", at: [5, 13, 10],
+        cubes: [
+          MobCube(uv: [0, 45], from: [-2.5, 0, -2.5], size: [5, 11, 5]),
+        ]),
+      MobPart("right_front_leg", at: [-4, 10, -8.5],
+        cubes: [
+          MobCube(uv: [66, 42], from: [-3, 0, -3], size: [6, 14, 6]),
+        ]),
+      MobPart("right_hind_leg", at: [-5, 13, 10],
+        cubes: [
+          MobCube(uv: [21, 45], from: [-2.5, 0, -2.5], size: [5, 11, 5]),
+        ]),
+    ])
+
+  /// ModelLayers.HOGLIN_BABY
+  static let hoglinBaby = MobModel(
+    texture: [64, 64],
+    parts: [
+      MobPart("body", at: [0, 24, 0],
+        cubes: [
+          MobCube(uv: [0, 16], from: [-4, -14, -7], size: [8, 8, 14], grow: 0.02),
+          MobCube(uv: [24, 39], from: [0, -18, -8], size: [0, 6, 11], grow: 0.02),
+        ]),
+      MobPart("head", at: [0, 13, -7], turn: [0.8727, 0, 0],
+        cubes: [
+          MobCube(uv: [0, 0], from: [-5, -2.2605, -10.547], size: [10, 4, 12]),
+          MobCube(uv: [44, 29], from: [-7, -4.0981, -8.4879], size: [2, 5, 2]),
+          MobCube(uv: [52, 29], from: [5, -4.0981, -8.4879], size: [2, 5, 2]),
+        ],
+        children: [
+          MobPart("left_ear", at: [5, -1, -1.5], turn: [0, 0, 0.8727],
+            cubes: [
+              MobCube(uv: [32, 0], from: [-0.9, -0.5, -2], size: [6, 1, 4], mirror: true),
+            ]),
+          MobPart("right_ear", at: [-5, -1, -1.5], turn: [0, 0, -0.8727],
+            cubes: [
+              MobCube(uv: [32, 5], from: [-5.1, -0.5, -2], size: [6, 1, 4]),
+            ]),
+        ]),
+      MobPart("left_front_leg", at: [2.5, 18, -4.5],
+        cubes: [
+          MobCube(uv: [12, 38], from: [-1.5, 0, -1.5], size: [3, 6, 3]),
+        ]),
+      MobPart("left_hind_leg", at: [2.5, 18, 4.5],
+        cubes: [
+          MobCube(uv: [12, 47], from: [-1.5, 0, -1.5], size: [3, 6, 3]),
+        ]),
+      MobPart("right_front_leg", at: [-2.5, 18, -4.5],
+        cubes: [
+          MobCube(uv: [0, 38], from: [-1.5, 0, -1.5], size: [3, 6, 3]),
+        ]),
+      MobPart("right_hind_leg", at: [-2.5, 18, 4.5],
+        cubes: [
+          MobCube(uv: [0, 47], from: [-1.5, 0, -1.5], size: [3, 6, 3]),
+        ]),
+    ])
+
+  /// ModelLayers.ZOGLIN
+  static let zoglin = MobModel(
+    texture: [128, 64],
+    parts: [
+      MobPart("body", at: [0, 7, 0],
+        cubes: [
+          MobCube(uv: [1, 1], from: [-8, -7, -13], size: [16, 14, 26]),
+        ],
+        children: [
+          MobPart("mane", at: [0, -14, -7],
+            cubes: [
+              MobCube(uv: [90, 33], from: [0, 0, -9], size: [0, 10, 19], grow: 0.001),
+            ]),
+        ]),
+      MobPart("head", at: [0, 2, -12], turn: [0.87266463, 0, 0],
+        cubes: [
+          MobCube(uv: [61, 1], from: [-7, -3, -19], size: [14, 6, 19]),
+        ],
+        children: [
+          MobPart("left_ear", at: [6, -2, -3], turn: [0, 0, 0.6981317],
+            cubes: [
+              MobCube(uv: [1, 6], from: [0, -1, -2], size: [6, 1, 4]),
+            ]),
+          MobPart("left_horn", at: [7, 2, -12],
+            cubes: [
+              MobCube(uv: [1, 13], from: [-1, -11, -1], size: [2, 11, 2]),
+            ]),
+          MobPart("right_ear", at: [-6, -2, -3], turn: [0, 0, -0.6981317],
+            cubes: [
+              MobCube(uv: [1, 1], from: [-6, -1, -2], size: [6, 1, 4]),
+            ]),
+          MobPart("right_horn", at: [-7, 2, -12],
+            cubes: [
+              MobCube(uv: [10, 13], from: [-1, -11, -1], size: [2, 11, 2]),
+            ]),
+        ]),
+      MobPart("left_front_leg", at: [4, 10, -8.5],
+        cubes: [
+          MobCube(uv: [41, 42], from: [-3, 0, -3], size: [6, 14, 6]),
+        ]),
+      MobPart("left_hind_leg", at: [5, 13, 10],
+        cubes: [
+          MobCube(uv: [0, 45], from: [-2.5, 0, -2.5], size: [5, 11, 5]),
+        ]),
+      MobPart("right_front_leg", at: [-4, 10, -8.5],
+        cubes: [
+          MobCube(uv: [66, 42], from: [-3, 0, -3], size: [6, 14, 6]),
+        ]),
+      MobPart("right_hind_leg", at: [-5, 13, 10],
+        cubes: [
+          MobCube(uv: [21, 45], from: [-2.5, 0, -2.5], size: [5, 11, 5]),
+        ]),
+    ])
+
+  /// ModelLayers.ZOGLIN_BABY
+  static let zoglinBaby = MobModel(
+    texture: [64, 64],
+    parts: [
+      MobPart("body", at: [0, 24, 0],
+        cubes: [
+          MobCube(uv: [0, 16], from: [-4, -14, -7], size: [8, 8, 14], grow: 0.02),
+          MobCube(uv: [24, 39], from: [0, -18, -8], size: [0, 6, 11], grow: 0.02),
+        ]),
+      MobPart("head", at: [0, 13, -7], turn: [0.8727, 0, 0],
+        cubes: [
+          MobCube(uv: [0, 0], from: [-5, -2.2605, -10.547], size: [10, 4, 12]),
+          MobCube(uv: [44, 29], from: [-7, -4.0981, -8.4879], size: [2, 5, 2]),
+          MobCube(uv: [52, 29], from: [5, -4.0981, -8.4879], size: [2, 5, 2]),
+        ],
+        children: [
+          MobPart("left_ear", at: [5, -1, -1.5], turn: [0, 0, 0.8727],
+            cubes: [
+              MobCube(uv: [32, 0], from: [-0.9, -0.5, -2], size: [6, 1, 4], mirror: true),
+            ]),
+          MobPart("right_ear", at: [-5, -1, -1.5], turn: [0, 0, -0.8727],
+            cubes: [
+              MobCube(uv: [32, 5], from: [-5.1, -0.5, -2], size: [6, 1, 4]),
+            ]),
+        ]),
+      MobPart("left_front_leg", at: [2.5, 18, -4.5],
+        cubes: [
+          MobCube(uv: [12, 38], from: [-1.5, 0, -1.5], size: [3, 6, 3]),
+        ]),
+      MobPart("left_hind_leg", at: [2.5, 18, 4.5],
+        cubes: [
+          MobCube(uv: [12, 47], from: [-1.5, 0, -1.5], size: [3, 6, 3]),
+        ]),
+      MobPart("right_front_leg", at: [-2.5, 18, -4.5],
+        cubes: [
+          MobCube(uv: [0, 38], from: [-1.5, 0, -1.5], size: [3, 6, 3]),
+        ]),
+      MobPart("right_hind_leg", at: [-2.5, 18, 4.5],
+        cubes: [
+          MobCube(uv: [0, 47], from: [-1.5, 0, -1.5], size: [3, 6, 3]),
+        ]),
+    ])
+
+  /// ModelLayers.STRIDER
+  static let strider = MobModel(
+    texture: [64, 128],
+    parts: [
+      MobPart("body", at: [0, 1, 0],
+        cubes: [
+          MobCube(uv: [0, 0], from: [-8, -6, -8], size: [16, 14, 16]),
+        ],
+        children: [
+          MobPart("left_bottom_bristle", at: [8, 3, -8], turn: [0, 0, 1.2217305],
+            cubes: [
+              MobCube(uv: [16, 65], from: [0, 0, 0], size: [12, 0, 16]),
+            ]),
+          MobPart("left_middle_bristle", at: [8, -2, -8], turn: [0, 0, 1.134464],
+            cubes: [
+              MobCube(uv: [16, 49], from: [0, 0, 0], size: [12, 0, 16]),
+            ]),
+          MobPart("left_top_bristle", at: [8, -6, -8], turn: [0, 0, 0.87266463],
+            cubes: [
+              MobCube(uv: [16, 33], from: [0, 0, 0], size: [12, 0, 16]),
+            ]),
+          MobPart("right_bottom_bristle", at: [-8, 4, -8], turn: [0, 0, -1.2217305],
+            cubes: [
+              MobCube(uv: [16, 65], from: [-12, 0, 0], size: [12, 0, 16], mirror: true),
+            ]),
+          MobPart("right_middle_bristle", at: [-8, -1, -8], turn: [0, 0, -1.134464],
+            cubes: [
+              MobCube(uv: [16, 49], from: [-12, 0, 0], size: [12, 0, 16], mirror: true),
+            ]),
+          MobPart("right_top_bristle", at: [-8, -5, -8], turn: [0, 0, -0.87266463],
+            cubes: [
+              MobCube(uv: [16, 33], from: [-12, 0, 0], size: [12, 0, 16], mirror: true),
+            ]),
+        ]),
+      MobPart("left_leg", at: [4, 8, 0],
+        cubes: [
+          MobCube(uv: [0, 55], from: [-2, 0, -2], size: [4, 16, 4]),
+        ]),
+      MobPart("right_leg", at: [-4, 8, 0],
+        cubes: [
+          MobCube(uv: [0, 32], from: [-2, 0, -2], size: [4, 16, 4]),
+        ]),
+    ])
+
+  /// ModelLayers.STRIDER_SADDLE
+  static let striderSaddle = MobModel(
+    texture: [64, 128],
+    parts: [
+      MobPart("body", at: [0, 1, 0],
+        cubes: [
+          MobCube(uv: [0, 0], from: [-8, -6, -8], size: [16, 14, 16]),
+        ],
+        children: [
+          MobPart("left_bottom_bristle", at: [8, 3, -8], turn: [0, 0, 1.2217305],
+            cubes: [
+              MobCube(uv: [16, 65], from: [0, 0, 0], size: [12, 0, 16]),
+            ]),
+          MobPart("left_middle_bristle", at: [8, -2, -8], turn: [0, 0, 1.134464],
+            cubes: [
+              MobCube(uv: [16, 49], from: [0, 0, 0], size: [12, 0, 16]),
+            ]),
+          MobPart("left_top_bristle", at: [8, -6, -8], turn: [0, 0, 0.87266463],
+            cubes: [
+              MobCube(uv: [16, 33], from: [0, 0, 0], size: [12, 0, 16]),
+            ]),
+          MobPart("right_bottom_bristle", at: [-8, 4, -8], turn: [0, 0, -1.2217305],
+            cubes: [
+              MobCube(uv: [16, 65], from: [-12, 0, 0], size: [12, 0, 16], mirror: true),
+            ]),
+          MobPart("right_middle_bristle", at: [-8, -1, -8], turn: [0, 0, -1.134464],
+            cubes: [
+              MobCube(uv: [16, 49], from: [-12, 0, 0], size: [12, 0, 16], mirror: true),
+            ]),
+          MobPart("right_top_bristle", at: [-8, -5, -8], turn: [0, 0, -0.87266463],
+            cubes: [
+              MobCube(uv: [16, 33], from: [-12, 0, 0], size: [12, 0, 16], mirror: true),
+            ]),
+        ]),
+      MobPart("left_leg", at: [4, 8, 0],
+        cubes: [
+          MobCube(uv: [0, 55], from: [-2, 0, -2], size: [4, 16, 4]),
+        ]),
+      MobPart("right_leg", at: [-4, 8, 0],
+        cubes: [
+          MobCube(uv: [0, 32], from: [-2, 0, -2], size: [4, 16, 4]),
+        ]),
+    ])
+
+  /// ModelLayers.STRIDER_BABY
+  static let striderBaby = MobModel(
+    texture: [32, 32],
+    parts: [
+      MobPart("body", at: [0, 16.75, 0],
+        cubes: [
+          MobCube(uv: [0, 0], from: [-3.5, -3.75, -4], size: [7, 7, 8]),
+        ],
+        children: [
+          MobPart("bristle0", at: [0, -4.25, 2],
+            cubes: [
+              MobCube(uv: [0, 21], from: [-3.5, -2.5, 0], size: [7, 3, 0]),
+            ]),
+          MobPart("bristle1", at: [0, -4.25, 0],
+            cubes: [
+              MobCube(uv: [0, 18], from: [-3.5, -2.5, 0], size: [7, 3, 0]),
+            ]),
+          MobPart("bristle2", at: [0, -4.25, -2],
+            cubes: [
+              MobCube(uv: [0, 15], from: [-3.5, -2.5, 0], size: [7, 3, 0]),
+            ]),
+        ]),
+      MobPart("left_leg", at: [1.5, 20, 0],
+        cubes: [
+          MobCube(uv: [8, 24], from: [-1, 0, -1], size: [2, 4, 2]),
+        ]),
+      MobPart("right_leg", at: [-1.5, 20, 0],
+        cubes: [
+          MobCube(uv: [0, 24], from: [-1, 0, -1], size: [2, 4, 2]),
         ]),
     ])
 }

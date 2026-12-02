@@ -10,6 +10,8 @@ enum MonsterMobs {
     "guardian": guardian, "elder_guardian": guardian, "creaking": creaking, "breeze": breeze,
     "silverfish": silverfish, "endermite": endermite, "slime": slime, "magma_cube": magmaCube,
     "sulfur_cube": sulfurCube, "shulker": shulker,
+    "blaze": blaze, "ghast": ghast, "happy_ghast": happyGhast, "hoglin": hoglin, "zoglin": hoglin,
+    "strider": strider,
   ]
 
   /// The look turning the part named `part`, as most models turn their head.
@@ -349,5 +351,125 @@ enum MonsterMobs {
     return MobDrawing(
       pose: pose,
       layers: [.init(model: placed(MobLayers.shulker, matrix), texture: MobContext.texture(texture))])
+  }
+
+  /// `model` with the part named `name` scaled by `scale`, as a model's `setupAnim` sets a
+  /// part's `xScale`, `yScale` and `zScale`.
+  static func scaling(_ model: MobModel, part name: String, by scale: SIMD3<Float>) -> MobModel {
+    func scaled(_ part: MobPart) -> MobPart {
+      var part = part
+      if part.name == name { part.scale *= scale }
+      part.children = part.children.map(scaled)
+      return part
+    }
+    var model = model
+    model.root = scaled(model.root)
+    return model
+  }
+
+  // BlazeRenderer: the head turned by the look, the rods where the game's model places them
+  // before they start to circle, lit at full block light, drawn here full bright.
+  static func blaze(_ context: MobContext) throws -> MobDrawing {
+    MobDrawing(
+      pose: headPose(context),
+      layers: [
+        .init(
+          model: MobLayers.blaze, texture: MobContext.texture("entity/blaze/blaze"),
+          emissive: true)
+      ])
+  }
+
+  /// GhastModel.animateTentacles: each tentacle swings 0.2 either side of 0.4 radians; drawn at
+  /// the middle of the swing.
+  private static func tentaclePose() -> MobPose {
+    var pose = MobPose()
+    for i in 0..<9 { pose.turn["tentacle\(i)"] = [0.4, 0, 0] }
+    return pose
+  }
+
+  // GhastRenderer: the 4.5-times model with the tentacles in the middle of their swing. The
+  // head does not turn; the shooting face is not drawn (the record does not say when a ghast
+  // charges).
+  static func ghast(_ context: MobContext) throws -> MobDrawing {
+    MobDrawing(
+      pose: tentaclePose(),
+      layers: [.init(model: MobLayers.ghast, texture: MobContext.texture("entity/ghast/ghast"))])
+  }
+
+  // HappyGhastRenderer: the adult or baby (ghastling) model, the tentacles in the middle of
+  // their swing; the harness of the `BODY` slot on both, with the body drawn at 0.9375 inside it
+  // and the goggles down over the eyes while ridden, up on the forehead otherwise. The ropes,
+  // drawn while it holds leads, are not drawn (the record does not say).
+  static func happyGhast(_ context: MobContext) throws -> MobDrawing {
+    let baby = context.baby
+    var model = baby ? MobLayers.happyGhastBaby : MobLayers.happyGhast
+    var pose = tentaclePose()
+    let harness = context.equipment("BODY")
+    if harness != nil { model = scaling(model, part: "body", by: SIMD3(repeating: 0.9375)) }
+    if context.ridden {
+      pose.turn["goggles"] = .zero
+      pose.at["goggles"] = [0, 14, -5.5]
+    } else {
+      pose.turn["goggles"] = [-0.7854, 0, 0]
+      pose.at["goggles"] = [0, 9, -5.5]
+    }
+    var drawing = MobDrawing(
+      pose: pose,
+      layers: [
+        .init(
+          model: model,
+          texture: MobContext.texture("entity/ghast/happy_ghast" + (baby ? "_baby" : "")))
+      ])
+    if let harness {
+      drawing.layers += try context.equipmentLayers(
+        harness.asset, appearance: harness.appearance, layerType: "happy_ghast_body",
+        model: baby ? MobLayers.happyGhastBabyHarness : MobLayers.happyGhastHarness)
+    }
+    return drawing
+  }
+
+  // HoglinRenderer and ZoglinRenderer: the adult or baby model and texture, the head turned by
+  // the yaw (not the pitch) and held at its 50° tilt, as when it is not attacking.
+  static func hoglin(_ context: MobContext) throws -> MobDrawing {
+    let zoglin = context.type == "zoglin"
+    let baby = context.baby
+    let model =
+      baby
+      ? (zoglin ? MobLayers.zoglinBaby : MobLayers.hoglinBaby)
+      : (zoglin ? MobLayers.zoglin : MobLayers.hoglin)
+    var pose = MobPose()
+    pose.turn["head"] = [0.87266463, context.headYaw * .pi / 180, 0]
+    let name = zoglin ? "zoglin" : "hoglin"
+    return MobDrawing(
+      pose: pose,
+      layers: [
+        .init(
+          model: model,
+          texture: MobContext.texture("entity/hoglin/\(name)" + (baby ? "_baby" : "")))
+      ])
+  }
+
+  // StriderRenderer: the adult or baby model, cold (`cold`, out of lava) or warm texture, the
+  // body (which is the head) turned by the look unless ridden, the bristles at rest; the saddle
+  // on adults.
+  static func strider(_ context: MobContext) throws -> MobDrawing {
+    let baby = context.baby
+    var pose = MobPose()
+    pose.at["body"] = baby ? [0, 17.25, 0] : [0, 2, 0]
+    if !context.ridden { pose.turn["body"] = context.look }
+    let cold = context.entity.cold == true ? "_cold" : ""
+    var drawing = MobDrawing(
+      pose: pose,
+      layers: [
+        .init(
+          model: baby ? MobLayers.striderBaby : MobLayers.strider,
+          texture: MobContext.texture("entity/strider/strider\(cold)" + (baby ? "_baby" : "")))
+      ])
+    if !baby, let saddle = context.equipment("SADDLE") {
+      drawing.layers += try context.equipmentLayers(
+        saddle.asset, appearance: saddle.appearance, layerType: "strider_saddle",
+        model: MobLayers.striderSaddle)
+    }
+    return drawing
   }
 }
