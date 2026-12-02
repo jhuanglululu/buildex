@@ -19,12 +19,14 @@ extension DevelopmentScenes {
   // 5. parrots of every variant, standing and sitting, bees (nectar, angry, stung) and bats;
   // 6. turtles (one with an egg), axolotls of every variant, tadpoles and fish of every kind,
   //    size and puff state, a tropical fish with a `Variant` the game does not have;
-  // 7. squids, glow squids, dolphins, nautiluses and zombie nautiluses, saddled and armoured.
+  // 7. squids, glow squids, dolphins, nautiluses and zombie nautiluses, saddled and armoured;
+  // 8. skeleton horses and zombie horses, saddled and armoured, and camel husks, one saddled and
+  //    ridden by a player.
   // Some heads turn and look down or up.
   static func animalsScene() -> Scene {
-    var scene = Scene(box: [0, 64, 0, 39, 68, 35])
+    var scene = Scene(box: [0, 64, 0, 39, 68, 42])
     for x in 0...39 {
-      for z in 0...35 { scene.blocks[SIMD3(x, 64, z)] = "minecraft:grass_block[snowy=false]" }
+      for z in 0...42 { scene.blocks[SIMD3(x, 64, z)] = "minecraft:grass_block[snowy=false]" }
     }
     var n = 1000
     func next() -> Int {
@@ -208,6 +210,32 @@ extension DevelopmentScenes {
       mob(
         next(), "zombie_nautilus", x: 26, z: 33.5, snbt: "{variant:\"minecraft:warm\"}",
         extra: worn(["SADDLE": "minecraft:saddle", "BODY": "minecraft:iron_nautilus_armor"])))
+    // Row 8: the undead mounts.
+    mobs.append(mob(next(), "skeleton_horse", x: 2.5, z: 39.5, head: 20, pitch: 20))
+    mobs.append(
+      mob(
+        next(), "skeleton_horse", x: 5.5, z: 39.5,
+        extra: worn(["SADDLE": "minecraft:saddle", "BODY": "minecraft:diamond_horse_armor"])))
+    mobs.append(mob(next(), "skeleton_horse", x: 8, z: 39.5, baby: true))
+    mobs.append(mob(next(), "zombie_horse", x: 11, z: 39.5))
+    mobs.append(
+      mob(
+        next(), "zombie_horse", x: 14, z: 39.5, yaw: 30,
+        extra: worn(["SADDLE": "minecraft:saddle", "BODY": "minecraft:golden_horse_armor"])))
+    mobs.append(mob(next(), "zombie_horse", x: 16.5, z: 39.5, baby: true))
+    mobs.append(mob(next(), "camel_husk", x: 20, z: 39.5, head: 20, pitch: 20))
+    let husk = next()
+    let huskRider = next()
+    mobs.append(
+      mob(
+        husk, "camel_husk", x: 24, z: 39.5, extra: worn(["SADDLE": "minecraft:saddle"])
+          .merging(["passengers": [mobID(huskRider)]]) { _, new in new }))
+    mobs.append([
+      "id": mobID(huskRider), "type": "minecraft:player", "name": "Husk_rider", "x": 24.0,
+      "y": 66.4, "z": 40.0, "yaw": 0, "pitch": 0, "bodyYaw": 0, "pose": "STANDING",
+      "snbt": "{}", "textures": [String](), "equipment": [String: String](), "riding": true,
+      "vehicle": mobID(husk), "mainArm": "RIGHT",
+    ])
     scene.entities = mobs
     return scene
   }
