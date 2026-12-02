@@ -114,16 +114,16 @@ enum MobModels {
   /// The 26.3 mob types that have no model yet. They are left out of pictures and named among
   /// the unsupported things. Each group of models removes its types from this list.
   static let notYetModelled = [
-    "allay", "blaze", "bogged", "breeze", "camel_husk",
+    "allay", "blaze", "bogged", "breeze",
     "cave_spider", "copper_golem", "creaking", "creeper", "drowned",
     "elder_guardian", "ender_dragon", "enderman", "endermite", "evoker", "ghast",
     "giant", "guardian", "happy_ghast", "hoglin", "husk", "illusioner",
     "iron_golem", "magma_cube", "parched", "phantom",
     "piglin", "piglin_brute", "pillager", "ravager",
-    "shulker", "silverfish", "skeleton", "skeleton_horse", "slime", "snow_golem",
+    "shulker", "silverfish", "skeleton", "slime", "snow_golem",
     "spider", "stray", "strider", "sulfur_cube",
     "vex", "villager", "vindicator", "wandering_trader", "warden", "witch", "wither",
-    "wither_skeleton", "zoglin", "zombie", "zombie_horse",
+    "wither_skeleton", "zoglin", "zombie",
     "zombie_villager", "zombified_piglin",
   ]
 

@@ -2,7 +2,7 @@ import simd
 
 /// Animals that are not farm animals: wolves, cats, ocelots, foxes, pandas, polar bears,
 /// armadillos, sniffers, frogs, parrots, bees, bats, turtles, axolotls, tadpoles, fish, squids,
-/// dolphins and nautiluses, adult and baby, from the 26.3 renderers (`WolfRenderer`,
+/// dolphins, nautiluses and the undead mounts, adult and baby, from the 26.3 renderers (`WolfRenderer`,
 /// `CatRenderer` and the rest) and the `setupAnim` of their models for a mob standing still.
 /// Where a model moves with time, the picture is the pose at age 0 (`ageInTicks` 0).
 enum AnimalMobs {
@@ -12,7 +12,8 @@ enum AnimalMobs {
     "parrot": parrot, "bee": bee, "bat": bat, "turtle": turtle, "axolotl": axolotl,
     "tadpole": tadpole, "cod": cod, "salmon": salmon, "tropical_fish": tropicalFish,
     "pufferfish": pufferfish, "squid": squid, "glow_squid": glowSquid, "dolphin": dolphin,
-    "nautilus": nautilus, "zombie_nautilus": zombieNautilus,
+    "nautilus": nautilus, "zombie_nautilus": zombieNautilus, "skeleton_horse": skeletonHorse,
+    "zombie_horse": zombieHorse, "camel_husk": camelHusk,
   ]
 
   /// LivingEntity.getAgeScale: 0.5 for a baby, 1 for an adult, unless the type sets its own.
@@ -682,6 +683,75 @@ enum AnimalMobs {
       context, model: warm ? MobLayers.zombieNautilusCoral : MobLayers.zombieNautilus,
       texture: warm ? "nautilus/zombie_nautilus_coral" : "nautilus/zombie_nautilus", baby: false)
     if context.entity.equipment["BODY"] != nil { drawing.pose.hidden.insert("corals") }
+    return drawing
+  }
+
+  // UndeadHorseRenderer: the horse models (HorseModel, BabyHorseModel) posed as
+  // AbstractEquineModel poses a horse standing still: the head and neck at 30° plus the pitch,
+  // turned by the yaw up to 20° either way, the tail at its offset plus 30°. Adults wear the
+  // undead horse armour and their own saddle, with the reins only while ridden.
+  private static func undeadHorse(
+    _ context: MobContext, adult: MobModel, baby: MobModel, texture name: String,
+    saddle: MobModel, saddleLayer: String
+  ) throws -> MobDrawing {
+    var pose = MobPose()
+    let yaw = min(max(context.headYaw, -20), 20) * .pi / 180
+    pose.turn["head_parts"] = [.pi / 6 + context.headPitch * .pi / 180, yaw, 0]
+    pose.turn["tail"] = [(context.baby ? -.pi / 2 : 0) + .pi / 6, 0, 0]
+    var drawing = MobDrawing(
+      pose: pose,
+      layers: [
+        .init(
+          model: context.baby ? baby : adult,
+          texture: texture("horse/\(name)" + (context.baby ? "_baby" : "")))
+      ])
+    guard !context.baby else { return drawing }
+    if let body = context.equipment("BODY") {
+      drawing.layers += try context.equipmentLayers(
+        body.asset, appearance: body.appearance, layerType: "horse_body",
+        model: MobLayers.undeadHorseArmor, order: 2)
+    }
+    if let item = context.equipment("SADDLE") {
+      drawing.layers += try context.equipmentLayers(
+        item.asset, appearance: item.appearance, layerType: saddleLayer, model: saddle, order: 2)
+      if !context.ridden {
+        drawing.pose.hidden.formUnion(["left_saddle_line", "right_saddle_line"])
+      }
+    }
+    return drawing
+  }
+
+  static func skeletonHorse(_ context: MobContext) throws -> MobDrawing {
+    try undeadHorse(
+      context, adult: MobLayers.skeletonHorse, baby: MobLayers.skeletonHorseBaby,
+      texture: "horse_skeleton", saddle: MobLayers.skeletonHorseSaddle,
+      saddleLayer: "skeleton_horse_saddle")
+  }
+
+  static func zombieHorse(_ context: MobContext) throws -> MobDrawing {
+    try undeadHorse(
+      context, adult: MobLayers.zombieHorse, baby: MobLayers.zombieHorseBaby,
+      texture: "horse_zombie", saddle: MobLayers.zombieHorseSaddle,
+      saddleLayer: "zombie_horse_saddle")
+  }
+
+  // CamelHuskRenderer: always the adult camel model (the renderer has no baby model) with the
+  // camel's head turn (up to 30° either way, pitched −25° to 45°), its own texture and its own
+  // saddle, the reins only while ridden. The game skips the saddle on a baby.
+  static func camelHusk(_ context: MobContext) throws -> MobDrawing {
+    var pose = MobPose()
+    let yaw = min(max(context.headYaw, -30), 30)
+    let pitch = min(max(context.headPitch, -25), 45)
+    pose.turn["head"] = [pitch * .pi / 180, yaw * .pi / 180, 0]
+    var drawing = MobDrawing(
+      pose: pose,
+      layers: [.init(model: MobLayers.camel, texture: texture("camel/camel_husk"))])
+    if !context.baby, let saddle = context.equipment("SADDLE") {
+      drawing.layers += try context.equipmentLayers(
+        saddle.asset, appearance: saddle.appearance, layerType: "camel_husk_saddle",
+        model: MobLayers.camelHuskSaddle)
+      if !context.ridden { drawing.pose.hidden.insert("reins") }
+    }
     return drawing
   }
 }
