@@ -8,21 +8,101 @@ import simd
 enum HumanoidMobs {
   static let drawings: [String: (MobContext) throws -> MobDrawing] = [
     "villager": villager, "wandering_trader": wanderingTrader, "zombie_villager": zombieVillager,
+    "zombie": zombie, "husk": zombie, "drowned": zombie, "giant": giant, "skeleton": skeleton,
+    "stray": skeleton, "bogged": skeleton, "parched": skeleton, "wither_skeleton": skeleton,
   ]
 
+  /// The game's `HumanoidModel.ArmPose` of an arm, the ones a mob standing still can have.
+  enum ArmPose {
+    case empty, item, spear, crossbowHold
+
+    var twoHanded: Bool { self == .crossbowHold }
+  }
+
+  /// The items of the game's `ItemTags.SPEARS`.
+  static let spears: Set<String> = [
+    "wooden_spear", "stone_spear", "copper_spear", "iron_spear", "golden_spear",
+    "diamond_spear", "netherite_spear",
+  ]
+
+  /// HumanoidMobRenderer.getArmPose: `spear` for an arm holding a spear, else `empty`.
+  static func defaultArmPose(_ context: MobContext, right: Bool) -> ArmPose {
+    spears.contains(context.item(context.handSlot(right: right)) ?? "") ? .spear : .empty
+  }
+
   /// HumanoidModel.setupAnim for a mob standing still: the head turned by the look, the legs
-  /// turned out by 0.005 radians. (The arms' idle sway, `bobModelPart`, is left out.)
-  static func humanoidPose(_ context: MobContext) -> MobPose {
+  /// turned out by 0.005 radians, a rider's arms forward and legs out, then each arm by its
+  /// pose (`armPose`, HumanoidMobRenderer's by default), the off hand's arm first unless the
+  /// main arm's pose takes both. (The arms' idle sway, `bobModelPart`, is left out.)
+  static func humanoidPose(
+    _ context: MobContext, armPose: ((Bool) -> ArmPose)? = nil
+  ) -> MobPose {
     var pose = MobPose()
-    pose.turn["head"] = context.look
-    pose.turn["right_leg"] = [0, 0.005, 0.005]
-    pose.turn["left_leg"] = [0, -0.005, -0.005]
+    let head = context.look
+    pose.turn["head"] = head
+    var right = SIMD3<Float>.zero
+    var left = SIMD3<Float>.zero
+    if context.entity.riding == true {
+      right.x = -.pi / 5
+      left.x = -.pi / 5
+      pose.turn["right_leg"] = [-1.4137167, .pi / 10, 0.07853982]
+      pose.turn["left_leg"] = [-1.4137167, -.pi / 10, -0.07853982]
+    } else {
+      pose.turn["right_leg"] = [0, 0.005, 0.005]
+      pose.turn["left_leg"] = [0, -0.005, -0.005]
+    }
+    let poses = (
+      right: armPose?(true) ?? defaultArmPose(context, right: true),
+      left: armPose?(false) ?? defaultArmPose(context, right: false)
+    )
+    func apply(right isRight: Bool) {
+      let invert: Float = isRight ? 1 : -1
+      switch isRight ? poses.right : poses.left {
+      case .empty:
+        if isRight { right.y = 0 } else { left.y = 0 }
+      case .item:
+        if isRight { right = [right.x * 0.5 - .pi / 10, 0, right.z] } else {
+          left = [left.x * 0.5 - .pi / 10, 0, left.z]
+        }
+      case .spear:
+        // SpearAnimations.thirdPersonHandUse while not using it.
+        let yaw = min(max(-0.1 * invert + head.y, -.pi / 3), .pi / 3)
+        let pitch = min(max(-.pi / 2 + head.x + 0.8, -2 * .pi / 3), .pi / 6)
+        if isRight { right = [pitch, yaw, right.z] } else { left = [pitch, yaw, left.z] }
+      case .crossbowHold:
+        // AnimationUtils.animateCrossbowHold.
+        let holding = SIMD2<Float>(-.pi / 2 + head.x + 0.1, -0.3 * invert + head.y)
+        let shooting = SIMD2<Float>(-1.5 + head.x, 0.6 * invert + head.y)
+        if isRight {
+          right = [holding.x, holding.y, right.z]
+          left = [shooting.x, shooting.y, left.z]
+        } else {
+          left = [holding.x, holding.y, left.z]
+          right = [shooting.x, shooting.y, right.z]
+        }
+      }
+    }
+    let offHandRight = context.leftHanded
+    let offPose = offHandRight ? poses.right : poses.left
+    let first = offPose.twoHanded ? !offHandRight : offHandRight
+    apply(right: first)
+    if !(first ? poses.right : poses.left).twoHanded { apply(right: !first) }
+    pose.turn["right_arm"] = right
+    pose.turn["left_arm"] = left
     return pose
   }
 
   /// AnimationUtils.animateZombieArms for a zombie that is not attacking: both arms held
   /// forward, slightly apart; a baby holding something in its main hand keeps them down.
-  static func zombieArms(_ context: MobContext, pose: inout MobPose, aggressive: Bool = false) {
+  /// Nothing changes for a zombie holding a spear.
+  /// `spears` false for a renderer that gives no arm a spear pose (the giant's).
+  static func zombieArms(
+    _ context: MobContext, pose: inout MobPose, aggressive: Bool = false, spears: Bool = true
+  ) {
+    guard !spears
+      || (defaultArmPose(context, right: true) != .spear
+        && defaultArmPose(context, right: false) != .spear)
+    else { return }
     let raise = !context.baby || context.item("HAND") == nil
     let drop: Float = raise ? -.pi / (aggressive ? 1.5 : 2.25) : 0
     pose.turn["right_arm"] = [drop, raise ? -0.1 : 0.1, 0]
@@ -161,13 +241,7 @@ enum HumanoidMobs {
             "entity/zombie_villager/zombie_villager" + (context.baby ? "_baby" : "")))
       ])
     drawing.layers += try context.armorLayers(
-      context.baby
-        ? MobArmorModels(
-          head: MobLayers.zombieVillagerBabyArmorHead, chest: MobLayers.zombieVillagerBabyArmorChest,
-          legs: MobLayers.zombieVillagerBabyArmorLegs, feet: MobLayers.zombieVillagerBabyArmorFeet)
-        : MobArmorModels(
-          head: MobLayers.zombieVillagerArmorHead, chest: MobLayers.zombieVillagerArmorChest,
-          legs: MobLayers.zombieVillagerArmorLegs, feet: MobLayers.zombieVillagerArmorFeet))
+      context.baby ? .zombieVillagerBaby : .zombieVillager)
     drawing.layers += professionLayers(
       context, path: "zombie_villager", model: model,
       noHat: context.baby ? MobLayers.zombieVillagerBabyNoHat : MobLayers.zombieVillagerNoHat)
@@ -175,4 +249,167 @@ enum HumanoidMobs {
     drawing.held += try context.handItems(model: model, pose: pose)
     return drawing
   }
+
+  // MARK: Zombies and skeletons
+
+  // ZombieRenderer, HuskRenderer, DrownedRenderer and ZombieModel: a zombie's arms held
+  // forward, armour, the worn head and the items in both hands; a drowned's outer layer. (A
+  // zombie turning into a drowned shakes, and a drowned swims; neither is drawn.)
+  static func zombie(_ context: MobContext) throws -> MobDrawing {
+    let baby = context.baby
+    let model: MobModel
+    let armor: MobArmorModels
+    switch context.type {
+    case "husk":
+      model = baby ? MobLayers.huskBaby : MobLayers.husk
+      armor = baby ? .huskBaby : .husk
+    case "drowned":
+      model = baby ? MobLayers.drownedBaby : MobLayers.drowned
+      armor = baby ? .drownedBaby : .drowned
+    default:
+      model = baby ? MobLayers.zombieBaby : MobLayers.zombie
+      armor = baby ? .zombieBaby : .zombie
+    }
+    var pose = humanoidPose(context)
+    zombieArms(context, pose: &pose)
+    var drawing = MobDrawing(
+      pose: pose,
+      layers: [
+        .init(
+          model: model,
+          texture: MobContext.texture("entity/zombie/\(context.type)" + (baby ? "_baby" : "")))
+      ])
+    drawing.layers += try context.armorLayers(armor)
+    if context.type == "drowned" {
+      drawing.layers.append(
+        .init(
+          model: baby ? MobLayers.drownedBabyOuterLayer : MobLayers.drownedOuterLayer,
+          texture: MobContext.texture(
+            "entity/zombie/drowned_outer_layer" + (baby ? "_baby" : "")), order: 1))
+    }
+    drawing.held += try context.headItem(model: model, pose: pose)
+    drawing.held += try context.handItems(model: model, pose: pose)
+    return drawing
+  }
+
+  // GiantMobRenderer and GiantZombieModel: the zombie six times its size, with a zombie's
+  // arms, the items in both hands and armour; no worn head.
+  static func giant(_ context: MobContext) throws -> MobDrawing {
+    let model = MobLayers.giant
+    var pose = humanoidPose(context) { _ in .empty }
+    zombieArms(context, pose: &pose, spears: false)
+    var drawing = MobDrawing(
+      pose: pose,
+      layers: [.init(model: model, texture: MobContext.texture("entity/zombie/zombie"))])
+    drawing.layers += try context.armorLayers(.giant)
+    drawing.held += try context.handItems(model: model, pose: pose)
+    return drawing
+  }
+
+  // SkeletonRenderer, StrayRenderer, BoggedRenderer, ParchedRenderer, WitherSkeletonRenderer
+  // and SkeletonModel: arms down (a bow is drawn in the archery pose only while it attacks),
+  // the stray's and bogged's clothes, the bogged's mushrooms unless `sheared`, armour, the
+  // worn head and the items in both hands. Skeletons have no babies.
+  static func skeleton(_ context: MobContext) throws -> MobDrawing {
+    let model: MobModel
+    let armor: MobArmorModels
+    var clothes: (model: MobModel, texture: String)?
+    switch context.type {
+    case "stray":
+      model = MobLayers.stray
+      armor = .stray
+      clothes = (MobLayers.strayOuterLayer, "stray_overlay")
+    case "bogged":
+      model = MobLayers.bogged
+      armor = .bogged
+      clothes = (MobLayers.boggedOuterLayer, "bogged_overlay")
+    case "parched":
+      model = MobLayers.parched
+      armor = .parched
+    case "wither_skeleton":
+      model = MobLayers.witherSkeleton
+      armor = .witherSkeleton
+    default:
+      model = MobLayers.skeleton
+      armor = .skeleton
+    }
+    var pose = humanoidPose(context)
+    if context.data["sheared"]?.flag == true { pose.hidden.insert("mushrooms") }
+    var drawing = MobDrawing(
+      pose: pose,
+      layers: [
+        .init(model: model, texture: MobContext.texture("entity/skeleton/\(context.type)"))
+      ])
+    drawing.layers += try context.armorLayers(armor)
+    if let clothes {
+      drawing.layers.append(
+        .init(
+          model: clothes.model, texture: MobContext.texture("entity/skeleton/\(clothes.texture)"),
+          order: 1))
+    }
+    drawing.held += try context.headItem(model: model, pose: pose)
+    drawing.held += try skeletonHandItems(context, model: model, pose: pose)
+    return drawing
+  }
+
+  /// ItemInHandLayer with SkeletonModel's `translateToHand`, which moves each arm's pivot one
+  /// pixel outward (the arms are thinner than a zombie's) while it places the item.
+  static func skeletonHandItems(_ context: MobContext, model: MobModel, pose: MobPose) throws
+    -> [BakedBlockQuad]
+  {
+    var result: [BakedBlockQuad] = []
+    for (right, part) in [(true, "right_arm"), (false, "left_arm")] {
+      var moved = pose
+      moved.at[part] = (pose.at[part] ?? model.part(part)?.at ?? .zero) + [right ? 1 : -1, 0, 0]
+      var stack = MobPoseStack()
+      stack.enter(model, part: part, pose: moved)
+      result += try context.handItem(right: right, at: stack)
+    }
+    return result
+  }
+}
+
+extension MobArmorModels {
+  static let zombieVillager = MobArmorModels(
+    head: MobLayers.zombieVillagerArmorHead, chest: MobLayers.zombieVillagerArmorChest,
+    legs: MobLayers.zombieVillagerArmorLegs, feet: MobLayers.zombieVillagerArmorFeet)
+  static let zombieVillagerBaby = MobArmorModels(
+    head: MobLayers.zombieVillagerBabyArmorHead, chest: MobLayers.zombieVillagerBabyArmorChest,
+    legs: MobLayers.zombieVillagerBabyArmorLegs, feet: MobLayers.zombieVillagerBabyArmorFeet)
+  static let zombie = MobArmorModels(
+    head: MobLayers.zombieArmorHead, chest: MobLayers.zombieArmorChest,
+    legs: MobLayers.zombieArmorLegs, feet: MobLayers.zombieArmorFeet)
+  static let zombieBaby = MobArmorModels(
+    head: MobLayers.zombieBabyArmorHead, chest: MobLayers.zombieBabyArmorChest,
+    legs: MobLayers.zombieBabyArmorLegs, feet: MobLayers.zombieBabyArmorFeet)
+  static let husk = MobArmorModels(
+    head: MobLayers.huskArmorHead, chest: MobLayers.huskArmorChest,
+    legs: MobLayers.huskArmorLegs, feet: MobLayers.huskArmorFeet)
+  static let huskBaby = MobArmorModels(
+    head: MobLayers.huskBabyArmorHead, chest: MobLayers.huskBabyArmorChest,
+    legs: MobLayers.huskBabyArmorLegs, feet: MobLayers.huskBabyArmorFeet)
+  static let drowned = MobArmorModels(
+    head: MobLayers.drownedArmorHead, chest: MobLayers.drownedArmorChest,
+    legs: MobLayers.drownedArmorLegs, feet: MobLayers.drownedArmorFeet)
+  static let drownedBaby = MobArmorModels(
+    head: MobLayers.drownedBabyArmorHead, chest: MobLayers.drownedBabyArmorChest,
+    legs: MobLayers.drownedBabyArmorLegs, feet: MobLayers.drownedBabyArmorFeet)
+  static let giant = MobArmorModels(
+    head: MobLayers.giantArmorHead, chest: MobLayers.giantArmorChest,
+    legs: MobLayers.giantArmorLegs, feet: MobLayers.giantArmorFeet)
+  static let skeleton = MobArmorModels(
+    head: MobLayers.skeletonArmorHead, chest: MobLayers.skeletonArmorChest,
+    legs: MobLayers.skeletonArmorLegs, feet: MobLayers.skeletonArmorFeet)
+  static let stray = MobArmorModels(
+    head: MobLayers.strayArmorHead, chest: MobLayers.strayArmorChest,
+    legs: MobLayers.strayArmorLegs, feet: MobLayers.strayArmorFeet)
+  static let bogged = MobArmorModels(
+    head: MobLayers.boggedArmorHead, chest: MobLayers.boggedArmorChest,
+    legs: MobLayers.boggedArmorLegs, feet: MobLayers.boggedArmorFeet)
+  static let parched = MobArmorModels(
+    head: MobLayers.parchedArmorHead, chest: MobLayers.parchedArmorChest,
+    legs: MobLayers.parchedArmorLegs, feet: MobLayers.parchedArmorFeet)
+  static let witherSkeleton = MobArmorModels(
+    head: MobLayers.witherSkeletonArmorHead, chest: MobLayers.witherSkeletonArmorChest,
+    legs: MobLayers.witherSkeletonArmorLegs, feet: MobLayers.witherSkeletonArmorFeet)
 }

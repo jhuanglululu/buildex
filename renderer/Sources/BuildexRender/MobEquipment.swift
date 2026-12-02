@@ -51,6 +51,20 @@ struct MobPoseStack {
   }
 }
 
+extension MobModel {
+  /// The part named `name`, as the model declares it; nil when it has none.
+  func part(_ name: String) -> MobPart? {
+    func find(_ part: MobPart) -> MobPart? {
+      if part.name == name { return part }
+      for child in part.children {
+        if let found = find(child) { return found }
+      }
+      return nil
+    }
+    return find(root)
+  }
+}
+
 /// The four models of a humanoid armour set (the game's `ArmorModelSet`), one per slot.
 struct MobArmorModels {
   var head: MobModel
