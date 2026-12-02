@@ -16,6 +16,10 @@ struct MobDrawing {
     var glint = false
     /// Whether it is equipment, which an invisible mob still shows.
     var equipment = false
+    /// Whether it is drawn full bright, as the game's eyes layers (an enderman's eyes) are.
+    var emissive = false
+    /// Whether an invisible mob still shows it, as the game's eyes layers.
+    var showsWhenInvisible = false
   }
 
   /// The pose every layer's model is drawn in.
@@ -23,6 +27,9 @@ struct MobDrawing {
   var layers: [Layer] = []
   /// Quads not made of model cubes (the mushrooms on a mooshroom), in model space.
   var extra: [BakedBlockQuad] = []
+  /// Quads not made of model cubes that an invisible mob still shows (held items, worn heads,
+  /// an enderman's block), in model space.
+  var held: [BakedBlockQuad] = []
 }
 
 /// What a mob type's drawing function is given.
@@ -113,21 +120,21 @@ struct MobContext {
 enum MobModels {
   /// The function drawing each mob type the renderer draws, by type without `minecraft:`.
   static let drawings: [String: (MobContext) throws -> MobDrawing] = FarmMobs.drawings
+    .merging(HumanoidMobs.drawings) { first, _ in first }
 
   /// The 26.3 mob types that have no model yet. They are left out of pictures and named among
   /// the unsupported things. Each group of models removes its types from this list.
   static let notYetModelled = [
-    "allay", "armadillo", "axolotl", "bat", "bee", "blaze", "bogged", "breeze", "camel_husk",
-    "cat", "cave_spider", "cod", "copper_golem", "creaking", "creeper", "dolphin", "drowned",
-    "elder_guardian", "ender_dragon", "enderman", "endermite", "evoker", "fox", "frog", "ghast",
-    "giant", "glow_squid", "guardian", "happy_ghast", "hoglin", "husk", "illusioner",
-    "iron_golem", "magma_cube", "nautilus", "ocelot", "panda", "parched", "parrot", "phantom",
-    "piglin", "piglin_brute", "pillager", "polar_bear", "pufferfish", "ravager", "salmon",
-    "shulker", "silverfish", "skeleton", "skeleton_horse", "slime", "sniffer", "snow_golem",
-    "spider", "squid", "stray", "strider", "sulfur_cube", "tadpole", "tropical_fish", "turtle",
-    "vex", "villager", "vindicator", "wandering_trader", "warden", "witch", "wither",
-    "wither_skeleton", "wolf", "zoglin", "zombie", "zombie_horse", "zombie_nautilus",
-    "zombie_villager", "zombified_piglin",
+    "armadillo", "axolotl", "bat", "bee", "blaze", "breeze", "camel_husk",
+    "cat", "cave_spider", "cod", "copper_golem", "creaking", "creeper", "dolphin",
+    "elder_guardian", "ender_dragon", "endermite", "fox", "frog", "ghast",
+    "glow_squid", "guardian", "happy_ghast", "hoglin",
+    "iron_golem", "magma_cube", "nautilus", "ocelot", "panda", "parrot", "phantom",
+    "polar_bear", "pufferfish", "salmon",
+    "shulker", "silverfish", "skeleton_horse", "slime", "sniffer", "snow_golem",
+    "spider", "squid", "strider", "sulfur_cube", "tadpole", "tropical_fish", "turtle",
+    "warden", "wither",
+    "wolf", "zoglin", "zombie_horse", "zombie_nautilus",
   ]
 
   /// The 26.3 mob types in the game's monster category (`MobCategory.MONSTER`), drawn or not.
@@ -164,19 +171,24 @@ enum MobModels {
     guard let draw = drawings[context.type] else { return [] }
     let drawing = try draw(context)
     var result: [BakedBlockQuad] = []
-    for layer in drawing.layers where layer.equipment || !context.invisible {
+    for layer in drawing.layers
+    where layer.equipment || layer.showsWhenInvisible || !context.invisible {
       _ = try assets.texture(layer.texture)
       for var quad in layer.model.quads(texture: layer.texture, pose: drawing.pose) {
         quad.color = layer.color
         quad.renderingOrder = layer.order
         quad.translucent = layer.translucent
         quad.glint = layer.glint
+        // The game's entity glint, as on a player's armour.
+        if layer.glint { quad.glintScale = 0.16 }
+        quad.emissive = layer.emissive
         // Equipment and translucent layers are drawn without culling, as their render types.
         quad.doubleSided = layer.equipment || layer.translucent
         result.append(quad)
       }
     }
     if !context.invisible { result += drawing.extra }
+    result += drawing.held
     // LivingEntityRenderer: the body's yaw, then scale(-1, -1, 1) and 1.501 blocks down.
     let turn = simd_quatf(angle: -entity.bodyYaw * .pi / 180, axis: [0, 1, 0])
     return result.transformed {
