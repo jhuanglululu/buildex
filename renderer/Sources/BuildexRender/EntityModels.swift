@@ -57,7 +57,9 @@ enum EntityModels {
     case "end_crystal": quads = try crystal(data, origin: entity.position, assets: assets)
     case "cushion": return try cushion(entity, data: data, assets: assets)
     default:
-      if name.contains("minecart") {
+      if MobModels.drawings[name] != nil {
+        return try MobModels.quads(entity, data: data, assets: assets)
+      } else if name.contains("minecart") {
         quads = try cart(entity, name: name, data: data, assets: assets)
       } else if name.hasSuffix("boat") || name.hasSuffix("raft") {
         quads = try boat(name, assets: assets)

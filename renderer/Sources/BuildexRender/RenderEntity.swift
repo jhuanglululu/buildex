@@ -23,6 +23,15 @@ struct RenderEntity: Codable {
   var animation: Animation? = nil
   /// The name a player's or mannequin's label shows; absent in older captures.
   var name: String? = nil
+  /// Mob fields: the ids of the entity it rides and of its riders, and the state that changes
+  /// a mob's look.
+  var vehicle: String? = nil
+  var passengers: [String]? = nil
+  var baby: Bool? = nil
+  var tame: Bool? = nil
+  var angry: Bool? = nil
+  var cold: Bool? = nil
+  var invisible: Bool? = nil
 
   struct PlayerAppearance: Codable {
     var skinLayers: Int? = nil
@@ -155,7 +164,9 @@ struct RenderEntity: Codable {
     guard [x, y, z, Double(yaw), Double(pitch), Double(bodyYaw)].allSatisfy(\.isFinite),
       abs(x) <= 30_000_000, abs(z) <= 30_000_000, abs(y) <= 4096,
       snbt.utf8.count <= 262_144, textures.count <= 4,
-      textures.allSatisfy({ $0.utf8.count <= 16_384 }), equipment.count <= 8
+      textures.allSatisfy({ $0.utf8.count <= 16_384 }), equipment.count <= 8,
+      (vehicle?.utf8.count ?? 0) <= 256, (passengers?.count ?? 0) <= 256,
+      passengers?.allSatisfy({ $0.utf8.count <= 256 }) != false
     else { throw SnapshotFailure.invalidData }
   }
 }

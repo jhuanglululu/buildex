@@ -553,6 +553,10 @@ extension SectionMesher {
         }
       }
     }
+    // Mobs without a model yet are left out and named.
+    for entity in record.entities ?? [] {
+      if let name = MobModels.unsupportedName(entity) { unsupported.insert(name) }
+    }
     // Entities, lit flat by the cell their position is in (BlockModelMesh.appendEntities).
     for entity in record.entities ?? [] where selection.shows(entity) {
       let quads: [BakedBlockQuad]

@@ -26,7 +26,7 @@ public struct PictureShow: Equatable, Sendable {
     "oak_chest_boat", "painting", "pale_oak_boat", "pale_oak_chest_boat", "player",
     "poplar_boat", "poplar_chest_boat", "spawner_minecart", "spruce_boat", "spruce_chest_boat",
     "text_display", "tnt_minecart",
-  ]
+  ] + MobModels.types
 
   /// Every particle type the renderer draws, the game's particle id without `minecraft:`.
   public static let particleTypes = ParticleType.allCases.map(\.rawValue)
@@ -42,6 +42,7 @@ public struct PictureShow: Equatable, Sendable {
     (defaultSet, ids),
     ("entities", entityTypes),
     ("players", ["player", "mannequin"]),
+    ("mobs", MobModels.types), ("hostile", MobModels.hostile), ("passive", MobModels.passive),
     ("particles", particleTypes),
   ]
 
