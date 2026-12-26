@@ -23,6 +23,7 @@ Most Buildex errors name the bad value and the valid choices (`oak_stairs has no
 | `RegionError: The region 'tower' belongs to ...` | A player, the CLI or another script made the region of that name. Nothing was committed. Save under another name. |
 | `the commit succeeded, so the blocks are placed, but the regions were not saved` | The error after it says why. Do not undo. Fix the cause and run the script with `--preview`, which saves only the regions. |
 | `conflict with main: N cells` ... `nothing applied` | See [worktrees.md](worktrees.md). |
+| `error scratch_open` | Only on the simc server. A player marked things in the worktree with `//scratch`. Nothing was merged. Ask the player to view the worktree and run `//scratch` once more, then merge. |
 | `checkpoint_not_found` | The checkpoint is undone, older than the newest 200 of its branch, or on another branch. Check `buildex log --worktree NAME`. |
 | `No world is connected. Run this script with buildex run` | The script was started with `python` directly. Scripts work only under `buildex run`. |
 | `ValueError: Block y outside world height` | The position shown is in script coordinates. Clamp with `world_height()`. |
