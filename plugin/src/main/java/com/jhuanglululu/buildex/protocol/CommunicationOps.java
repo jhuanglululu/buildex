@@ -5,14 +5,17 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import com.jhuanglululu.buildex.comm.Annotation;
-import com.jhuanglululu.buildex.comm.AnnotationParts;
 import com.jhuanglululu.buildex.comm.Annotations;
+import com.jhuanglululu.buildex.comm.Communication;
 import com.jhuanglululu.buildex.comm.Players;
+import com.jhuanglululu.buildex.comm.Region;
+import com.jhuanglululu.buildex.comm.RegionTarget;
 import com.jhuanglululu.buildex.comm.Regions;
 import com.jhuanglululu.buildex.comm.Teleport;
 import com.jhuanglululu.buildex.world.WorldAccess;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -24,17 +27,12 @@ final class CommunicationOps {
     static final Pattern ANNOTATION_ID = Pattern.compile("[A-Za-z0-9_-]{1,64}");
     static final int MAX_ANNOTATION_TEXT = 256;
     static final int MAX_TELL_TEXT = 45;
+    static final int MAX_SCRIPT = 255;
     static final int DEFAULT_TTL_SECONDS = 1_800;
     static final int MAX_TTL_SECONDS = 86_400;
     static final String DEFAULT_COLOR = "orange";
-    private static final Map<String, Set<String>> SHAPES = Map.of(
-        Annotation.BOX,
-        Set.of("box"),
-        Annotation.LINE,
-        Set.of("from", "to"),
-        Annotation.LABEL,
-        Set.of("at")
-    );
+    private static final Map<String, Set<String>> SHAPES =
+        Map.of(Annotation.LINE, Set.of("from", "to"), Annotation.LABEL, Set.of("at"));
 
     private CommunicationOps() {}
 
@@ -57,28 +55,182 @@ final class CommunicationOps {
         return record;
     }
 
+    /** Puts a region with the CLI as its source, permanent unless {@code ttl_seconds} is given. */
     static Map<String, Object> regionPut(Regions regions, WorldAccess world, JsonObject params) {
+        Regions.Draft draft = draft(params, world);
+        Integer ttl = null;
+        if (given(params, "ttl_seconds")) {
+            ttl = Params.integer(params.get("ttl_seconds"));
+            if (ttl == null)
+                throw invalidRegion(
+                    "params.ttl_seconds must be a whole number from 1 to "
+                        + Regions.MAX_TTL_SECONDS
+                        + "."
+                );
+        }
+        return Map.of(
+            "region",
+            regions.put(world.name(), draft, ttl, Region.Source.AGENT).record()
+        );
+    }
+
+    /** {@code {name, box, tags?, color?, description?}}; the values themselves are checked when the region is stored. */
+    private static Regions.Draft draft(JsonObject params, WorldAccess world) {
         String name = Params.string(params, "name");
         Regions.checkName(name);
         int[] box = Params.box(params, "box");
         String problem = outside(box, world);
         if (problem != null)
             throw new ProtocolError("outside_world", "params.box is " + problem + ".");
-        return Map.of(
-            "region",
-            regions.put(world.name(), name, box, Params.optionalString(params, "description"))
+        for (String key : List.of("color", "description")) {
+            if (given(params, key) && text(params, key) == null)
+                throw invalidRegion("params." + key + " must be a string.");
+        }
+        return new Regions.Draft(
+            name,
+            List.of(box[0], box[1], box[2], box[3], box[4], box[5]),
+            given(params, "tags") ? tags(params, "tags") : null,
+            text(params, "color"),
+            text(params, "description")
         );
+    }
+
+    static Map<String, Object> regionTag(Regions regions, WorldAccess world, JsonObject params) {
+        String name = Params.string(params, "name");
+        List<String> add = given(params, "add") ? tags(params, "add") : List.of();
+        List<String> remove = given(params, "remove") ? tags(params, "remove") : List.of();
+        return Map.of("region", regions.tag(world.name(), name, add, remove).record());
     }
 
     static Map<String, Object> regionList(Regions regions, WorldAccess world, JsonObject params) {
         HistoryOps.Page page = HistoryOps.Page.of(params);
-        List<Regions.Region> all = regions.list(world.name());
-        return list(page.of(all), all.size());
+        List<String> tags = given(params, "tags") ? tags(params, "tags") : List.of();
+        List<Region> all = tags.isEmpty()
+            ? regions.list(world.name())
+            : regions.find(world.name(), tags.stream().map(RegionTarget::tag).toList());
+        return list(page.of(all).stream().map(Region::record).toList(), all.size());
     }
 
     static Map<String, Object> regionRemove(Regions regions, WorldAccess world, JsonObject params) {
-        regions.remove(world.name(), Params.string(params, "name"));
-        return Map.of();
+        return Map.of("removed", regions.remove(world.name(), targets(params)));
+    }
+
+    /** {@code region_show} and {@code region_hide}: a rule per target for every player in the world. */
+    static Map<String, Object> regionRule(
+        Communication communication,
+        WorldAccess world,
+        boolean show,
+        JsonObject params
+    ) {
+        List<RegionTarget> targets = targets(params);
+        // Throws when a named region is not there, before any player gets a rule.
+        communication.regions().find(world.name(), targets);
+        return Map.of("players", communication.players().rule(world.name(), show, targets));
+    }
+
+    static Map<String, Object> regionSaveScript(
+        Regions regions,
+        WorldAccess world,
+        String branch,
+        JsonObject params
+    ) {
+        String script = Params.string(params, "script");
+        if (
+            script.isBlank()
+            || script.length() > MAX_SCRIPT
+            || script.codePoints().anyMatch(c -> Character.isISOControl(c) || c == '/')
+        ) {
+            throw ProtocolError.invalidParams(
+                "params.script must be a file name of at most "
+                    + MAX_SCRIPT
+                    + " characters, without a folder."
+            );
+        }
+        JsonArray given = Params.array(params, "regions");
+        List<Regions.Draft> drafts = new ArrayList<>(given.size());
+        for (int i = 0; i < given.size(); i++) {
+            String at = "params.regions[" + i + "]";
+            if (!(given.get(i) instanceof JsonObject region)) {
+                throw ProtocolError.invalidParams(
+                    at + " must be {name, box, tags?, color?, description?}."
+                );
+            }
+            try {
+                drafts.add(draft(region, world));
+            } catch (ProtocolError wrong) {
+                String message = wrong.getMessage();
+                boolean param =
+                    message.startsWith("params.") || message.startsWith("Missing params.");
+                throw new ProtocolError(
+                    wrong.code(),
+                    param ? message.replaceFirst("params", at) : message
+                );
+            }
+        }
+        Regions.Saved saved = regions.saveScript(world.name(), script, branch, drafts);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("saved", saved.saved());
+        result.put("removed", saved.removed());
+        return result;
+    }
+
+    /** Exactly one of {@code names}, {@code tags} and {@code all: true}. */
+    static List<RegionTarget> targets(JsonObject params) {
+        boolean names = given(params, "names"),
+            tags = given(params, "tags"),
+            all = given(params, "all");
+        if (
+            all
+            && !(params.get("all") instanceof JsonPrimitive flag
+                && flag.isBoolean()
+                && flag.getAsBoolean())
+        ) {
+            throw ProtocolError.invalidParams("params.all must be true when it is given.");
+        }
+        if ((names ? 1 : 0) + (tags ? 1 : 0) + (all ? 1 : 0) != 1) {
+            throw ProtocolError.invalidParams(
+                "Give exactly one of params.names, params.tags and params.all."
+            );
+        }
+        if (all)
+            return List.of(RegionTarget.ALL);
+        List<String> values = names ? strings(params, "names") : tags(params, "tags");
+        if (values == null || values.isEmpty()) {
+            throw ProtocolError.invalidParams(
+                "params." + (names ? "names" : "tags") + " must be a list of at least one string."
+            );
+        }
+        return values.stream().map(names ? RegionTarget::name : RegionTarget::tag).toList();
+    }
+
+    private static boolean given(JsonObject params, String name) {
+        return params.has(name) && !params.get(name).isJsonNull();
+    }
+
+    /** A list of tags, manual or automatic; anything else is {@code invalid_region}. */
+    private static List<String> tags(JsonObject params, String name) {
+        List<String> tags = strings(params, name);
+        if (tags == null)
+            throw invalidRegion("params." + name + " must be a list of tags.");
+        tags.forEach(Regions::checkTag);
+        return tags;
+    }
+
+    /** The list of strings, or null when the value is not that. */
+    private static List<String> strings(JsonObject params, String name) {
+        if (!(params.get(name) instanceof JsonArray array))
+            return null;
+        List<String> strings = new ArrayList<>(array.size());
+        for (JsonElement each : array) {
+            if (!(each instanceof JsonPrimitive primitive) || !primitive.isString())
+                return null;
+            strings.add(primitive.getAsString());
+        }
+        return strings;
+    }
+
+    private static ProtocolError invalidRegion(String message) {
+        return new ProtocolError("invalid_region", message);
     }
 
     static Map<String, Object> annotationPut(
@@ -112,7 +264,7 @@ final class CommunicationOps {
     /**
      * Checks an {@code annotation_put} request against {@code world} and returns the annotation
      * it makes, expiring {@code ttl_seconds} after {@code now}. Any problem is
-     * {@code invalid_annotation}, except a box too large to draw, which is {@code limit_exceeded}.
+     * {@code invalid_annotation}.
      */
     static Annotation annotation(JsonObject params, WorldAccess world, Instant now) {
         String id = text(params, "id");
@@ -120,8 +272,12 @@ final class CommunicationOps {
             throw invalid("params.id must be 1 to 64 of A-Z, a-z, 0-9, _ and -.");
         }
         String kind = text(params, "kind");
+        if ("box".equals(kind))
+            throw invalid(
+                "Annotations are lines and labels; put a box as a region, with region_put."
+            );
         if (kind == null || !SHAPES.containsKey(kind))
-            throw invalid("params.kind must be box, line or label.");
+            throw invalid("params.kind must be line or label.");
         for (Map.Entry<String, Set<String>> shape : SHAPES.entrySet()) {
             for (String key : shape.getValue()) {
                 boolean wanted = shape.getKey().equals(kind),
@@ -183,33 +339,10 @@ final class CommunicationOps {
             ttl = given;
         }
         Instant expires = now.plus(Duration.ofSeconds(ttl));
-        Annotation annotation = switch (kind) {
-            case Annotation.BOX -> {
-                int[] box;
-                try {
-                    box = Params.box(params, "box");
-                } catch (ProtocolError wrong) {
-                    throw invalid(wrong.getMessage());
-                }
-                String problem = outside(box, world);
-                if (problem != null)
-                    throw invalid("params.box is " + problem + ".");
-                yield new Annotation(
-                    id,
-                    kind,
-                    List.of(box[0], box[1], box[2], box[3], box[4], box[5]),
-                    null,
-                    null,
-                    null,
-                    text,
-                    color,
-                    expires
-                );
-            }
+        return switch (kind) {
             case Annotation.LINE -> new Annotation(
                 id,
                 kind,
-                null,
                 point(params, "from", world),
                 point(params, "to", world),
                 null,
@@ -222,30 +355,12 @@ final class CommunicationOps {
                 kind,
                 null,
                 null,
-                null,
                 point(params, "at", world),
                 text,
                 color,
                 expires
             );
         };
-        int parts = AnnotationParts.of(annotation).size();
-        if (parts > AnnotationParts.MAX_DISPLAYS) {
-            List<Integer> box = annotation.box();
-            throw new ProtocolError(
-                "limit_exceeded",
-                "This box needs more than "
-                    + AnnotationParts.MAX_DISPLAYS
-                    + " edge displays to draw (each edge takes one per chunk it crosses); "
-                    + (box.get(3) - box.get(0) + 1)
-                    + " × "
-                    + (box.get(4) - box.get(1) + 1)
-                    + " × "
-                    + (box.get(5) - box.get(2) + 1)
-                    + " blocks is too large."
-            );
-        }
-        return annotation;
     }
 
     static Map<String, Object> tell(Players players, WorldAccess world, JsonObject params) {

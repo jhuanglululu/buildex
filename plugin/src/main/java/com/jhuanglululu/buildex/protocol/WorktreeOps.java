@@ -1,6 +1,7 @@
 package com.jhuanglululu.buildex.protocol;
 
 import com.google.gson.JsonObject;
+import com.jhuanglululu.buildex.comm.Regions;
 import com.jhuanglululu.buildex.history.Checkpoint;
 import com.jhuanglululu.buildex.history.CheckpointStore;
 import com.jhuanglululu.buildex.history.History;
@@ -61,7 +62,12 @@ final class WorktreeOps {
         return result;
     }
 
-    static Map<String, Object> remove(Worktrees worktrees, WorldAccess world, JsonObject params) {
+    static Map<String, Object> remove(
+        Worktrees worktrees,
+        Regions regions,
+        WorldAccess world,
+        JsonObject params
+    ) {
         String name = Params.string(params, "name");
         boolean force = params.has("force") && !params.get("force").isJsonNull() && bool(params);
         Worktree worktree = Branches.worktree(worktrees, world, name);
@@ -77,6 +83,17 @@ final class WorktreeOps {
             );
         }
         worktrees.remove(world.name(), name);
+        try {
+            regions.removeBranch(world.name(), name);
+        } catch (ProtocolError failure) {
+            throw new ProtocolError(
+                failure.code(),
+                "Worktree \""
+                    + name
+                    + "\" was removed, but the regions its scripts saved were not;"
+                    + " remove those regions too. See the server log."
+            );
+        }
         return Map.of();
     }
 

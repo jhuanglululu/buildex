@@ -1,11 +1,15 @@
 package com.jhuanglululu.buildex.fake;
 
 import com.jhuanglululu.buildex.comm.Players;
+import com.jhuanglululu.buildex.comm.RegionRules;
+import com.jhuanglululu.buildex.comm.RegionTarget;
 import com.jhuanglululu.buildex.comm.Teleport;
 import com.jhuanglululu.buildex.protocol.ProtocolError;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.TreeMap;
 
 /**
@@ -19,6 +23,7 @@ public final class FakePlayers implements Players {
     private final FakeBackend backend;
     private final TreeMap<String, Seen> players = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
     private final List<Line> told = new ArrayList<>();
+    private final Map<String, RegionRules> rules = new HashMap<>();
 
     public FakePlayers(FakeBackend backend) {
         this.backend = backend;
@@ -87,6 +92,20 @@ public final class FakePlayers implements Players {
                 + (blocked ? " (teleport blocked)" : "")
         );
         return new Told(to, blocked);
+    }
+
+    @Override
+    public synchronized List<String> rule(String world, boolean show, List<RegionTarget> targets) {
+        List<String> names = players(world).stream().map(Seen::name).toList();
+        for (String name : names)
+            rules.put(name, rules(name).with(show, targets));
+        System.out.println((show ? "show " : "hide ") + targets + " for " + names);
+        return names;
+    }
+
+    /** The player's region rules, kept also while they are out of the world. */
+    public synchronized RegionRules rules(String name) {
+        return rules.getOrDefault(name, RegionRules.NONE);
     }
 
     private boolean world(String name) {

@@ -11,117 +11,460 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.BiConsumer;
+import java.util.function.Function;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 /**
- * Named boxes per world, on disk under {@code root} or only in memory. One file per world,
- * {@code <world>/regions.json} {@code {"regions": [{name, box, description}]}}, written
- * atomically before memory changes, and read the first time the world is used. A file that
- * cannot be read is renamed to {@code regions.json.damaged}, named in a warning, and the world
- * starts with no regions. Safe to call from several threads.
+ * The regions of every world: the stored ones, on disk under {@code root} or only in memory, and
+ * the last changes, which are read from the history each time. One file per world,
+ * {@code <world>/regions.json} {@code {"regions": [{name, box, tags, color, description, expires,
+ * source, script, branch}]}}, of which files written before protocol 2 have only name, box and
+ * description. It is written atomically before memory changes, and read the first time the world
+ * is used. A file that cannot be read is renamed to {@code regions.json.damaged}, named in a
+ * warning, and the world starts with no regions. An expired region is gone from every answer at
+ * once and from the file at the next change. Safe to call from several threads, but not from the
+ * server thread, since files may be read and written.
  */
 public final class Regions {
-    /** A region as the protocol shows it: {@code box} is {@code [x1, y1, z1, x2, y2, z2]}, lower corner first. */
-    public record Region(String name, List<Integer> box, String description) {}
+    /** A region to store, without what its source adds; {@code tags}, {@code color} and {@code description} null when not given. */
+    public record Draft(
+        String name,
+        List<Integer> box,
+        List<String> tags,
+        String color,
+        String description
+    ) {}
 
-    private static final Pattern NAME = Pattern.compile("[a-z0-9][a-z0-9_-]{0,31}");
+    /** What {@link #saveScript} did: the names stored, in the order given, and the names gone, sorted. */
+    public record Saved(List<String> saved, List<String> removed) {}
+
+    public static final int MAX_PER_WORLD = 1_024;
+    public static final int MAX_TAGS = 16;
     public static final int MAX_DESCRIPTION = 256;
+    public static final int MAX_TTL_SECONDS = 86_400;
+    private static final Pattern NAME = Pattern.compile("[a-z0-9][a-z0-9_.-]{0,63}");
+    private static final Pattern TAG = Pattern.compile("[a-z0-9][a-z0-9_-]{0,31}");
     private final Path root;
+    private final Supplier<Instant> clock;
+    private final Function<String, List<Region>> lastChanges;
     private final BiConsumer<String, Throwable> warn;
     private final Map<String, Map<String, Region>> worlds = new HashMap<>();
 
-    /** {@code root} is null to keep regions in memory only. */
-    public Regions(Path root, BiConsumer<String, Throwable> warn) {
+    /** {@code root} is null to keep regions in memory only; {@code lastChanges} gives a world's {@link LastChanges}. */
+    public Regions(
+        Path root,
+        Supplier<Instant> clock,
+        Function<String, List<Region>> lastChanges,
+        BiConsumer<String, Throwable> warn
+    ) {
         this.root = root;
+        this.clock = clock;
+        this.lastChanges = lastChanges;
         this.warn = warn;
     }
 
-    /** Throws {@code invalid_region_name} unless {@code name} can name a region. */
+    /** Whether {@code name} is one of the names kept for last changes. */
+    public static boolean reservedName(String name) {
+        return name.equals(Region.LAST_CHANGE) || name.startsWith(Region.LAST_CHANGE + ".");
+    }
+
+    /** Whether {@code name} can name a stored region. */
+    public static boolean validName(String name) {
+        return name != null && NAME.matcher(name).matches() && !reservedName(name);
+    }
+
+    /** Throws {@code invalid_region_name} unless {@code name} can name a stored region. */
     public static void checkName(String name) {
-        if (name == null || !NAME.matcher(name).matches()) {
-            throw new ProtocolError(
-                "invalid_region_name",
-                "Region name \""
+        if (validName(name))
+            return;
+        throw new ProtocolError(
+            "invalid_region_name",
+            name != null && reservedName(name)
+                ? "Region name \""
                     + name
-                    + "\" is not valid; use 1 to 32 of a-z, 0-9, _"
-                    + " and -, starting with a letter or digit."
+                    + "\" is reserved for the last change of a branch; choose another name."
+                : "Region name \""
+                    + name
+                    + "\" is not valid; use 1 to 64 of a-z, 0-9, _, - and ., starting with a letter or digit."
+        );
+    }
+
+    /** Whether {@code tag} has the form of a tag, manual or automatic. */
+    public static boolean validTag(String tag) {
+        return TAG.matcher(tag).matches();
+    }
+
+    /** Whether {@code tag} is of the kind only Buildex sets. */
+    public static boolean automaticTag(String tag) {
+        return tag.startsWith("from_") || tag.startsWith("script_");
+    }
+
+    /** Throws {@code invalid_region} unless {@code tag} has the form of a tag, manual or automatic. */
+    public static void checkTag(String tag) {
+        if (!validTag(tag)) {
+            throw invalid(
+                "Tag \""
+                    + tag
+                    + "\" is not valid; use 1 to 32 of a-z, 0-9, _ and -, starting with a letter or digit."
             );
         }
     }
 
-    /** Whether {@code name} can name a region. */
-    public static boolean validName(String name) {
-        return name != null && NAME.matcher(name).matches();
+    private static void checkManualTag(String tag) {
+        checkTag(tag);
+        if (automaticTag(tag))
+            throw invalid(
+                "Tag \""
+                    + tag
+                    + "\" is set by Buildex; use a tag that does not start with from_ or script_."
+            );
     }
 
-    /**
-     * Stores the region, replacing one of the same name. {@code box} is lower corner first;
-     * {@code description} null for none, stored as an empty text.
-     */
-    public synchronized Region put(String world, String name, int[] box, String description) {
-        checkName(name);
-        String text = description == null ? "" : description;
+    private static void check(Draft draft) {
+        checkName(draft.name());
+        if (draft.tags() != null) {
+            Set<String> seen = new HashSet<>();
+            for (String tag : draft.tags()) {
+                checkManualTag(tag);
+                if (!seen.add(tag))
+                    throw invalid("Tag \"" + tag + "\" is given twice; give each tag once.");
+            }
+            checkTagCount(draft.name(), draft.tags().size());
+        }
+        if (draft.color() != null && !Annotation.COLORS.contains(draft.color())) {
+            throw invalid(
+                "Color \""
+                    + draft.color()
+                    + "\" is not a dye; use one of "
+                    + String.join(", ", Annotation.COLORS)
+                    + "."
+            );
+        }
+        String text = draft.description();
         if (
-            text.codePointCount(0, text.length()) > MAX_DESCRIPTION
-            || text.codePoints().anyMatch(Character::isISOControl)
+            text != null
+            && (text.codePointCount(0, text.length()) > MAX_DESCRIPTION
+                || text.codePoints().anyMatch(Character::isISOControl))
         ) {
-            throw new ProtocolError(
-                "invalid_params",
-                "params.description must be at most "
+            throw invalid(
+                "The description of region \""
+                    + draft.name()
+                    + "\" must be at most "
                     + MAX_DESCRIPTION
                     + " characters without control characters."
             );
         }
-        Region region =
-            new Region(name, List.of(box[0], box[1], box[2], box[3], box[4], box[5]), text);
-        Map<String, Region> next = new TreeMap<>(of(world));
-        next.put(name, region);
+    }
+
+    private static void checkTagCount(String name, int tags) {
+        if (tags > MAX_TAGS)
+            throw invalid(
+                "Region \""
+                    + name
+                    + "\" would have "
+                    + tags
+                    + " tags; give it at most "
+                    + MAX_TAGS
+                    + "."
+            );
+    }
+
+    private static ProtocolError invalid(String message) {
+        return new ProtocolError("invalid_region", message);
+    }
+
+    private static void checkCount(String world, int count) {
+        if (count > MAX_PER_WORLD) {
+            throw new ProtocolError(
+                "region_limit",
+                "World "
+                    + world
+                    + " would have "
+                    + count
+                    + " regions; it can hold "
+                    + MAX_PER_WORLD
+                    + ", so remove some first."
+            );
+        }
+    }
+
+    /**
+     * Stores the region, replacing one of the same name but keeping its tags, color and
+     * description where the draft gives none. {@code ttlSeconds} is null for a permanent one.
+     */
+    public synchronized Region put(
+        String world,
+        Draft draft,
+        Integer ttlSeconds,
+        Region.Source source
+    ) {
+        check(draft);
+        if (ttlSeconds != null && (ttlSeconds < 1 || ttlSeconds > MAX_TTL_SECONDS)) {
+            throw invalid(
+                "The time to live must be 1 to "
+                    + MAX_TTL_SECONDS
+                    + " seconds; found "
+                    + ttlSeconds
+                    + "."
+            );
+        }
+        Map<String, Region> next = live(world);
+        Region old = next.get(draft.name());
+        Region region = new Region(
+            draft.name(),
+            List.copyOf(draft.box()),
+            draft.tags() != null ? List.copyOf(draft.tags()) : old != null ? old.tags() : List.of(),
+            draft.color() != null ? draft.color() : old != null ? old.color() : null,
+            draft.description() != null
+                ? draft.description()
+                : old != null ? old.description() : "",
+            ttlSeconds == null ? null : clock.get().plusSeconds(ttlSeconds),
+            source,
+            null,
+            null
+        );
+        next.put(region.name(), region);
+        checkCount(world, next.size());
         save(world, next);
         return region;
     }
 
-    /** The region, or null. */
-    public synchronized Region get(String world, String name) {
-        return of(world).get(name);
+    /** Adds and then removes manual tags of a stored region; tags already there or not there are passed over. */
+    public Region tag(String world, String name, List<String> add, List<String> remove) {
+        add.forEach(Regions::checkManualTag);
+        remove.forEach(Regions::checkManualTag);
+        Region found = find(world, List.of(RegionTarget.name(name))).getFirst();
+        if (found.isLastChange())
+            throw reserved(name);
+        synchronized (this) {
+            Map<String, Region> next = live(world);
+            Region old = next.get(name);
+            if (old == null)
+                throw notFound(world, name, next.values());
+            Set<String> tags = new LinkedHashSet<>(old.tags());
+            tags.addAll(add);
+            remove.forEach(tags::remove);
+            checkTagCount(name, tags.size());
+            Region region = new Region(
+                name,
+                old.box(),
+                List.copyOf(tags),
+                old.color(),
+                old.description(),
+                old.expires(),
+                old.source(),
+                old.script(),
+                old.branch()
+            );
+            next.put(name, region);
+            save(world, next);
+            return region;
+        }
     }
 
-    /** The world's regions, by name. */
-    public synchronized List<Region> list(String world) {
-        return new ArrayList<>(of(world).values());
+    /** The region, stored or a last change, or null. */
+    public Region get(String world, String name) {
+        return list(world).stream()
+            .filter(region -> region.name().equals(name))
+            .findFirst()
+            .orElse(null);
     }
 
-    /** Throws {@code region_not_found} when there is no such region. */
-    public synchronized void remove(String world, String name) {
-        Map<String, Region> next = new TreeMap<>(of(world));
-        if (next.remove(name) == null) {
-            throw new ProtocolError(
-                "region_not_found",
-                "Region \""
-                    + name
-                    + "\" not found in world "
-                    + world
-                    + ProtocolError.existing("regions", List.copyOf(next.keySet()))
+    /** The world's stored regions and last changes, by name. */
+    public List<Region> list(String world) {
+        List<Region> all = new ArrayList<>(lastChanges.apply(world));
+        all.addAll(live(world).values());
+        all.sort(Comparator.comparing(Region::name));
+        return all;
+    }
+
+    /**
+     * The regions any of {@code targets} matches, by name. Throws {@code region_not_found} when a
+     * target names a region that is not there; a tag no region has matches nothing.
+     */
+    public List<Region> find(String world, List<RegionTarget> targets) {
+        List<Region> all = list(world);
+        for (RegionTarget target : targets) {
+            if (
+                target.kind() == RegionTarget.Kind.NAME && all.stream().noneMatch(target::matches)
+            ) {
+                throw notFound(world, target.value(), all);
+            }
+        }
+        return all.stream()
+            .filter(region -> targets.stream().anyMatch(target -> target.matches(region)))
+            .toList();
+    }
+
+    /**
+     * Removes the stored regions {@code targets} match and returns their names, sorted. A last
+     * change is {@code region_reserved} by name, and passed over by tag and by all.
+     */
+    public List<String> remove(String world, List<RegionTarget> targets) {
+        List<Region> found = find(world, targets);
+        for (Region region : found) {
+            if (region.isLastChange() && targets.contains(RegionTarget.name(region.name())))
+                throw reserved(region.name());
+        }
+        return removeIf(
+            world,
+            region -> targets.stream().anyMatch(target -> target.matches(region))
+        );
+    }
+
+    /** Removes the regions scripts saved on {@code branch}, when the worktree is removed. */
+    public void removeBranch(String world, String branch) {
+        removeIf(
+            world,
+            region -> region.source() == Region.Source.SCRIPT && branch.equals(region.branch())
+        );
+    }
+
+    private synchronized List<String> removeIf(String world, Predicate<Region> gone) {
+        Map<String, Region> next = live(world);
+        List<String> removed = next.values().stream().filter(gone).map(Region::name).toList();
+        if (removed.isEmpty())
+            return removed;
+        removed.forEach(next::remove);
+        save(world, next);
+        return removed;
+    }
+
+    /**
+     * Replaces, in one step, every region {@code script} saved on {@code branch} with
+     * {@code drafts}. A name it saved on another branch is taken over; one that is anyone
+     * else's is {@code region_name_taken}, and nothing changes.
+     */
+    public synchronized Saved saveScript(
+        String world,
+        String script,
+        String branch,
+        List<Draft> drafts
+    ) {
+        Set<String> names = new LinkedHashSet<>();
+        for (Draft draft : drafts) {
+            check(draft);
+            if (!names.add(draft.name()))
+                throw invalid(
+                    "Region \"" + draft.name() + "\" is saved twice; give each region its own name."
+                );
+        }
+        Map<String, Region> next = live(world);
+        for (String name : names) {
+            Region taken = next.get(name);
+            if (
+                taken != null
+                && !(taken.source() == Region.Source.SCRIPT && script.equals(taken.script()))
+            ) {
+                throw new ProtocolError(
+                    "region_name_taken",
+                    "Region name \""
+                        + name
+                        + "\" is taken by a region "
+                        + owner(taken)
+                        + "; save it under another name, or remove that region first."
+                );
+            }
+        }
+        List<String> before = next.values().stream()
+            .filter(
+                region -> region.source() == Region.Source.SCRIPT
+                    && script.equals(region.script())
+                    && branch.equals(region.branch())
+            )
+            .map(Region::name)
+            .toList();
+        before.forEach(next::remove);
+        for (Draft draft : drafts) {
+            next.put(
+                draft.name(),
+                new Region(
+                    draft.name(),
+                    List.copyOf(draft.box()),
+                    draft.tags() == null ? List.of() : List.copyOf(draft.tags()),
+                    draft.color(),
+                    draft.description() == null ? "" : draft.description(),
+                    null,
+                    Region.Source.SCRIPT,
+                    script,
+                    branch
+                )
             );
         }
-        save(world, next);
+        checkCount(world, next.size());
+        if (!before.isEmpty() || !drafts.isEmpty())
+            save(world, next);
+        return new Saved(
+            List.copyOf(names),
+            before.stream().filter(name -> !names.contains(name)).toList()
+        );
+    }
+
+    private static String owner(Region region) {
+        return switch (region.source()) {
+            case PLAYER -> "a player put in game";
+            case AGENT -> "put with the CLI";
+            case SCRIPT -> "saved by the script " + region.script();
+            case null, default -> "from before regions had an owner";
+        };
+    }
+
+    private static ProtocolError notFound(String world, String name, Collection<Region> all) {
+        return new ProtocolError(
+            "region_not_found",
+            "Region \""
+                + name
+                + "\" not found in world "
+                + world
+                + ProtocolError.existing("regions", all.stream().map(Region::name).toList())
+        );
+    }
+
+    private static ProtocolError reserved(String name) {
+        return new ProtocolError(
+            "region_reserved",
+            "Region \""
+                + name
+                + "\" is the last change of a branch, which follows the history; it can only be shown or hidden."
+        );
     }
 
     private Path file(String world) {
         return root.resolve(DiskHistory.folderName(world)).resolve("regions.json");
     }
 
+    /** A copy of the world's stored regions without the expired ones, by name. */
+    private synchronized Map<String, Region> live(String world) {
+        Map<String, Region> regions = new TreeMap<>(of(world));
+        Instant now = clock.get();
+        regions.values()
+            .removeIf(region -> region.expires() != null && !region.expires().isAfter(now));
+        return regions;
+    }
+
     /** Saves {@code regions} and then keeps them; a failed save changes nothing. */
-    private void save(String world, Map<String, Region> regions) {
+    private synchronized void save(String world, Map<String, Region> regions) {
         if (root != null) {
             JsonArray items = new JsonArray();
             for (Region region : regions.values())
-                items.add(Json.GSON.toJsonTree(region));
+                items.add(Json.GSON.toJsonTree(stored(region)));
             JsonObject file = new JsonObject();
             file.add("regions", items);
             try {
@@ -143,7 +486,22 @@ public final class Regions {
         worlds.put(world, regions);
     }
 
-    private Map<String, Region> of(String world) {
+    private static Map<String, Object> stored(Region region) {
+        Map<String, Object> json = new LinkedHashMap<>();
+        json.put("name", region.name());
+        json.put("box", region.box());
+        json.put("tags", region.tags());
+        json.put("color", region.color());
+        json.put("description", region.description());
+        json.put("expires", region.expires() == null ? null : region.expires().toString());
+        json.put("source", region.source() == null ? null : region.source().id());
+        json.put("script", region.script());
+        json.put("branch", region.branch());
+        json.values().removeIf(Objects::isNull);
+        return json;
+    }
+
+    private synchronized Map<String, Region> of(String world) {
         Map<String, Region> regions = worlds.get(world);
         if (regions != null)
             return regions;
@@ -155,7 +513,21 @@ public final class Regions {
                     .getAsJsonObject();
                 for (JsonElement each : json.getAsJsonArray("regions")) {
                     Region region = read(each.getAsJsonObject());
-                    regions.put(region.name(), region);
+                    if (reservedName(region.name())) {
+                        // Allowed before protocol 2.
+                        warn.accept(
+                            "Region \""
+                                + region.name()
+                                + "\" of world "
+                                + world
+                                + " is left out, since that name is now the last"
+                                + " change of a branch; its box was "
+                                + region.box(),
+                            null
+                        );
+                    } else {
+                        regions.put(region.name(), region);
+                    }
                 }
             } catch (IOException | RuntimeException damaged) {
                 regions = new TreeMap<>();
@@ -168,7 +540,7 @@ public final class Regions {
 
     private static Region read(JsonObject json) {
         String name = json.get("name").getAsString();
-        if (!validName(name))
+        if (!NAME.matcher(name).matches())
             throw new IllegalArgumentException("region name " + name);
         JsonArray box = json.getAsJsonArray("box");
         if (box.size() != 6)
@@ -176,18 +548,42 @@ public final class Regions {
         List<Integer> corners = new ArrayList<>(6);
         for (JsonElement corner : box)
             corners.add(corner.getAsInt());
-        JsonElement description = json.get("description");
+        List<String> tags = new ArrayList<>();
+        if (json.has("tags"))
+            json.getAsJsonArray("tags").forEach(tag -> tags.add(tag.getAsString()));
+        String color = text(json, "color"),
+            description = text(json, "description"),
+            expires = text(json, "expires");
+        String source = text(json, "source"),
+            script = text(json, "script"),
+            branch = text(json, "branch");
+        if (color != null && !Annotation.COLORS.contains(color))
+            throw new IllegalArgumentException("color of " + name);
+        if (Region.Source.SCRIPT.id().equals(source) && (script == null || branch == null))
+            throw new IllegalArgumentException("script of " + name);
         return new Region(
             name,
             List.copyOf(corners),
-            description == null || description.isJsonNull() ? "" : description.getAsString()
+            List.copyOf(tags),
+            color,
+            description == null ? "" : description,
+            expires == null ? null : Instant.parse(expires),
+            source == null ? null : Region.Source.of(source),
+            script,
+            branch
         );
+    }
+
+    /** Null when absent or null. */
+    private static String text(JsonObject json, String key) {
+        JsonElement value = json.get(key);
+        return value == null || value.isJsonNull() ? null : value.getAsString();
     }
 
     private void setAside(String world, Exception cause) {
         Path file = file(world), aside = file.resolveSibling("regions.json.damaged");
         try {
-            Files.move(file, aside, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            Files.move(file, aside, StandardCopyOption.REPLACE_EXISTING);
             warn.accept(
                 "The regions of world "
                     + world

@@ -19,6 +19,7 @@ import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -107,7 +108,7 @@ class ProtocolServerTest {
 
     private JsonObject hello() throws InterruptedException {
         return client.call(
-            "{\"id\":1,\"op\":\"hello\",\"params\":{\"protocol\":1,\"world\":\"world\"}}"
+            "{\"id\":1,\"op\":\"hello\",\"params\":{\"protocol\":2,\"world\":\"world\"}}"
         );
     }
 
@@ -128,14 +129,14 @@ class ProtocolServerTest {
         assertError(client.call("{\"id\":\"a\",\"op\":\"catalog\"}"), "\"a\"", "hello_required");
         assertError(
             client.call(
-                "{\"id\":2,\"op\":\"hello\",\"params\":{\"protocol\":2,\"world\":\"world\"}}"
+                "{\"id\":2,\"op\":\"hello\",\"params\":{\"protocol\":1,\"world\":\"world\"}}"
             ),
             2,
             "protocol_mismatch"
         );
         assertError(
             client.call(
-                "{\"id\":3,\"op\":\"hello\",\"params\":{\"protocol\":1,\"world\":\"nether\"}}"
+                "{\"id\":3,\"op\":\"hello\",\"params\":{\"protocol\":2,\"world\":\"nether\"}}"
             ),
             3,
             "world_not_found"
@@ -306,7 +307,7 @@ class ProtocolServerTest {
                 "{\"id\":"
                     + (10 + i)
                     + ",\"op\":\"commit\",\"params\":{\"branch\":\"main\",\"request_id\":\""
-                    + java.util.UUID.randomUUID()
+                    + UUID.randomUUID()
                     + "\",\"kind\":\"run\",\"label\":\"a.py\",\"origin\":[0,0,0],\"states\":"
                     + states
                     + ",\"cells\":[[0,70,0,"
@@ -338,7 +339,7 @@ class ProtocolServerTest {
         client
             .send(
                 "{\"id\":2,\"op\":\"commit\",\"params\":{\"branch\":\"main\",\"request_id\":\""
-                    + java.util.UUID.randomUUID()
+                    + UUID.randomUUID()
                     + "\",\"kind\":\"run\",\"label\":\"a.py\",\"origin\":[0,0,0],\"states\":[\"minecraft:stone\"],"
                     + "\"cells\":[[0,70,0,0],[1,70,0,0]],\"reads\":[]}}"
             );
@@ -395,7 +396,7 @@ class ProtocolServerTest {
         );
         JsonObject commit = client.call(
             "{\"id\":3,\"op\":\"commit\",\"params\":{\"branch\":\"wall\",\"request_id\":\""
-                + java.util.UUID.randomUUID()
+                + UUID.randomUUID()
                 + "\",\"kind\":\"run\",\"label\":\"a.py\",\"origin\":[0,0,0],"
                 + "\"states\":[\"minecraft:stone\"],\"cells\":[[0,70,0,0]],\"reads\":[]}}"
         );
@@ -448,7 +449,7 @@ class ProtocolServerTest {
         client
             .send(
                 "{\"id\":3,\"op\":\"commit\",\"params\":{\"branch\":\"wall\",\"request_id\":\""
-                    + java.util.UUID.randomUUID()
+                    + UUID.randomUUID()
                     + "\",\"kind\":\"run\",\"label\":\"a.py\",\"origin\":[0,0,0],\"states\":[\"minecraft:stone\"],"
                     + "\"cells\":[[0,70,0,0]],\"reads\":[]}}"
             );
@@ -460,7 +461,7 @@ class ProtocolServerTest {
             assertTrue(client.reply().get("ok").getAsBoolean());
         JsonObject merge = client.call(
             "{\"id\":5,\"op\":\"worktree_merge\",\"params\":{\"name\":\"wall\",\"request_id\":\""
-                + java.util.UUID.randomUUID()
+                + UUID.randomUUID()
                 + "\"}}"
         );
         JsonObject error = merge.getAsJsonObject("error");
@@ -499,7 +500,8 @@ class ProtocolServerTest {
         hello();
         assertEquals(
             json(
-                "{\"region\":{\"name\":\"tower\",\"box\":[0,64,0,9,90,9],\"description\":\"north\"}}"
+                "{\"region\":{\"name\":\"tower\",\"box\":[0,64,0,9,90,9],\"tags\":[\"from_agent\"],\"color\":\"yellow\","
+                    + "\"description\":\"north\"}}"
             ),
             result(
                 client
@@ -517,7 +519,8 @@ class ProtocolServerTest {
         );
         assertEquals(
             json(
-                "{\"items\":[{\"name\":\"tower\",\"box\":[0,64,0,9,90,9],\"description\":\"north\"}],\"total\":2}"
+                "{\"items\":[{\"name\":\"tower\",\"box\":[0,64,0,9,90,9],\"tags\":[\"from_agent\"],\"color\":\"yellow\","
+                    + "\"description\":\"north\"}],\"total\":2}"
             ),
             result(client.call(
                 "{\"id\":4,\"op\":\"region_list\",\"params\":{\"page\":2,\"limit\":1}}"
@@ -540,13 +543,13 @@ class ProtocolServerTest {
             "outside_world"
         );
         assertEquals(
-            json("{}"),
+            json("{\"removed\":[\"gate\"]}"),
             result(client.call(
-                "{\"id\":7,\"op\":\"region_remove\",\"params\":{\"name\":\"gate\"}}"
+                "{\"id\":7,\"op\":\"region_remove\",\"params\":{\"names\":[\"gate\"]}}"
             ))
         );
         assertError(
-            client.call("{\"id\":8,\"op\":\"region_remove\",\"params\":{\"name\":\"gate\"}}"),
+            client.call("{\"id\":8,\"op\":\"region_remove\",\"params\":{\"names\":[\"gate\"]}}"),
             8,
             "region_not_found"
         );
@@ -659,6 +662,220 @@ class ProtocolServerTest {
         assertEquals(
             List.of(true, false),
             backend.players.told().stream().map(FakePlayers.Line::button).toList()
+        );
+    }
+
+    /** Sends {@code op} with {@code params} and returns its result. */
+    private JsonObject done(String op, String params) throws InterruptedException {
+        return result(client.call("{\"id\":50,\"op\":\"" + op + "\",\"params\":" + params + "}"));
+    }
+
+    private void refused(String code, String op, String params) throws InterruptedException {
+        assertError(
+            client.call("{\"id\":51,\"op\":\"" + op + "\",\"params\":" + params + "}"),
+            51,
+            code
+        );
+    }
+
+    /** The names {@code region_list} gives. */
+    private List<String> regions(String params) throws InterruptedException {
+        return done("region_list", params)
+            .getAsJsonArray("items")
+            .asList()
+            .stream()
+            .map(each -> each.getAsJsonObject().get("name").getAsString())
+            .toList();
+    }
+
+    private void commit(String branch, String cells) throws InterruptedException {
+        done(
+            "commit",
+            "{\"branch\":\""
+                + branch
+                + "\",\"request_id\":\""
+                + UUID.randomUUID()
+                + "\",\"kind\":\"run\",\"label\":\"a.py\","
+                + "\"origin\":[0,64,0],\"states\":[\"minecraft:stone\"],\"cells\":"
+                + cells
+                + ",\"reads\":[]}"
+        );
+    }
+
+    @Test
+    void theLastChangeFollowsTheHistoryOfEachBranchAndCanOnlyBeShownAndHidden() throws Exception {
+        hello();
+        assertEquals(List.of(), regions("{}"));
+        commit("main", "[[0,64,0,0],[4,70,2,0]]");
+        done("worktree_create", "{\"name\":\"wall\"}");
+        commit("wall", "[[9,64,9,0]]");
+        assertEquals(
+            json(
+                """
+                {"items":[{"name":"last_change","box":[0,64,0,4,70,2],"tags":["from_run"],"color":"light_blue","description":"","branch":"main"},
+                          {"name":"last_change.wall","box":[9,64,9,9,64,9],"tags":["from_run"],"color":"light_blue","description":"","branch":"wall"}],
+                 "total":2}"""
+            ),
+            done("region_list", "{\"tags\":[\"from_run\"]}")
+        );
+
+        done("region_put", "{\"name\":\"tower\",\"box\":[0,64,0,1,65,1]}");
+        refused(
+            "invalid_region_name",
+            "region_put",
+            "{\"name\":\"last_change.x\",\"box\":[0,64,0,1,65,1]}"
+        );
+        refused("region_reserved", "region_remove", "{\"names\":[\"tower\",\"last_change\"]}");
+        assertEquals(json("{\"removed\":[\"tower\"]}"), done("region_remove", "{\"all\":true}"));
+        assertEquals(List.of("last_change", "last_change.wall"), regions("{}"));
+
+        done("undo", "{\"branch\":\"main\",\"count\":1}");
+        done("worktree_remove", "{\"name\":\"wall\",\"force\":true}");
+        assertEquals(List.of(), regions("{}"));
+    }
+
+    @Test
+    void aScriptsRegionsReplaceItsEarlierOnesOnThatBranchAndNobodyElses() throws Exception {
+        hello();
+        done("worktree_create", "{\"name\":\"wall\"}");
+        done("region_put", "{\"name\":\"mine\",\"box\":[0,64,0,1,65,1]}");
+        String box = "\"box\":[0,64,0,1,65,1]}";
+        assertEquals(
+            json("{\"saved\":[\"house\",\"attic\"],\"removed\":[]}"),
+            done(
+                "region_save_script",
+                "{\"script\":\"My House.py\",\"branch\":\"main\",\"regions\":[{\"name\":\"house\",\"tags\":[\"hall\"],"
+                    + box
+                    + ",{\"name\":\"attic\","
+                    + box
+                    + "]}"
+            )
+        );
+        assertEquals(
+            json(
+                "[{\"name\":\"house\",\"box\":[0,64,0,1,65,1],\"tags\":[\"hall\",\"from_script\",\"script_my_house\"],\"color\":\"red\","
+                    + "\"description\":\"\",\"script\":\"My House.py\",\"branch\":\"main\"}]"
+            ),
+            done("region_list", "{\"tags\":[\"hall\"]}").get("items")
+        );
+        done(
+            "region_save_script",
+            "{\"script\":\"other.py\",\"branch\":\"main\",\"regions\":[{\"name\":\"theirs\","
+                + box
+                + "]}"
+        );
+
+        // A taken name changes nothing, not even the regions the run would have replaced.
+        for (String taken : List.of("mine", "theirs")) {
+            refused(
+                "region_name_taken",
+                "region_save_script",
+                "{\"script\":\"My House.py\",\"branch\":\"main\",\"regions\":[{\"name\":\""
+                    + taken
+                    + "\","
+                    + box
+                    + "]}"
+            );
+        }
+        refused(
+            "invalid_region",
+            "region_save_script",
+            "{\"script\":\"My House.py\",\"branch\":\"main\",\"regions\":[{\"name\":\"a\","
+                + box
+                + ",{\"name\":\"a\","
+                + box
+                + "]}"
+        );
+        assertEquals(List.of("attic", "house", "mine", "theirs"), regions("{}"));
+
+        // On another branch the script takes over a name and leaves its others.
+        assertEquals(
+            json("{\"saved\":[\"house\"],\"removed\":[]}"),
+            done(
+                "region_save_script",
+                "{\"script\":\"My House.py\",\"branch\":\"wall\",\"regions\":[{\"name\":\"house\","
+                    + box
+                    + "]}"
+            )
+        );
+        assertEquals(
+            json("{\"saved\":[],\"removed\":[\"attic\"]}"),
+            done(
+                "region_save_script",
+                "{\"script\":\"My House.py\",\"branch\":\"main\",\"regions\":[]}"
+            )
+        );
+        assertEquals(List.of("house", "mine", "theirs"), regions("{}"));
+        done("worktree_remove", "{\"name\":\"wall\"}");
+        assertEquals(List.of("mine", "theirs"), regions("{}"));
+    }
+
+    @Test
+    void puttingAndTaggingARegionKeepWhatIsNotGiven() throws Exception {
+        hello();
+        done(
+            "region_put",
+            "{\"name\":\"gate\",\"box\":[0,64,0,1,65,1],\"tags\":[\"tower_base\",\"north\"],\"color\":\"black\",\"description\":\"d\",\"ttl_seconds\":60}"
+        );
+        JsonObject again = done("region_put", "{\"name\":\"gate\",\"box\":[5,64,5,6,65,6]}")
+            .getAsJsonObject("region");
+        assertEquals(
+            json(
+                "{\"name\":\"gate\",\"box\":[5,64,5,6,65,6],\"tags\":[\"tower_base\",\"north\",\"from_agent\"],\"color\":\"black\",\"description\":\"d\"}"
+            ),
+            again
+        );
+        JsonObject tagged = done(
+            "region_tag",
+            "{\"name\":\"gate\",\"add\":[\"north\",\"west\"],\"remove\":[\"tower_base\",\"gone\"]}"
+        )
+        .getAsJsonObject("region");
+        assertEquals(json("[\"north\",\"west\",\"from_agent\"]"), tagged.get("tags"));
+        for (String bad : List.of(
+            "\"tags\":[\"from_player\"]",
+            "\"tags\":[\"script_x\"]",
+            "\"tags\":[\"a\",\"a\"]",
+            "\"tags\":[\"#a\"]",
+            "\"tags\":\"a\"",
+            "\"color\":\"teal\"",
+            "\"description\":\"a\\nb\"",
+            "\"ttl_seconds\":0",
+            "\"ttl_seconds\":86401",
+            "\"ttl_seconds\":1.5"
+        )) {
+            refused(
+                "invalid_region",
+                "region_put",
+                "{\"name\":\"gate\",\"box\":[0,64,0,1,65,1]," + bad + "}"
+            );
+        }
+        refused("invalid_region", "region_tag", "{\"name\":\"gate\",\"remove\":[\"from_agent\"]}");
+    }
+
+    @Test
+    void showAndHideGiveEveryPlayerTheirRulesAndTakeExactlyOneKindOfTarget() throws Exception {
+        hello();
+        done("region_put", "{\"name\":\"gate\",\"box\":[0,64,0,1,65,1]}");
+        assertEquals(json("{\"players\":[]}"), done("region_hide", "{\"all\":true}"));
+        done("fake_player", "{\"name\":\"Steve\",\"eye\":[0,70,0]}");
+        done("fake_player", "{\"name\":\"alex\",\"eye\":[0,70,0]}");
+        refused("region_not_found", "region_hide", "{\"names\":[\"gate\",\"nope\"]}");
+        for (String bad : List.of(
+            "{}",
+            "{\"names\":[\"gate\"],\"all\":true}",
+            "{\"names\":[]}",
+            "{\"all\":false}"
+        ))
+            refused("invalid_params", "region_hide", bad);
+        assertEquals("", backend.players.rules("alex").encode());
+        assertEquals(
+            json("{\"players\":[\"alex\",\"Steve\"]}"),
+            done("region_hide", "{\"tags\":[\"none_has_it\",\"from_agent\"]}")
+        );
+        done("region_show", "{\"names\":[\"gate\"]}");
+        assertEquals(
+            "-tag:none_has_it -tag:from_agent +name:gate",
+            backend.players.rules("Steve").encode()
         );
     }
 }

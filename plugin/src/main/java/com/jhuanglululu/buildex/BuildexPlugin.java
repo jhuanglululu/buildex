@@ -2,6 +2,8 @@ package com.jhuanglululu.buildex;
 
 import com.jhuanglululu.buildex.comm.Annotations;
 import com.jhuanglululu.buildex.comm.Communication;
+import com.jhuanglululu.buildex.comm.LastChanges;
+import com.jhuanglululu.buildex.comm.PlayerRules;
 import com.jhuanglululu.buildex.comm.RegionCommand;
 import com.jhuanglululu.buildex.comm.Regions;
 import com.jhuanglululu.buildex.history.DiskHistory;
@@ -9,6 +11,7 @@ import com.jhuanglululu.buildex.message.LifecycleMessages;
 import com.jhuanglululu.buildex.paper.AnnotationDrawing;
 import com.jhuanglululu.buildex.paper.PaperBackend;
 import com.jhuanglululu.buildex.paper.PaperPlayers;
+import com.jhuanglululu.buildex.paper.RegionDrawing;
 import com.jhuanglululu.buildex.protocol.ProtocolServer;
 import com.jhuanglululu.buildex.transport.BridgeAuth;
 import com.jhuanglululu.buildex.transport.BridgeConfig;
@@ -34,6 +37,7 @@ public final class BuildexPlugin extends JavaPlugin {
     private ViewFeature viewing;
     private Annotations annotations;
     private AnnotationDrawing drawing;
+    private RegionDrawing regionDrawing;
 
     @Override
     public void onEnable() {
@@ -86,9 +90,16 @@ public final class BuildexPlugin extends JavaPlugin {
             new DiskHistory(getDataFolder().toPath().resolve("history"), keep, historyProblem);
         Worktrees worktrees =
             new Worktrees(getDataFolder().toPath().resolve("worktrees"), history, historyProblem);
-        Regions regions = new Regions(getDataFolder().toPath().resolve("regions"), historyProblem);
+        Regions regions = new Regions(
+            getDataFolder().toPath().resolve("regions"),
+            Instant::now,
+            new LastChanges(history, worktrees)::of,
+            historyProblem
+        );
+        PlayerRules rules = new PlayerRules(this);
+        PaperPlayers players = new PaperPlayers(this, rules);
         Annotations marks = new Annotations(Instant::now);
-        Communication communication = new Communication(regions, marks, new PaperPlayers(this));
+        Communication communication = new Communication(regions, marks, players);
         ProtocolServer started = new ProtocolServer(
             worlds,
             new InetSocketAddress(bind, port),
@@ -126,11 +137,10 @@ public final class BuildexPlugin extends JavaPlugin {
         server = started;
         annotations = marks;
         drawing = new AnnotationDrawing(this, marks);
-        RegionCommand.register(this, regions, fawe, (what, failure) -> LifecycleMessages.unexpected(
-            getComponentLogger(),
-            what,
-            failure
-        ));
+        BiConsumer<String, Throwable> unexpected =
+            (what, failure) -> LifecycleMessages.unexpected(getComponentLogger(), what, failure);
+        regionDrawing = new RegionDrawing(this, regions, rules, unexpected);
+        RegionCommand.register(this, regions, rules, players::teleportInto, fawe, unexpected);
         if (remote == null)
             LifecycleMessages.ready(getComponentLogger(), port);
         else
@@ -183,6 +193,10 @@ public final class BuildexPlugin extends JavaPlugin {
         if (viewing != null) {
             viewing.close();
             viewing = null;
+        }
+        if (regionDrawing != null) {
+            regionDrawing.close();
+            regionDrawing = null;
         }
         if (drawing != null) {
             drawing.close();

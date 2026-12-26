@@ -8,6 +8,7 @@ import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.regions.CuboidRegion;
 import com.sk89q.worldedit.regions.Region;
 import com.sk89q.worldedit.world.World;
+import java.util.List;
 import org.bukkit.entity.Player;
 
 /** Reads a player's WorldEdit selection. Only loaded once FastAsyncWorldEdit is known to be enabled. */
@@ -15,8 +16,8 @@ final class FaweSelection {
     /** A cuboid of block corners, inclusive. */
     record Cuboid(String world, int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
         /** {@code [x1, y1, z1, x2, y2, z2]}, lower corner first. */
-        int[] box() {
-            return new int[] {minX, minY, minZ, maxX, maxY, maxZ};
+        List<Integer> box() {
+            return List.of(minX, minY, minZ, maxX, maxY, maxZ);
         }
     }
 

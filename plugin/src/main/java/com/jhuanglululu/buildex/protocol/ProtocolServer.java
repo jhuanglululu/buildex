@@ -45,7 +45,7 @@ import org.java_websocket.exceptions.WebsocketNotConnectedException;
  * a time in that order; reads run on a small pool.
  */
 public final class ProtocolServer implements AutoCloseable {
-    public static final int PROTOCOL = 1;
+    public static final int PROTOCOL = 2;
     /** Largest request; a commit with 2,000,000 cells and 2,000,000 reads is about 100 MiB. */
     static final int MAX_REQUEST_BYTES = 256 * 1024 * 1024;
     static final int MAX_SECTIONS = 4096;
@@ -273,7 +273,12 @@ public final class ProtocolServer implements AutoCloseable {
                 session,
                 id,
                 message,
-                (world, params) -> WorktreeOps.remove(worktrees, world, params)
+                (world, params) -> WorktreeOps.remove(
+                    worktrees,
+                    communication.regions(),
+                    world,
+                    params
+                )
             ));
             case "worktree_conflicts" -> guarded(session, id, () -> onQueue(
                 session,
@@ -320,6 +325,16 @@ public final class ProtocolServer implements AutoCloseable {
                     params
                 )
             ));
+            case "region_tag" -> guarded(session, id, () -> onQueue(
+                session,
+                id,
+                message,
+                (world, params) -> CommunicationOps.regionTag(
+                    communication.regions(),
+                    world,
+                    params
+                )
+            ));
             case "region_list" -> onPool(session, id, () -> reply(
                 session,
                 id,
@@ -338,6 +353,28 @@ public final class ProtocolServer implements AutoCloseable {
                 (world, params) -> CommunicationOps.regionRemove(
                     communication.regions(),
                     world,
+                    params
+                )
+            ));
+            case "region_show", "region_hide" -> guarded(session, id, () -> onQueue(
+                session,
+                id,
+                message,
+                (world, params) -> CommunicationOps.regionRule(
+                    communication,
+                    world,
+                    op.equals("region_show"),
+                    params
+                )
+            ));
+            case "region_save_script" -> guarded(session, id, () -> onQueue(
+                session,
+                id,
+                message,
+                (world, params) -> CommunicationOps.regionSaveScript(
+                    communication.regions(),
+                    world,
+                    branch(world, params),
                     params
                 )
             ));

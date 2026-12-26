@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.jhuanglululu.buildex.comm.Regions;
 import com.jhuanglululu.buildex.fake.FakeWorld;
 import com.jhuanglululu.buildex.history.Checkpoint;
 import com.jhuanglululu.buildex.history.MemoryHistory;
@@ -33,6 +34,15 @@ class WorktreeTest {
     private final Worktrees worktrees = new Worktrees(null, history, (problem, cause) -> {
         throw new AssertionError(problem, cause);
     });
+
+    private final Regions regions = new Regions(
+        null,
+        () -> Instant.EPOCH,
+        world -> List.of(),
+        (problem, cause) -> {
+            throw new AssertionError(problem, cause);
+        }
+    );
 
     private static JsonObject params(String json) {
         return JsonParser.parseString(json).getAsJsonObject();
@@ -231,15 +241,16 @@ class WorktreeTest {
         worktrees.create("world", "empty");
         worktrees.create("world", "wall");
         commit("wall", STONE, new int[] {0, 70, 0});
-        WorktreeOps.remove(worktrees, main, params("{\"name\":\"empty\"}"));
+        WorktreeOps.remove(worktrees, regions, main, params("{\"name\":\"empty\"}"));
         ProtocolError unmerged = assertThrows(ProtocolError.class, () -> WorktreeOps.remove(
             worktrees,
+            regions,
             main,
             params("{\"name\":\"wall\"}")
         ));
         assertEquals("worktree_unmerged", unmerged.code());
         assertEquals(List.of("wall"), worktrees.list("world").stream().map(w -> w.name()).toList());
-        WorktreeOps.remove(worktrees, main, params("{\"name\":\"wall\",\"force\":true}"));
+        WorktreeOps.remove(worktrees, regions, main, params("{\"name\":\"wall\",\"force\":true}"));
         assertEquals(List.of(), worktrees.list("world"));
 
         // A new worktree of the same name starts empty, and ids keep counting.

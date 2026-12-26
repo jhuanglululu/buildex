@@ -10,5 +10,5 @@ permissions:
     description: Use /worktree to view worktrees in game, which gives flight and passes through the world's blocks until the view ends
     default: op
   buildex.region:
-    description: Use /region to name, list and remove regions of a world for Buildex
+    description: Use /region to name, tag, list and remove regions of a world for Buildex, and to show or hide them for yourself
     default: op

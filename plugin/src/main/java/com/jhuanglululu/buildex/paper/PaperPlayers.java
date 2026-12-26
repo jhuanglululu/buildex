@@ -1,7 +1,9 @@
 package com.jhuanglululu.buildex.paper;
 
 import com.jhuanglululu.buildex.comm.BlockRay;
+import com.jhuanglululu.buildex.comm.PlayerRules;
 import com.jhuanglululu.buildex.comm.Players;
+import com.jhuanglululu.buildex.comm.RegionTarget;
 import com.jhuanglululu.buildex.comm.Teleport;
 import com.jhuanglululu.buildex.message.TellMessages;
 import com.jhuanglululu.buildex.protocol.ProtocolError;
@@ -29,8 +31,11 @@ public final class PaperPlayers implements Players {
     static final double TARGET_DISTANCE = 128;
     private final JavaPlugin plugin;
 
-    public PaperPlayers(JavaPlugin plugin) {
+    private final PlayerRules rules;
+
+    public PaperPlayers(JavaPlugin plugin, PlayerRules rules) {
         this.plugin = plugin;
+        this.rules = rules;
     }
 
     @Override
@@ -138,6 +143,45 @@ public final class PaperPlayers implements Players {
             recipients.forEach(each -> each.sendMessage(line));
             return new Told(recipients.stream().map(Player::getName).toList(), blocked);
         });
+    }
+
+    @Override
+    public List<String> rule(String worldName, boolean show, List<RegionTarget> targets) {
+        return onServerThread(() -> {
+            List<String> names = new ArrayList<>();
+            for (Player player : world(worldName).getPlayers()) {
+                rules.set(player, rules.of(player).with(show, targets));
+                names.add(player.getName());
+            }
+            names.sort(String.CASE_INSENSITIVE_ORDER);
+            return names;
+        });
+    }
+
+    /**
+     * Teleports the player into a region: standing at the center of its box, or in the first free
+     * place above that, up to the top of the world. Runs on the server thread.
+     */
+    public void teleportInto(Player player, String worldName, List<Integer> box) {
+        World world = plugin.getServer().getWorld(worldName);
+        if (world == null) {
+            player.sendMessage(TellMessages.teleportWorldGone(worldName));
+            return;
+        }
+        double eyeHeight = player.getEyeHeight(true);
+        double x = (box.get(0) + box.get(3) + 1) / 2.0, z = (box.get(2) + box.get(5) + 1) / 2.0;
+        for (
+            int feet = Math.floorDiv(box.get(1) + box.get(4) + 1, 2);
+            feet < world.getMaxHeight() - 1;
+            feet++
+        ) {
+            Teleport target = new Teleport(x, feet + eyeHeight, z, null, null);
+            if (blocked(world, target, eyeHeight))
+                continue;
+            teleport(player, worldName, target);
+            return;
+        }
+        player.sendMessage(TellMessages.teleportBlocked());
     }
 
     /** Runs when the button is clicked; the target is checked again, since blocks may have changed since the line was sent. */

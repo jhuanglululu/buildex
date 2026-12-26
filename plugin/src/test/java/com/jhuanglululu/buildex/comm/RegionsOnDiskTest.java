@@ -9,85 +9,211 @@ import com.jhuanglululu.buildex.protocol.ProtocolError;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** Regions on disk: what a restart reads back, and which names are allowed. */
+/** Regions on disk: what a restart reads back, files from before protocol 2, expiry, and which names are allowed. */
 class RegionsOnDiskTest {
+    private static final List<Integer> BOX = List.of(0, 64, 0, 9, 90, 9);
     @TempDir
     Path root;
     private final List<String> warnings = new ArrayList<>();
+    private Instant now = Instant.parse("2026-12-26T12:00:00Z");
 
     private Regions open() {
-        return new Regions(root, (problem, cause) -> warnings.add(problem));
+        return new Regions(root, () -> now, world -> List.of(), (problem, cause) -> warnings.add(
+            problem
+        ));
+    }
+
+    private static Regions.Draft draft(String name) {
+        return new Regions.Draft(name, BOX, null, null, null);
+    }
+
+    private void file(String text) throws Exception {
+        Path file = root.resolve("world").resolve("regions.json");
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, text, StandardCharsets.UTF_8);
     }
 
     @Test
-    void regionsSurviveAReopenPerWorldWithReplacementsAndRemovals() {
+    void everyKindOfRegionSurvivesAReopenPerWorld() {
         Regions regions = open();
-        regions.put("world", "tower", new int[] {0, 64, 0, 9, 90, 9}, "the north tower");
-        regions.put("world", "gate", new int[] {20, 64, 0, 24, 70, 2}, null);
-        regions.put("world", "tower", new int[] {1, 64, 1, 8, 80, 8}, "smaller");
-        regions.put("world_nether", "gate", new int[] {-5, 30, -5, 5, 40, 5}, null);
-        regions.put("world", "old", new int[] {0, 0, 0, 0, 0, 0}, null);
-        regions.remove("world", "old");
+        regions.put(
+            "world",
+            new Regions.Draft(
+                "tower",
+                BOX,
+                List.of("tower_base", "north"),
+                "blue",
+                "the north tower"
+            ),
+            60,
+            Region.Source.AGENT
+        );
+        regions.put("world", draft("gate"), null, Region.Source.PLAYER);
+        regions.put("world", draft("old"), null, Region.Source.PLAYER);
+        regions.saveScript("world", "house.py", "wall", List.of(draft("house.hall")));
+        regions.put("world_nether", draft("gate"), null, Region.Source.AGENT);
+        regions.remove("world", List.of(RegionTarget.name("old")));
 
         Regions reopened = open();
         assertEquals(
-            List.of(
-                new Regions.Region("gate", List.of(20, 64, 0, 24, 70, 2), ""),
-                new Regions.Region("tower", List.of(1, 64, 1, 8, 80, 8), "smaller")
-            ),
-            reopened.list("world")
+            List.of("gate", "house.hall", "tower"),
+            reopened.list("world").stream().map(Region::name).toList()
         );
-        assertEquals(
-            List.of(new Regions.Region("gate", List.of(-5, 30, -5, 5, 40, 5), "")),
-            reopened.list("world_nether")
-        );
-        assertEquals(
-            "region_not_found",
-            assertThrows(ProtocolError.class, () -> reopened.remove("world", "old")).code()
-        );
+        assertEquals(regions.list("world"), reopened.list("world"));
+        assertEquals(regions.list("world_nether"), reopened.list("world_nether"));
         assertTrue(warnings.isEmpty(), warnings.toString());
     }
 
     @Test
-    void anUnreadableFileIsSetAsideAndTheWorldStartsEmpty() throws Exception {
-        Path file = root.resolve("world").resolve("regions.json");
-        Files.createDirectories(file.getParent());
-        Files.writeString(
-            file,
-            "{\"regions\": [{\"name\": \"Bad Name\", \"box\": [0, 0, 0, 1, 1, 1]}]}",
-            StandardCharsets.UTF_8
+    void aFileFromBeforeProtocolTwoReadsWithoutTagsColorOrSource() throws Exception {
+        file(
+            """
+                {"regions":[{"name":"gate","box":[20,64,0,24,70,2],"description":"south"},
+                            {"name":"last_change","box":[0,0,0,1,1,1],"description":""}]}"""
         );
+        Regions regions = open();
+        assertEquals(
+            List.of(new Region(
+                "gate",
+                List.of(20, 64, 0, 24, 70, 2),
+                List.of(),
+                null,
+                "south",
+                null,
+                null,
+                null,
+                null
+            )),
+            regions.list("world")
+        );
+        assertEquals("orange", regions.get("world", "gate").drawnColor());
+        assertEquals(List.of(), regions.get("world", "gate").allTags());
+        // The name of a last change was free then and is not now.
+        assertEquals(1, warnings.size(), warnings.toString());
+        // A script may not take it: nobody knows whose it is.
+        assertEquals(
+            "region_name_taken",
+            assertThrows(ProtocolError.class, () -> regions.saveScript(
+                "world",
+                "a.py",
+                "main",
+                List.of(draft("gate"))
+            ))
+            .code()
+        );
+    }
+
+    @Test
+    void anUnreadableFileIsSetAsideAndTheWorldStartsEmpty() throws Exception {
+        file("{\"regions\": [{\"name\": \"Bad Name\", \"box\": [0, 0, 0, 1, 1, 1]}]}");
 
         Regions regions = open();
         assertEquals(List.of(), regions.list("world"));
         assertEquals(1, warnings.size(), warnings.toString());
         assertTrue(Files.exists(root.resolve("world").resolve("regions.json.damaged")));
-        assertFalse(Files.exists(file));
+        assertFalse(Files.exists(root.resolve("world").resolve("regions.json")));
         // The next put writes a fresh file that reads back.
-        regions.put("world", "keep", new int[] {0, 0, 0, 1, 1, 1}, null);
+        regions.put("world", draft("keep"), null, Region.Source.AGENT);
         assertEquals(1, open().list("world").size());
     }
 
     @Test
-    void namesFollowTheWorktreeRule() {
-        for (String good : List.of("a", "9", "north-wall_2", "main", "a".repeat(32))) {
+    void anExpiredRegionIsGoneFromEveryAnswerAndFromTheNextFile() throws Exception {
+        Regions regions = open();
+        regions.put(
+            "world",
+            new Regions.Draft("short", BOX, List.of("a"), null, null),
+            10,
+            Region.Source.AGENT
+        );
+        now = now.plusSeconds(9);
+        assertEquals(1, regions.list("world").size());
+        now = now.plusSeconds(1);
+        assertEquals(List.of(), regions.list("world"));
+        assertEquals(
+            "region_not_found",
+            assertThrows(ProtocolError.class, () -> regions.remove(
+                "world",
+                List.of(RegionTarget.name("short"))
+            ))
+            .code()
+        );
+        // Its tags are not kept by a new region of the name.
+        assertEquals(
+            List.of(),
+            regions.put("world", draft("short"), null, Region.Source.AGENT).tags()
+        );
+        assertFalse(
+            Files.readString(root.resolve("world").resolve("regions.json")).contains("expires")
+        );
+    }
+
+    @Test
+    void aWorldHoldsAtMost1024StoredRegionsAndReplacingDoesNotCount() {
+        Regions regions = new Regions(
+            null,
+            () -> now,
+            world -> List.of(),
+            (problem, cause) -> warnings.add(problem)
+        );
+        regions.saveScript(
+            "world",
+            "a.py",
+            "main",
+            java.util.stream.IntStream.range(0, 1024).mapToObj(i -> draft("r" + i)).toList()
+        );
+        assertEquals(
+            "region_limit",
+            assertThrows(ProtocolError.class, () -> regions.put(
+                "world",
+                draft("extra"),
+                null,
+                Region.Source.AGENT
+            ))
+            .code()
+        );
+        regions.put("world", draft("r0"), null, Region.Source.AGENT);
+        assertEquals(1024, regions.list("world").size());
+    }
+
+    @Test
+    void namesMayHaveDotsAndLastChangesAreReserved() {
+        for (String good : List.of(
+            "a",
+            "9",
+            "north-wall_2",
+            "house.upper.room2",
+            "last_changes",
+            "a".repeat(64)
+        )) {
             assertTrue(Regions.validName(good), good);
         }
-        for (String bad : List.of("", "-a", "_a", "North", "a b", "a.b", "a".repeat(33), "é")) {
-            assertFalse(Regions.validName(bad), bad);
+        for (String bad : List.of(
+            "",
+            "-a",
+            "_a",
+            ".a",
+            "North",
+            "a b",
+            "a/b",
+            "a".repeat(65),
+            "é",
+            "last_change",
+            "last_change.wall"
+        )) {
             assertEquals(
                 "invalid_region_name",
-                assertThrows(ProtocolError.class, () -> open().put(
-                    "world",
-                    bad,
-                    new int[] {0, 0, 0, 0, 0, 0},
-                    null
-                ))
+                assertThrows(
+                    ProtocolError.class,
+                    () -> open().put("world", draft(bad), null, Region.Source.AGENT),
+                    bad
+                )
                 .code()
             );
         }

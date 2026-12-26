@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.function.BiConsumer;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 
 /**
@@ -101,6 +102,14 @@ public final class Worktrees {
     /** The world's worktrees by name. */
     public synchronized List<Worktree> list(String world) {
         return new ArrayList<>(of(world).values());
+    }
+
+    /** What {@code read} makes of each of the world's worktrees, by name, while none can be created or removed. */
+    public synchronized <T> List<T> each(String world, Function<Worktree, T> read) {
+        List<T> result = new ArrayList<>();
+        for (Worktree worktree : of(world).values())
+            result.add(read.apply(worktree));
+        return result;
     }
 
     public synchronized Worktree create(String world, String name) {

@@ -33,4 +33,11 @@ public interface Players {
      * {@code player_not_found} or {@code no_players}.
      */
     Told tell(String world, String text, String player, Teleport teleport) throws ProtocolError;
+
+    /**
+     * Adds a rule to show or hide each of {@code targets}, in that order, to the region rules of
+     * every player in {@code world}, spectators and vanished ones too, and returns their names
+     * in name order.
+     */
+    List<String> rule(String world, boolean show, List<RegionTarget> targets) throws ProtocolError;
 }

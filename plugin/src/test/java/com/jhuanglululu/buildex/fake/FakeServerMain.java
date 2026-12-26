@@ -7,6 +7,7 @@ import com.google.gson.JsonPrimitive;
 import com.google.gson.reflect.TypeToken;
 import com.jhuanglululu.buildex.comm.Annotations;
 import com.jhuanglululu.buildex.comm.Communication;
+import com.jhuanglululu.buildex.comm.LastChanges;
 import com.jhuanglululu.buildex.comm.Regions;
 import com.jhuanglululu.buildex.history.MemoryHistory;
 import com.jhuanglululu.buildex.protocol.ProtocolError;
@@ -120,19 +121,22 @@ public final class FakeServerMain {
     /** A loopback server on {@code port} (0 for any free port), started. */
     public static ProtocolServer start(FakeBackend backend, int port) throws Exception {
         MemoryHistory history = new MemoryHistory(200);
+        Worktrees worktrees = new Worktrees(null, history, (problem, cause) -> System.err.println(
+            problem + ": " + cause
+        ));
+        Regions regions = new Regions(
+            null,
+            Instant::now,
+            new LastChanges(history, worktrees)::of,
+            (problem, cause) -> System.err.println(problem + ": " + cause)
+        );
         ProtocolServer server = new ProtocolServer(
             backend,
             new InetSocketAddress(InetAddress.getLoopbackAddress(), port),
             null,
             history,
-            new Worktrees(null, history, (problem, cause) -> System.err.println(
-                problem + ": " + cause
-            )),
-            new Communication(
-                new Regions(null, (problem, cause) -> System.err.println(problem + ": " + cause)),
-                new Annotations(Instant::now),
-                backend.players
-            ),
+            worktrees,
+            new Communication(regions, new Annotations(Instant::now), backend.players),
             Instant::now,
             new ProtocolServer.Log() {
                 @Override

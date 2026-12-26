@@ -20,7 +20,6 @@ class AnnotationsTest {
             Annotation.LABEL,
             null,
             null,
-            null,
             List.of(0.5, 65.0, 0.5),
             "here",
             "orange",
