@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use simc::data::{Block as Kind, BlockPos, Direction};
-use simc::world::{BlockBounds, ChunkStoreMut, Patch, SectionReader};
+use simc::world::{BlockBounds, ChunkStore, ChunkStoreMut, Patch, SectionReader};
 
 use crate::block::Block;
 use crate::world::Main;
@@ -150,6 +150,13 @@ impl Session {
         match command {
             Command::Corner { second, at } => {
                 let at = at.unwrap_or(from.at);
+                let height = world.height();
+                if at.y < height.min_y()
+                    || at.y > height.max_y()
+                    || world.chunk(at.chunk()).is_none()
+                {
+                    return Err("That is outside the world".into());
+                }
                 self.corners[usize::from(second)] = Some(at);
                 let size = self.selection().map_or_else(String::new, |bounds| {
                     format!(" ({} blocks)", volume(bounds))
@@ -181,7 +188,7 @@ impl Session {
             }
             Command::Stack { count, direction } => {
                 let bounds = self.selected()?;
-                if volume(bounds) * u64::from(count.unsigned_abs()) > MOST {
+                if volume(bounds).saturating_mul(u64::from(count.unsigned_abs())) > MOST {
                     return Err(format!("At most {MOST} blocks at once"));
                 }
                 let direction = direction.unwrap_or(from.facing);
@@ -321,7 +328,7 @@ fn copy(world: &Main, bounds: BlockBounds, origin: BlockPos) -> Patch<Block> {
 }
 
 fn volume(bounds: BlockBounds) -> u64 {
-    bounds.size().into_iter().product()
+    bounds.size().into_iter().fold(1, u64::saturating_mul)
 }
 
 fn step(direction: Direction) -> [i32; 3] {

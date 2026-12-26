@@ -553,16 +553,7 @@ fn draft(params: &Params) -> Result<Draft> {
     let name = string(params, "name")?;
     check_name(name)?;
     let bounds = corners(params, "box")?;
-    if bounds[1] < HEIGHT.0 || bounds[4] > HEIGHT.1 {
-        return Err(Error::new(
-            "outside_world",
-            format!(
-                "params.box is outside the world height ({} to {}).",
-                HEIGHT.0, HEIGHT.1
-            ),
-        ));
-    }
-    check_border("params.box", bounds)?;
+    check_box("params.box", bounds)?;
     let text = |key: &str| {
         let value = given(params, key);
         value.map(|value| {
@@ -579,6 +570,20 @@ fn draft(params: &Params) -> Result<Draft> {
         color: text("color").transpose()?,
         description: text("description").transpose()?,
     })
+}
+
+/// Checks that a box is inside the world's height and border.
+pub fn check_box(what: &str, bounds: [i32; 6]) -> Result<()> {
+    if bounds[1] < HEIGHT.0 || bounds[4] > HEIGHT.1 {
+        return Err(Error::new(
+            "outside_world",
+            format!(
+                "{what} is outside the world height ({} to {}).",
+                HEIGHT.0, HEIGHT.1
+            ),
+        ));
+    }
+    check_border(what, bounds)
 }
 
 fn check_border(what: &str, [x1, _, z1, x2, _, z2]: [i32; 6]) -> Result<()> {

@@ -8,6 +8,7 @@ use serde_json::{Map, Value, json};
 
 use crate::data::DYES;
 use crate::error::{Error, Result, existing};
+use crate::protocol::check_box;
 use crate::world::{MAIN, WORLD, World, time};
 
 const MAX_REGIONS: usize = 1024;
@@ -262,6 +263,7 @@ fn check_tags(tags: &[String]) -> Result<()> {
 impl Draft {
     fn check(&self) -> Result<()> {
         check_name(&self.name)?;
+        check_box("The box", self.bounds)?;
         check_tags(self.tags.as_deref().unwrap_or_default())?;
         if let Some(color) = &self.color
             && !DYES.contains(&color.as_str())
