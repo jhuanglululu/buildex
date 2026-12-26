@@ -1,0 +1,26 @@
+[package]
+name = "buildex-server"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+license = "MIT"
+publish = false
+
+[workspace]
+
+[dependencies]
+simc = { path = "../../simc/crates/simc", features = ["anvil", "blocks", "commands", "entity", "save", "survival", "tokio", "ui"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+humantime = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order", "raw_value"] }
+sha2 = "0.11"
+tokio = { version = "1", features = ["net", "rt-multi-thread", "sync", "time"] }
+tokio-tungstenite = "0.29"
+uuid = { version = "1", features = ["serde", "v4"] }
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
