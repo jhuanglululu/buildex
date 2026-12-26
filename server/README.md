@@ -42,6 +42,15 @@ loses at most that much.
 
 An edit is first shown to you alone. A paste of up to 50,000 blocks moves with you until you apply it.
 
+## Export
+
+```sh
+cargo run --release --bin export -- OUTPUT [--data FOLDER] [--worktree NAME]
+```
+
+writes region files to the new folder `OUTPUT`, which is to be a vanilla world's
+`dimensions/minecraft/overworld`. Stop the server first.
+
 ## What it leaves out
 
 Import of worlds, entities other than players, terrain generation, flowing water, falling sand,
