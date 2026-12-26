@@ -182,7 +182,7 @@ impl Session {
     pub fn choose(&mut self, second: bool, at: BlockPos, world: &World) -> Option<Outcome> {
         let height = simc::world::ChunkStore::height(&world.main);
         let is_inside = (height.min_y()..=height.max_y()).contains(&at.y)
-            && crate::world::chunks().contains(at.chunk());
+            && crate::flat::chunks().contains(at.chunk());
         if !is_inside {
             return Some(Err("That is outside the world".into()));
         }

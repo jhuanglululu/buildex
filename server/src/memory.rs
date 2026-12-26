@@ -188,7 +188,7 @@ pub fn parts<'a>(
             bytes,
         });
     };
-    let main = world.main.inner();
+    let main = world.main.held();
     let chunks = main.chunk_positions().filter_map(|at| main.chunk(at));
     add("blocks", MAIN, chunks.map(chunk).sum());
     add("history", MAIN, history(&world.history));

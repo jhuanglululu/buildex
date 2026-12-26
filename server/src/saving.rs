@@ -15,33 +15,24 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use simc::data::{BiomeId, BlockPos, BlockState};
+use simc::data::ChunkPos;
 use simc::proto::Registries;
 use simc::save::{SaveFolder, Snapshot, snapshot, snapshot_patch};
-use simc::world::{
-    BlockBounds, ChunkStore, ChunkStoreMut, GridStore, Patch, Section, Tracked, Unconverted,
-    WorldHeight,
-};
+use simc::world::{ChunkBounds, ChunkStore, Patch, Tracked, Unconverted, WorldHeight};
 use uuid::Uuid;
 
 use crate::block::Block;
+use crate::flat::FlatStore;
 use crate::history::{CellStep, Checkpoint, Edit, History, Record, Step};
 use crate::memory::Records;
 use crate::protocol::Site;
 use crate::regions::{Regions, Rules};
-use crate::world::{Scratch, Way, Worktree, World, chunks};
+use crate::world::{Scratch, Way, Worktree, World};
 
 /// zstd's level, which `simc::save` advises for a server that runs.
 const COMPRESSION: i32 = 3;
 const MAIN_FILE: &str = "main";
 const STATE_FILE: &str = "state.json";
-/// The layers of a new world, from the lowest up.
-const LAYERS: [(i32, BlockState); 4] = [
-    (-64, BlockState::BEDROCK),
-    (-63, BlockState::DIRT),
-    (-62, BlockState::DIRT),
-    (-61, BlockState::GRASS_BLOCK),
-];
 
 type Failure = Box<dyn Error + Send + Sync>;
 pub type AllRules = BTreeMap<Uuid, Rules>;
@@ -113,7 +104,7 @@ pub fn copy(world: &World, regions: &Regions, rules: &AllRules) -> Copy {
         }
     };
     let height = world.main.height();
-    let main = snapshot(&world.main, chunks().positions());
+    let main = snapshot(world.main.inner(), world.main.held().chunk_positions());
     let mut files = vec![(MAIN_FILE.to_owned(), main)];
     let mut worktrees = BTreeMap::new();
     for (name, worktree) in &world.worktrees {
@@ -197,8 +188,12 @@ impl Saves {
     /// The newest save, or a new flat world.
     pub fn load(&self, registries: Arc<Registries>) -> Result<(World, Regions, AllRules), Failure> {
         let height = WorldHeight::new(-64, 384)?;
-        let mut main = flat(height);
+        let mut main = FlatStore::new(height);
         let Some(save) = self.folder.newest() else {
+            // An export has the chunks that are held, and is to have some ground around a build.
+            for at in ChunkBounds::new(ChunkPos::new(-16, -16), ChunkPos::new(15, 15)).positions() {
+                main.hold(at);
+            }
             let world = World {
                 registries,
                 main: Tracked::new(main),
@@ -210,14 +205,14 @@ impl Saves {
             };
             return Ok((world, Regions::default(), AllRules::new()));
         };
-        self.read(save, &mut main, registries)
+        self.read(save, main, registries)
             .map_err(|error| format!("{} can't be read: {error}", save.display()).into())
     }
 
     fn read(
         &self,
         save: &Path,
-        main: &mut GridStore<Block>,
+        mut main: FlatStore,
         registries: Arc<Registries>,
     ) -> Result<(World, Regions, AllRules), Failure> {
         let height = main.height();
@@ -225,7 +220,7 @@ impl Saves {
         let files = simc::save::open(&[path])?;
         let names = files.names(&registries, Unconverted::Error)?;
         for position in files.chunk_positions() {
-            let place = main.chunk_mut(position);
+            let place = main.hold(position);
             let place = place.ok_or_else(|| format!("{position:?} is outside the world"))?;
             let saved = files.chunk(position, &names)?;
             *place = saved
@@ -265,9 +260,8 @@ impl Saves {
             let left = part("left")?;
             scratches.insert(branch, Scratch { before, left });
         }
-        let empty = GridStore::new(height, chunks(), Section::new(Block::AIR, BiomeId::PLAINS));
         let world = World {
-            main: Tracked::new(std::mem::replace(main, empty)),
+            main: Tracked::new(main),
             history: self.history(state.main, &registries)?,
             worktrees,
             removed: Vec::new(),
@@ -385,23 +379,6 @@ fn read_patch(path: &Path, registries: &Registries) -> Result<Patch<Block>, Fail
     let files = simc::save::open(&[path.to_owned()])?;
     let names = files.names(registries, Unconverted::Error)?;
     Ok(files.patch(&names)?)
-}
-
-fn flat(height: WorldHeight) -> GridStore<Block> {
-    let chunks = chunks();
-    let air = Section::new(Block::AIR, BiomeId::PLAINS);
-    let mut blocks = GridStore::new(height, chunks, air);
-    let (low, high) = (chunks.min(), chunks.max());
-    for (y, state) in LAYERS {
-        let layer = BlockBounds::new(
-            BlockPos::new(low.x * 16, y, low.z * 16),
-            BlockPos::new(high.x * 16 + 15, y, high.z * 16 + 15),
-        );
-        for position in layer.positions() {
-            blocks.set(position, state.into());
-        }
-    }
-    blocks
 }
 
 /// How long changes wait to be saved: what a crash can lose.

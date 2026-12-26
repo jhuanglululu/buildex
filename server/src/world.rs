@@ -16,23 +16,20 @@ use std::time::SystemTime;
 use simc::data::{BiomeId, BlockPos, ChunkPos};
 use simc::proto::Registries;
 use simc::world::{
-    BlockBounds, Cell, Chunk, ChunkBounds, ChunkStore, ChunkStoreMut, GridStore, Layer, Patch,
-    PatchBiome, PatchCell, PatchSection, Section, SectionReader, SparseStore, Tracked, WorldHeight,
+    BlockBounds, Cell, Chunk, ChunkStore, ChunkStoreMut, Layer, Patch, PatchBiome, PatchCell,
+    PatchSection, Section, SectionReader, SparseStore, Tracked, WorldHeight,
 };
 
 use crate::block::{Block, blocks};
 use crate::error::{Error, Result, count, existing};
+use crate::flat::{FlatStore, chunks};
 use crate::history::{CellStep, Checkpoint, Edit, History, Record, Step, cells};
 
 pub const MAIN: &str = "main";
 /// The one world there is, as the protocol names it.
 pub const WORLD: &str = "world";
-/// The world's chunks: 512 x 512 blocks around the origin.
-pub fn chunks() -> ChunkBounds {
-    ChunkBounds::new(ChunkPos::new(-16, -16), ChunkPos::new(15, 15))
-}
 
-pub type Main = Tracked<GridStore<Block>>;
+pub type Main = Tracked<FlatStore>;
 pub type Worlds<'a> = simc::world::World<'a, Block>;
 
 pub struct World {
@@ -342,7 +339,7 @@ impl World {
         if let Some(made) = self.history(&commit.branch)?.by_request(&commit.request_id) {
             return Ok(Some(made.clone()));
         }
-        check_inside(commit.patch.chunks(), &commit.patch)?;
+        check_inside(&commit.patch)?;
         self.check_reads(&commit)?;
         let Commit {
             branch,
@@ -997,9 +994,9 @@ pub fn time(at: SystemTime) -> String {
     humantime::format_rfc3339_seconds(at).to_string()
 }
 
-fn check_inside(chunks: impl Iterator<Item = ChunkPos>, patch: &Patch<Block>) -> Result<()> {
-    let world = self::chunks();
-    let Some(chunk) = chunks.into_iter().find(|chunk| !world.contains(*chunk)) else {
+fn check_inside(patch: &Patch<Block>) -> Result<()> {
+    let world = chunks();
+    let Some(chunk) = patch.chunks().find(|chunk| !world.contains(*chunk)) else {
         return Ok(());
     };
     let cell = patch.blocks().find(|(pos, _)| pos.chunk() == chunk);

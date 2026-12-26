@@ -18,7 +18,7 @@ Most Buildex errors name the bad value and the valid choices (`oak_stairs has no
 | Message | What to do |
 | --- | --- |
 | `error world_changed` | A block the script read changed before the commit (a player or another agent edited it). Nothing was written. Run the script again. |
-| `error outside_world` | A position is above, below or beyond the world. Nothing was written. On the simc server x and z go only from -256 to 255: choose another `--origin` or a smaller build. |
+| `error outside_world` | A position is above, below or beyond the world. Nothing was written. Choose another `--origin` or a smaller build. |
 | `the script raised; nothing was committed` | Fix the script and run it again. There is nothing to undo. |
 | `RegionError: The region 'tower' belongs to ...` | A player, the CLI or another script made the region of that name. Nothing was committed. Save under another name. |
 | `the commit succeeded, so the blocks are placed, but the regions were not saved` | The error after it says why. Do not undo. Fix the cause and run the script with `--preview`, which saves only the regions. |

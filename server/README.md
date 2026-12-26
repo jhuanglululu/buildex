@@ -2,7 +2,8 @@
 
 A Minecraft 26.3 server made only for Buildex, on [simc](../../simc). It speaks the same protocol as
 the Paper plugin, so the `buildex` CLI works with it unchanged. It is an experiment beside the
-plugin: one flat world of 512 × 512 blocks, creative mode, nothing that moves or grows by itself.
+plugin: one flat world up to vanilla's world border, creative mode, nothing that moves or
+grows by itself.
 
 It needs the simc repository next to this one, at `../../simc`.
 
@@ -67,7 +68,8 @@ cargo run --release --bin export -- OUTPUT [--data FOLDER] [--worktree NAME]
 ```
 
 writes region files to the new folder `OUTPUT`, which is to be a vanilla world's
-`dimensions/minecraft/overworld`. Stop the server first.
+`dimensions/minecraft/overworld`. Stop the server first. It has the chunks that something was built in
+and, in a world made by this server, the 512 × 512 blocks around the origin. Vanilla generates the rest.
 
 ## What it leaves out
 

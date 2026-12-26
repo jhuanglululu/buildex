@@ -3,7 +3,8 @@
 //!
 //! `cargo run --release --bin export -- OUTPUT [--data FOLDER] [--worktree NAME]` makes the folder
 //! OUTPUT, which is to be a vanilla world's `dimensions/minecraft/overworld`. With a worktree it is
-//! the world as that worktree shows it. Stop the server first, or the last changes can be missing.
+//! the world as that worktree shows it. Chunks that nothing was built in are left out, except for
+//! those around the origin. Stop the server first, or the last changes can be missing.
 
 use std::error::Error;
 use std::path::PathBuf;
@@ -42,8 +43,12 @@ fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
     let (world, ..) = Saves::open(&data)?.load(registries.clone())?;
     let view = world.view(&branch).map_err(|error| error.message)?;
     // `export` makes a region of the chunks of it that follow each other.
-    let mut chunks: Vec<ChunkPos> = world.main.chunk_positions().collect();
-    chunks.sort_by_key(|chunk| (chunk.x >> 5, chunk.z >> 5));
+    let mut chunks: Vec<ChunkPos> = world.main.held().chunk_positions().collect();
+    if let Some(worktree) = world.worktrees.get(&branch) {
+        chunks.extend(worktree.layer.chunk_positions());
+    }
+    chunks.sort_by_key(|chunk| (chunk.x >> 5, chunk.z >> 5, chunk.x, chunk.z));
+    chunks.dedup();
     for region in anvil::export(&view, world.main.height(), chunks, saved) {
         anvil::write(&output, &region?)?;
     }

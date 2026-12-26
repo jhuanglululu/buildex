@@ -193,7 +193,7 @@ For the player, not for the CLI:
 
 An experimental server that takes every command in this skill. `buildex connect` shows it by a plugin version ending in `-simc`. What differs from the Paper plugin:
 
-- There is one world, named `world`: flat grass with its surface block at y -61, so a build stands on y -60. It goes from -256 to 255 in x and z. A run that writes outside fails with `outside_world` and commits nothing; reads outside give air.
+- There is one world, named `world`: flat grass with its surface block at y -61, so a build stands on y -60. The ground goes on in x and z up to the world border.
 - Nothing moves or grows by itself: water does not flow, sand does not fall. There are no mobs or other entities, so captures and pictures show only blocks and players.
 - The player edits with built-in commands like WorldEdit's (`//set`, `//replace`, `//stack`, `//copy`, `//cut`, `//paste`, `//rotate`, `//flip`). As on Paper, these edits are not in `buildex log`.
 - The player can change a worktree while viewing it, by hand and with those commands. Such a block is part of the worktree and is merged with it, but it is in no checkpoint. `undo` and `redo --worktree NAME` therefore list `overridden` cells there, or `skipped` ones with `--keep`, as on `main`. Capture the worktree again before you build on what you remember of it.
