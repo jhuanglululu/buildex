@@ -31,7 +31,7 @@ struct Options {
   var lookAt: SIMD3<Double>?
   var fov: Double?
   var time = PictureTime.noon
-  var show = PictureShow.everything
+  var show = PictureShow.standard
   var manifests: [URL] = []
 }
 

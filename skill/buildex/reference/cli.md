@@ -75,7 +75,7 @@ tower-taller  taller  7x9x7  2 sections (1 new)
 
 - `--eye` takes absolute world coordinates, decimals allowed. A pitch steeper than 89.9 is drawn at 89.9.
 - `--time` and `--show` change only the picture; one capture can be drawn at several times and with several selections.
-- `--show LIST` is ids and sets separated by commas, applied left to right starting from nothing; a leading `-` removes. Write a list that starts with `-` as `--show=-sky`. Ids: `blocks`, `sky`, `labels`, one per entity type (`zombie`, `item_frame`, `player`) and one per particle type (`flame`, `campfire_cosy_smoke`). Sets: `default` (every id), `entities`, `players`, `mobs`, `hostile`, `passive`, `particles`. A name that is neither is an error that lists close names.
+- `--show LIST` is ids and sets separated by commas, applied left to right starting from nothing; a leading `-` removes. Write a list that starts with `-` as `--show=-sky`. Ids: `blocks`, `sky`, `labels`, one per entity type (`zombie`, `item_frame`, `player`) and one per particle type (`flame`, `campfire_cosy_smoke`). Sets: `default` (every id but `player`), `entities`, `players`, `mobs`, `hostile`, `passive`, `particles`. A name that is neither is an error that lists close names.
 - Without `blocks`, entities keep the light the blocks give them. Without `sky` the background is the horizon's colour. A label is drawn only when `labels` and its player's type are both selected. A rider whose vehicle is hidden stays at its seat.
 - A particle type that is not selected is still worked out, so what it spawns is still drawn: `default,-dripping_water` keeps the splashes.
 - Mobs are drawn standing still, turned as captured, with armour, held items, saddles and riders. Invisible mobs show only their equipment.

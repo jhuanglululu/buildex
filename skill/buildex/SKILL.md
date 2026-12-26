@@ -41,7 +41,7 @@ You build by writing a Python script that imports `buildex`, running it with `bu
 - Take several views: `iso-ne,iso-sw` show all four sides between them, `top` shows the plan, and `north`/`south`/`east`/`west` are level views named for the side the camera stands on. For interiors use `--eye X Y Z --look-at X Y Z`.
 - To see what the player sees, pass their eye, yaw and pitch from `buildex players`: `--eye X Y Z --yaw DEG --pitch DEG`. The capture box must hold both the player and what they look at.
 - `--time night` (or `sunrise`, `day`, `noon`, `sunset`, `midnight`, or ticks 0 to 23999) lights the picture for that time; use it to check lamps and windows after dark.
-- `--show` chooses what is drawn: `--show default,-particles` leaves out particles, `--show default,-mobs` mobs, `--show default,-labels` name labels, `--show blocks,sky` everything but the blocks. `buildex picture --list` prints every id and set.
+- `--show` chooses what is drawn. Players are left out unless you ask for them with `--show default,player`; `--show default,-particles` leaves out particles, `--show default,-mobs` mobs, `--show default,-labels` name labels, `--show blocks,sky` everything but the blocks and sky. `buildex picture --list` prints every id and set.
 - Pictures are named `<capture>-<view>.png` and overwritten, so compare before and after with two capture names and the same views:
 
 ```
@@ -151,7 +151,7 @@ buildex annotate put question --at 124 72 -26 --text "house here?" --color yello
 
 - Scripts write block-entity data only for banners, heads, shelves, chiseled bookshelves and signs. Chests, barrels, pots and every other block entity are placed empty, and copying them (`get_blocks`/`place_blocks`, schematics) empties the copy. Sign text is plain text only.
 - No entities can be placed or edited: no mobs, item frames, armor stands or displays.
-- Pictures draw mobs, players, mannequins, displays, armor stands, item frames, paintings, boats, minecarts, end crystals and cushions. Mobs stand still in a neutral pose with their armour, held items, saddles and riders; no walking, attacking or other animation is drawn. Dropped items, projectiles and falling blocks are not drawn.
+- Pictures draw mobs, players (only with `--show default,player`), mannequins, displays, armor stands, item frames, paintings, boats, minecarts, end crystals and cushions. Mobs stand still in a neutral pose with their armour, held items, saddles and riders; no walking, attacking or other animation is drawn. Dropped items, projectiles and falling blocks are not drawn.
 - Entities in a capture come from `main`. A worktree capture holds no mobs, and leaves out an entity when the worktree changed a block its bounding box touches or the block that holds it up (behind an item frame or painting, under a standing entity).
 - Pictures draw the particles blocks give off by themselves (torch flames, campfire smoke, falling leaves, portals, drips). The renderer generates them from the blocks, the same every time for the same capture. Rare ones are often absent: most leaf blocks show no falling leaf.
 - The renderer computes its own light, for the time `--time` gives (noon by default) under a clear sky, whatever the server's time and weather are. Pictures are close to the game but not identical.

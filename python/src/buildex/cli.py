@@ -177,7 +177,7 @@ def _parser():
                               "ticks 0 to 23999 (default noon)")
     picture.add_argument("--show", metavar="LIST",
                          help="what is drawn, e.g. default,-labels or blocks,sky (default "
-                              "default, every id)")
+                              "default, everything but players; default,player adds them)")
     picture.add_argument("--list", action="store_true",
                          help="print every id and set --show takes, then exit; takes no "
                               "capture")

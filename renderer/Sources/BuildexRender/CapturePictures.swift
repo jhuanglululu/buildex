@@ -136,7 +136,7 @@ public final class CapturePictures {
   /// entities are meshed again when the selection of blocks or entity types changes.
   public func picture(
     _ capture: Capture, camera: PictureCamera, width: Int, height: Int,
-    time: Int64 = PictureTime.noon, show: PictureShow = .everything
+    time: Int64 = PictureTime.noon, show: PictureShow = .standard
   ) throws -> Data
   {
     try OffscreenRenderer.check(width: width, height: height)

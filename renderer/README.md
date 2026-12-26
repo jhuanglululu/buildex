@@ -55,8 +55,9 @@ A player whose entity record has a `name` gets a name label above its head, as t
 `--show` takes ids and sets separated by commas. They are applied left to right, starting from nothing: a name adds its id, or every id of its set; a name with a leading `-` removes them. Spaces around a name are ignored.
 
 ```
---show default                    everything (the default)
---show default,-labels            everything but name labels
+--show default                    everything but players (the default)
+--show default,player             everything
+--show default,-labels            the default without name labels
 --show blocks,sky                 no entities
 --show default,-entities,players  blocks, sky, labels, players and mannequins
 --show default,-sky               a flat background in place of the sky
@@ -70,7 +71,7 @@ The ids:
 - one id per entity type the renderer draws, the game's entity id without `minecraft:`: `player`, `mannequin`, `armor_stand`, `item_frame`, `glow_item_frame`, `painting`, `block_display`, `item_display`, `text_display`, `end_crystal`, `cushion`, every boat, chest boat, raft and chest raft (`oak_boat`, `bamboo_chest_raft` and so on), every minecart (`minecart`, `chest_minecart`, `hopper_minecart` and so on), and every mob type that has a model (see Mobs below). An entity whose type is not an id is not drawn.
 - one id per particle type the renderer draws, the game's particle id without `minecraft:`: `flame`, `smoke`, `campfire_cosy_smoke`, `dripping_water`, `cherry_leaves` and so on (see Particles below). A particle that is not selected is still worked out, so it still spawns what it spawns: `default,-dripping_water` keeps the falling water and the splashes that dripping water makes.
 
-The sets: `default` holds every id, `entities` every entity type, `players` `player` and `mannequin`, `mobs` every mob type with a model, `hostile` those of them the game counts as monsters (its `monster` mob category), `passive` the other mobs, and `particles` every particle type. A set can be empty while no mob of its kind has a model. `--list` prints them all. `default,-particles` draws what pictures drew before particles were added, pixel for pixel.
+The sets: `default` holds every id but `player`, `entities` every entity type, `players` `player` and `mannequin`, `mobs` every mob type with a model, `hostile` those of them the game counts as monsters (its `monster` mob category), `passive` the other mobs, and `particles` every particle type. A set can be empty while no mob of its kind has a model. `--list` prints them all. `default,-particles` draws what pictures drew before particles were added, pixel for pixel.
 
 A name that is neither an id nor a set is an error (exit status 2) that names the ids and sets close to it, unless a later entry removes it: `default,-zombie` is accepted.
 

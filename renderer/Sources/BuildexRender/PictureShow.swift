@@ -3,8 +3,9 @@
 /// leading `-` it removes them instead.
 ///
 /// ```text
-/// default                    every id
-/// default,-labels            every id but name labels
+/// default                    every id but player
+/// default,player             every id
+/// default,-labels            the default without name labels
 /// blocks,sky                 blocks and the sky, no entities
 /// ```
 ///
@@ -34,12 +35,13 @@ public struct PictureShow: Equatable, Sendable {
   /// Every id, in the order `--list` prints them.
   public static let ids = [blocks, sky, labels] + entityTypes + particleTypes
 
-  /// The set `--show` is when not given.
+  /// The set `--show` is when not given: every id but `player`, because the people online stand
+  /// in the way of the build more often than they are the subject.
   public static let defaultSet = "default"
 
   /// Every set and the ids it holds, in the order `--list` prints them.
   public static let sets: [(name: String, ids: [String])] = [
-    (defaultSet, ids),
+    (defaultSet, ids.filter { $0 != "player" }),
     ("entities", entityTypes),
     ("players", ["player", "mannequin"]),
     ("mobs", MobModels.types), ("hostile", MobModels.hostile), ("passive", MobModels.passive),
@@ -80,8 +82,8 @@ public struct PictureShow: Equatable, Sendable {
 
   public init(ids: Set<String>) { self.ids = ids }
 
-  /// Every id: what `default` resolves to.
-  public static let everything = PictureShow(ids: Set(ids))
+  /// What `default` resolves to.
+  public static let standard = PictureShow(ids: Set(ids).subtracting(["player"]))
 
   /// The selection `text` resolves to with the built-in ids and sets.
   public static func resolve(_ text: String) throws -> PictureShow {
@@ -150,7 +152,7 @@ public struct PictureShow: Equatable, Sendable {
     var lines = ["ids:"] + ids.map { "  " + $0 }
     lines.append("sets:")
     for set in sets {
-      let held = set.ids == ids ? "every id" : set.ids.joined(separator: " ")
+      let held = set.name == defaultSet ? "every id but player" : set.ids.joined(separator: " ")
       lines.append("  \(set.name): \(held)")
     }
     return lines.joined(separator: "\n")
