@@ -5,6 +5,7 @@
 use std::error::Error;
 use std::net::Ipv4Addr;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use buildex_server::commands::dispatcher;
@@ -17,8 +18,19 @@ use buildex_server::socket::listen;
 use simc::blocks::BlockBehavior;
 use simc::data::BiomeId;
 use simc::proto::{Dimension, JoinConfig, LoginSettings, RegistriesBuilder};
+use simc::safety::{Limit, Over, Rate, Safety};
 use simc::sync::ChunkEncoder;
 use simc::tokio::{Logins, Runtime, Shutdown};
+
+/// How many commands a player may run. More than simc's 20 and 4, as people build and fly with them
+/// here, and only those who were let in can join.
+const COMMANDS: Limit<Rate> = Limit {
+    max: Rate {
+        at_once: 60,
+        per_second: 20,
+    },
+    over: Over::Default,
+};
 
 struct Arguments {
     online_mode: bool,
@@ -97,6 +109,10 @@ fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
     let shutdown = Shutdown::on_ctrl_c(runtime.handle());
     let config = JoinConfig {
         online_mode: arguments.online_mode,
+        safety: Arc::new(Safety {
+            commands: COMMANDS,
+            ..Safety::default()
+        }),
         ..JoinConfig::new(registries)
     };
     let host = if arguments.public {

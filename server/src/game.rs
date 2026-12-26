@@ -7,7 +7,6 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::Value;
-use simc::commands::StringReader;
 use simc::data::{Aabb, EntityId};
 use simc::entity::{EntityIds, EntityTracker, show_avatars};
 use simc::prelude::*;
@@ -79,12 +78,17 @@ impl Crowd {
     ) {
         self.players.retain(|id, player| match step(id, player) {
             Ok(()) => true,
-            Err(error) => {
-                println!("{} left: {error}", player.name());
-                false
-            }
+            Err(error) => stays(player, &error),
         });
     }
+}
+
+/// Whether a player stays after an error, which is said on the console. What the server made and
+/// can't send is no fault of the player's.
+fn stays(player: &Player, error: &ConnError) -> bool {
+    let word = if error.is_over() { "left" } else { "is behind" };
+    println!("{} {word}: {error}", player.name());
+    !error.is_over()
 }
 
 impl Players for Crowd {
@@ -246,7 +250,7 @@ impl Game {
             let joined =
                 Player::join(joined, self.ids.next(), &self.setting).and_then(|mut player| {
                     let source = typed(&player, Arc::new(Names::new(&self.site)));
-                    player.link.conn.send(&self.commands.tree(&source))?;
+                    (player.commands).send(&self.commands, &source, &mut player.link.conn)?;
                     Ok(player)
                 });
             match joined {
@@ -304,45 +308,33 @@ impl Game {
             unsaved,
             ..
         } = self;
-        let mut asked = Vec::new();
-        for (id, player) in &mut crowd.players {
-            let suggestion = player
-                .suggestion
-                .take()
-                .map(|(id, partial)| (id, partial.to_owned()));
-            if !player.typed.is_empty() || suggestion.is_some() {
-                asked.push((*id, take(&mut player.typed), suggestion));
-            }
-        }
-        for (id, lines, suggestion) in asked {
+        let typed_something = crowd.players.iter_mut().filter_map(|(id, player)| {
+            let packets = take(&mut player.typed);
+            (!packets.is_empty()).then_some((*id, packets))
+        });
+        for (id, packets) in typed_something.collect::<Vec<_>>() {
             let Some(player) = crowd.players.get_mut(&id) else {
                 continue;
             };
             let rules = &mut crowd.rules;
-            let ran = lines.into_iter().try_for_each(|line| {
-                let parsed = commands.parse(line, typed(player, Arc::new(Names::new(site))));
-                match commands.execute(&parsed) {
-                    Ok(values) => values.into_iter().try_for_each(|command| {
-                        *unsaved = true;
-                        run(command, id, player, site, rules)
-                    }),
-                    Err(error) => error.send(&mut player.link.conn),
+            let ran = packets.iter().try_for_each(|packet| {
+                let source = typed(player, Arc::new(Names::new(site)));
+                let conn = &mut player.link.conn;
+                let ran = player.commands.read(commands, packet, &source, conn)?;
+                // A refused command is only for servers that ask for it.
+                for command in ran.into_iter().flatten().flatten() {
+                    *unsaved = true;
+                    run(command, id, player, site, rules)?;
                 }
+                Ok(())
             });
             let ran = ran.and_then(|()| {
-                let Some((request, partial)) = suggestion else {
-                    return Ok(());
-                };
-                let mut reader = StringReader::new(partial);
-                if reader.peek() == Some('/') {
-                    reader.skip();
-                }
-                let parsed = commands.parse(reader, typed(player, Arc::new(Names::new(site))));
-                let suggestions = commands.completion_suggestions(&parsed);
-                player.link.conn.send(&suggestions.into_packet(request))
+                let source = typed(player, Arc::new(Names::new(site)));
+                (player.commands).answer(commands, &source, &mut player.link.conn)
             });
-            if let Err(error) = ran {
-                println!("{} left: {error}", player.name());
+            if let Err(error) = ran
+                && !stays(player, &error)
+            {
                 crowd.players.remove(&id);
             }
         }

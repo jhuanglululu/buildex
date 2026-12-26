@@ -4,10 +4,10 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use serde_json::{Map, Value, json};
-use simc::blocks::{BlockBehavior, BlockUse, Click, Env, Gift, ItemCost, ItemUsed, pick};
-use simc::commands::{CommandInput, SuggestionRequest, input};
-use simc::data::{Aabb, Direction, EquipmentSlot, Item};
-use simc::entity::{Avatar, DEFAULT_SWING, Pose};
+use simc::blocks::{BlockBehavior, BlockUse, Click, Env, pick};
+use simc::commands::CommandTreeView;
+use simc::data::{Aabb, Direction, EquipmentSlot};
+use simc::entity::{Avatar, Pose};
 use simc::physics::{Clip, ClipFluid, ClipShape, CollisionContext, clip};
 use simc::prelude::*;
 use simc::proto::packets::play::clientbound::{SetTime, SystemChat};
@@ -16,7 +16,7 @@ use simc::proto::{
     ClientInfo, Dimension, Hand, Joined, LoginSettings, MainHand, Registries, SoundSource, Text,
 };
 use simc::rand_core::OsRng;
-use simc::survival::{Interactor, ItemFacts, entity_sound};
+use simc::survival::{Interactor, ItemFacts, ItemUser, entity_sound};
 use simc::sync::input::{Dig, DigPhase, Placement};
 use simc::sync::{
     ChunkChange, ChunkEncoder, Event, Input, PlayLink, PlayerChores, Shown, ShownPacket,
@@ -99,9 +99,9 @@ pub struct Player {
     pub session: Session,
     pub view: Option<View>,
     pub sent: Sent,
-    /// The commands typed since the last tick.
-    pub typed: Vec<String>,
-    pub suggestion: SuggestionRequest,
+    pub commands: CommandTreeView,
+    /// The packets about commands since the last tick.
+    pub typed: Vec<Serverbound>,
     info: ClientInfo,
     joined: Instant,
 }
@@ -120,8 +120,8 @@ impl Player {
             session: Session::default(),
             view: None,
             sent: Sent::default(),
+            commands: CommandTreeView::new(),
             typed: Vec::new(),
-            suggestion: SuggestionRequest::default(),
             joined: Instant::now(),
         };
         player.join_world(&login, SPAWN, Rotation::ZERO)?;
@@ -173,17 +173,10 @@ impl Player {
         while let Some(event) = self.next_input()? {
             match event {
                 Event::Did(input) => changed |= self.apply(input, main, setting, bodies)?,
-                Event::Other(packet) => match input(&packet) {
-                    Some(Ok(CommandInput::Run { command })) => self.typed.push(command.to_owned()),
-                    Some(Ok(CommandInput::Suggest { id, partial })) => {
-                        self.suggestion.set(id, partial);
-                    }
-                    Some(Ok(CommandInput::LongSuggest { .. })) => {}
-                    Some(Err(illegal)) => self.link.conn.disconnect(illegal.reason())?,
-                    None => self.read_inventory(&packet, setting),
-                },
+                Event::Other(packet) if is_command(&packet) => self.typed.push(*packet),
+                Event::Other(packet) => self.read_inventory(&packet, setting),
                 // It can be a stack that simc doesn't read, which the client shows already.
-                Event::Refused(_) => self.ui.reset(),
+                Event::Refused(refused) => self.ui.refused(&refused),
             }
         }
         if self.position().y < LOWEST_Y {
@@ -230,10 +223,8 @@ impl Player {
         let _ = self
             .ui
             .creative_slot(packet, GAME_MODE, inventory, &setting.registries);
-        if let Serverbound::EditBook(_) = packet {
-            // Books stay empty here, and the client has written its own already.
-            self.ui.client_took_all();
-        }
+        let name = &self.avatar.row.profile.name;
+        let _ = self.ui.read_book(packet, name, &mut self.inventory);
     }
 
     pub fn teleport(&mut self, to: Vec3, rotation: Rotation) -> Result<(), ConnError> {
@@ -302,7 +293,11 @@ impl Player {
             return Ok(false);
         }
         let broken = setting.rules.destroy(&*main, dig.pos, GAME_MODE);
-        self.finish_use(&broken, main, setting)
+        let Some(changed) = setting.edit(main, &broken.writes) else {
+            return Ok(false);
+        };
+        (self.user()).finish_break(&broken, changed, &mut OsRng)?;
+        Ok(true)
     }
 
     fn click(
@@ -312,23 +307,16 @@ impl Player {
         setting: &mut Setting,
         bodies: &[(EntityId, Aabb)],
     ) -> Result<bool, ConnError> {
-        let look = self.avatar.look;
-        let body = &self.avatar.entity.body;
-        let (main_hand, off_hand) = (self.inventory.main_hand(), self.inventory.off_hand());
-        let height = main.height();
-        let interactor =
-            Interactor::new(body, look.pose, look.sneaking, GAME_MODE, main_hand, height);
-        if interactor.check_use_on(placement).is_err() || self.link.teleports.awaiting() {
-            return self.refuse(placement, main, setting);
-        }
-        if self.covers([placement.pos].into_iter()) {
-            self.say_read_only()?;
-            return self.refuse(placement, main, setting);
-        }
-        let others = bodies.iter().filter(|(id, _)| *id != body.id());
+        let (avatar, teleports) = (&self.avatar, &self.link.teleports);
+        let hands = [self.inventory.main_hand(), self.inventory.off_hand()];
+        let others = (bodies.iter()).filter(|(id, _)| *id != avatar.entity.body.id());
         let mut in_the_way: Vec<Aabb> = others.map(|(_, bounds)| *bounds).collect();
-        in_the_way.push(body.bounds(look.pose));
-        let mut context = interactor.place_context(placement, main_hand, off_hand, &in_the_way);
+        let interactor = Interactor::of(avatar, hands[0], main.height());
+        let Some(mut context) =
+            interactor.click(placement, avatar, teleports, hands, &mut in_the_way)
+        else {
+            return self.refuse(placement, main, setting);
+        };
         // In creative mode a player eats cake without being hungry.
         context.can_eat = true;
         let (mut random, mut ticks) = (OsRng, Vec::new());
@@ -338,45 +326,28 @@ impl Player {
             // The ack takes back what the client expected of these.
             Click::Block(BlockUse::Screen | BlockUse::Server) | Click::Nothing => return Ok(false),
         };
-        if self.covers(used.writes.iter().map(|(position, _)| *position)) {
+        if self.covers(std::iter::once(placement.pos).chain(used.writes.iter().map(|(at, _)| *at)))
+        {
             self.say_read_only()?;
             return self.refuse(placement, main, setting);
         }
-        if !self.finish_use(&used, main, setting)? {
+        let Some(changed) = setting.edit(main, &used.writes) else {
             return self.refuse(placement, main, setting);
-        }
-        self.avatar.entity.swing(placement.hand, DEFAULT_SWING);
-        if let Some(Gift::Inventory(item)) = used.gift {
-            let _ = self.inventory.add(ItemStack::new(item, 1));
-        }
-        // In creative mode nothing is used up. What the item becomes is added to it, except for the
-        // bucket that is empty now.
-        if let ItemCost::Replace(item) = used.cost
-            && item != Item::BUCKET
-            && self.inventory.count(|stack| stack.item() == item) == 0
-        {
-            let _ = self.inventory.add(ItemStack::new(item, 1));
-        }
+        };
+        // Nothing lies on the ground here, so what blocks drop is gone.
+        let hand = placement.hand;
+        let _ = (self.user()).finish(used, changed, hand, &mut OsRng, |_, _, _| Vec::new())?;
         Ok(true)
     }
 
-    /// Makes the changes of a use or a break and shows them. Returns whether the world had a place
-    /// for them.
-    fn finish_use(
-        &mut self,
-        used: &ItemUsed,
-        main: &mut Main,
-        setting: &mut Setting,
-    ) -> Result<bool, ConnError> {
-        let Some(changed) = setting.edit(main, &used.writes) else {
-            return Ok(false);
-        };
-        for position in changed {
-            self.link.acks.edit(position);
+    /// What a use reads and changes of the player.
+    fn user(&mut self) -> ItemUser<'_> {
+        ItemUser {
+            entity: &mut self.avatar.entity,
+            inventory: &mut self.inventory,
+            acks: &mut self.link.acks,
+            conn: &mut self.link.conn,
         }
-        let shown = used.shown(&mut OsRng);
-        (self.avatar.entity).send_shown(shown, &mut self.link.conn)?;
-        Ok(true)
     }
 
     /// Puts on the armor in a hand. No other item does anything here without a block.
@@ -538,6 +509,11 @@ impl Player {
             },
         })
     }
+}
+
+/// Whether a packet runs or completes a command.
+fn is_command(packet: &Serverbound) -> bool {
+    simc::commands::input(packet).is_some()
 }
 
 /// Where a player with this rotation looks, one block long.
