@@ -59,50 +59,81 @@ def _block_name(state):
 
 # Regions -----------------------------------------------------------------------------------
 
-def region_put(name, box, description):
-    region = _session(lambda client: client.region_put(name, normalized(box), description))
-    print(f"{region['name']}  {_box(region['box'])}")
+def region_put(name, box, tags, color, description, ttl):
+    _check_color(color)
+    _print_rows([_region_row(_session(lambda client: client.region_put(
+        name, normalized(box), tags, color, description, ttl)))])
     return 0
 
 
-def region_list():
-    items = _session(lambda client: client.region_list())
+def region_tag(name, add, remove):
+    _print_rows([_region_row(_session(lambda client: client.region_tag(name, add, remove)))])
+    return 0
+
+
+def region_list(tags):
+    items = _session(lambda client: client.region_list(tags))
     if not items:
-        print("no regions")
+        print(f"no regions with the tag {' or '.join(tags)}" if tags else "no regions")
         return 0
-    rows = [[item["name"], _box(item["box"]), item.get("description") or ""]
-            for item in sorted(items, key=lambda item: item["name"])]
-    for line in _columns(rows):
+    _print_rows([_region_row(item) for item in items])
+    return 0
+
+
+def region_remove(names, tags, every):
+    removed = _session(lambda client: client.region_remove(names, tags, every))
+    for name in removed:
+        print(f"{name} removed")
+    if not removed:
+        print("no regions removed")
+    return 0
+
+
+def region_show(names, tags, every):
+    players = _session(lambda client: client.region_show(names, tags, every))
+    print(f"shown to {', '.join(players)}" if players else "no players online; nothing shown")
+    return 0
+
+
+def region_hide(names, tags, every):
+    players = _session(lambda client: client.region_hide(names, tags, every))
+    print(f"hidden from {', '.join(players)}" if players else "no players online; nothing hidden")
+    return 0
+
+
+def _region_row(region):
+    tags = region.get("tags")
+    return [region["name"], _box(region["box"]), region.get("color") or "",
+            f"tags {','.join(tags)}" if tags else "",
+            f"expires {_clock(region['expires'])}" if region.get("expires") else "",
+            region.get("description") or ""]
+
+
+def _print_rows(rows):
+    """Rows as aligned columns; a column that no row fills is left out rather than padded."""
+    filled = [column for column in range(len(rows[0])) if any(row[column] for row in rows)]
+    for line in _columns([[row[column] for column in filled] for row in rows]):
         print(line)
-    return 0
 
 
-def region_remove(name):
-    _session(lambda client: client.region_remove(name))
-    print(f"{name} removed")
-    return 0
+def _check_color(color):
+    if color is not None and color not in DYE_COLORS:
+        raise BuildexError(f"Unknown color {color!r}. Colors: {', '.join(DYE_COLORS)}.")
 
 
 # Annotations -------------------------------------------------------------------------------
 
-def annotation_put(id, box, region, line, at, text, color, ttl):
-    """Exactly one of box, region, line and at is given; the CLI checks that."""
+def annotation_put(id, line, at, text, color, ttl):
+    """Exactly one of line and at is given; the CLI checks that."""
     if at is not None and text is None:
         raise BuildexError("An annotation placed with --at is a label and needs --text.")
-    if color is not None and color not in DYE_COLORS:
-        raise BuildexError(f"Unknown color {color!r}. Colors: {', '.join(DYE_COLORS)}.")
-
-    def put(client):
-        if line is not None:
-            kind, shape = "line", {"from": list(line[:3]), "to": list(line[3:])}
-        elif at is not None:
-            kind, shape = "label", {"at": list(at)}
-        else:
-            kind, shape = "box", {"box": resolve_box(client, box, region)}
-        return client.annotation_put(id, kind, shape, text, color, ttl)
-
-    annotation = _session(put)
-    print("  ".join(cell for cell in _annotation_row(annotation) if cell))
+    _check_color(color)
+    if line is not None:
+        kind, shape = "line", {"from": list(line[:3]), "to": list(line[3:])}
+    else:
+        kind, shape = "label", {"at": list(at)}
+    _print_rows([_annotation_row(_session(
+        lambda client: client.annotation_put(id, kind, shape, text, color, ttl)))])
     return 0
 
 
@@ -111,12 +142,7 @@ def annotation_list():
     if not items:
         print("no annotations")
         return 0
-    rows = [_annotation_row(item) for item in sorted(items, key=lambda item: item["id"])]
-    # A text column that no annotation fills is left out rather than padded.
-    if not any(row[3] for row in rows):
-        rows = [row[:3] + row[4:] for row in rows]
-    for line in _columns(rows):
-        print(line)
+    _print_rows([_annotation_row(item) for item in sorted(items, key=lambda item: item["id"])])
     return 0
 
 
@@ -127,13 +153,10 @@ def annotation_remove(id):
 
 
 def _annotation_row(annotation):
-    kind = annotation.get("kind")
-    if kind == "line":
+    if annotation.get("kind") == "line":
         shape = f"line {_point(annotation['from'])} .. {_point(annotation['to'])}"
-    elif kind == "label":
-        shape = f"at {_point(annotation['at'])}"
     else:
-        shape = _box(annotation["box"])
+        shape = f"at {_point(annotation['at'])}"
     text = annotation.get("text")
     return [annotation["id"], shape, annotation.get("color") or "",
             json.dumps(text, ensure_ascii=False) if text else "",

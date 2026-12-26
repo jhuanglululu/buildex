@@ -1,4 +1,5 @@
-"""`buildex run`: execute a script against the plugin and commit its placements as one checkpoint."""
+"""`buildex run`: execute a script against the plugin, commit its placements as one checkpoint and
+save its regions."""
 import os
 import runpy
 import sys
@@ -6,15 +7,19 @@ import traceback
 
 from . import _config, _core
 from ._client import Client
+from .errors import BuildexError
 
 PALETTE_SIZE = 8
 
 
-def run(script, origin, branch="main", script_args=()):
-    """Run a script and commit it; returns the process exit status.
+def run(script, origin, branch="main", script_args=(), preview=False, no_regions=False):
+    """Run a script, commit its placements and save its regions; returns the process exit status.
 
-    Prints the checkpoint and palette on success. When the script raises, nothing is
-    committed and the traceback goes to stderr."""
+    With preview the placements are counted and not committed. With no_regions the regions the
+    script saves are dropped; the ones its last run saved are removed all the same.
+
+    Prints the checkpoint, the palette and the regions on success. When the script raises,
+    nothing is committed or saved and the traceback goes to stderr."""
     script = os.path.abspath(script)
     if not os.path.isfile(script):
         print(f"error: script not found: {script}", file=sys.stderr)
@@ -22,15 +27,10 @@ def run(script, origin, branch="main", script_args=()):
     config = _config.require_world(_config.read())
     try:
         with Client(config["url"], config["token"]) as client:
-            committed, checkpoint, status = _session(client, config["world"], script, origin,
-                                                     branch, script_args)
+            return _session(client, config["world"], script, origin, branch, script_args,
+                            preview, no_regions)
     finally:
         _core.finish()
-    if not committed:
-        return status
-    sys.stdout.flush()
-    print_checkpoint(checkpoint, branch)
-    return 0
 
 
 def print_checkpoint(checkpoint, branch):
@@ -44,8 +44,7 @@ def print_checkpoint(checkpoint, branch):
     print(_palette_line(checkpoint.get("palette") or {}))
 
 
-def _session(client, world, script, origin, branch, script_args):
-    """(True, checkpoint or None, 0) after a commit, else (False, None, exit status)."""
+def _session(client, world, script, origin, branch, script_args, preview, no_regions):
     hello = client.hello(world)
     catalog = client.catalog(_config.store())
     _core.start(client, branch, origin, hello["world"], catalog.get("blocks", []),
@@ -53,24 +52,49 @@ def _session(client, world, script, origin, branch, script_args):
     _core.minecraft_version = hello.get("minecraft_version")
     _merge_face_colors(_core.minecraft_version)
     _core.named_regions = client.region_list()
+    _core.script_name = os.path.basename(script)
+    _core.regions_off = no_regions
     status = _execute(script, script_args)
     if status != 0:
-        return False, None, status
+        return status
     changes = _core.changes()
-    if not changes["cells"]:
-        print(f"{branch}  nothing placed")
-        return False, None, 0
-    checkpoint = client.commit(branch, "run", os.path.basename(script), origin,
-                               changes["states"], changes["cells"], changes["reads"],
-                               changes["data"])
-    return True, checkpoint, 0
+    placed = len(changes["cells"])
+    if not placed:
+        print(f"{branch}  preview  nothing placed" if preview else f"{branch}  nothing placed")
+    elif preview:
+        print(f"{branch}  preview  {placed} placement{'' if placed == 1 else 's'} not committed")
+    else:
+        checkpoint = client.commit(branch, "run", _core.script_name, origin, changes["states"],
+                                   changes["cells"], changes["reads"], changes["data"])
+        # Printed before the regions are sent, so the output is right if that fails.
+        print_checkpoint(checkpoint, branch)
+    sys.stdout.flush()
+    try:
+        _save_regions(client, branch)
+    except BuildexError:
+        if placed and not preview:
+            print("the commit succeeded, so the blocks are placed, but the regions were not saved:",
+                  file=sys.stderr)
+        raise
+    return 0
+
+
+def _save_regions(client, branch):
+    """Replace the regions the script saved on the branch by this run's, and print the counts
+    when there is anything to tell."""
+    regions = [] if _core.regions_off else list(_core.saved_regions.values())
+    result = client.region_save_script(_core.script_name, branch, regions)
+    removed = len(result.get("removed", []))
+    if _core.saved_regions or removed:
+        print(f"regions  {len(result.get('saved', []))} saved"
+              + ("  (--no-regions)" if _core.regions_off else "")
+              + (f"  {removed} removed" if removed else ""))
 
 
 def _merge_face_colors(version):
     """Adds `faces` from the assets' face-colors.json for the server's version to the catalog
     entries, for `catalog.query(color=...)`. Without the file the entries stay as they are."""
     from . import _assets
-    from .errors import BuildexError
     try:
         faces = _assets.face_colors(version) if isinstance(version, str) else None
     except BuildexError:

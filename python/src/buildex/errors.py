@@ -10,7 +10,8 @@ class BlockError(BuildexError, ValueError):
 
 
 class RegionError(BuildexError):
-    """A placement fell outside an active region, or a named region is unknown."""
+    """A placement fell outside an active region, a named region is unknown, or a region cannot
+    be saved under its name, tags or color."""
 
 
 class MaskError(BuildexError):

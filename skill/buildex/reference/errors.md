@@ -19,6 +19,8 @@ Most Buildex errors name the bad value and the valid choices (`oak_stairs has no
 | --- | --- |
 | `error world_changed` | A block the script read changed before the commit (a player or another agent edited it). Nothing was written. Run the script again. |
 | `the script raised; nothing was committed` | Fix the script and run it again. There is nothing to undo. |
+| `RegionError: The region 'tower' belongs to ...` | A player, the CLI or another script made the region of that name. Nothing was committed. Save under another name. |
+| `the commit succeeded, so the blocks are placed, but the regions were not saved` | The error after it says why. Do not undo. Fix the cause and run the script with `--preview`, which saves only the regions. |
 | `conflict with main: N cells` ... `nothing applied` | See [worktrees.md](worktrees.md). |
 | `checkpoint_not_found` | The checkpoint is undone, older than the newest 200 of its branch, or on another branch. Check `buildex log --worktree NAME`. |
 | `No world is connected. Run this script with buildex run` | The script was started with `python` directly. Scripts work only under `buildex run`. |
@@ -34,7 +36,7 @@ All derive from `BuildexError`, importable from `buildex`.
 | Error | Raised for |
 | --- | --- |
 | `BlockError` (also `ValueError`) | An unknown block id, property, value, banner pattern, dye color or head kind; invalid block data. |
-| `RegionError` | A placement outside a `region`; an unknown name in `regions.get`. |
+| `RegionError` | A placement outside a `region`; an unknown name in `regions.get`; a name, tag or color `save_region` or `save_layout` cannot use. |
 | `MaskError` | A placement rejected by a `mask(..., violation="error")`. |
 | `LimitError` | A limit below was passed. |
 | `FileError` (also `ValueError`) | A schematic path without `.schem`, an unreadable or invalid file, an existing file without `overwrite=True`, a missing parent folder. |
@@ -46,5 +48,5 @@ All derive from `BuildexError`, importable from `buildex`.
 - A run: 2,000,000 unique placed positions and 2,000,000 unique read positions. `update()` raises when one placement causes more than 4096 rewrites.
 - Coordinates: the world height from the server (`world_height()`); `|x|` and `|z|` at most 29,999,984.
 - A capture box: 400 × 384 × 400. A schematic: 65535 per side and 2,000,000 blocks.
-- `tell`: 45 characters. An annotation label: 256 characters. A world: 128 annotations.
+- `tell`: 45 characters. An annotation label: 256 characters. A world: 128 annotations and 1,024 regions.
 - History: the newest 200 checkpoints per branch.

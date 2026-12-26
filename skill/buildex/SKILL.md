@@ -26,9 +26,9 @@ You build by writing a Python script that imports `buildex`, running it with `bu
 
 ## The working loop
 
-1. **Find the site.** Ask the user, or use `buildex players` (where the player stands and the block they look at), `buildex region list` (boxes the player named), and pictures of the area. Decide the origin and the box the build will occupy.
+1. **Find the site.** Ask the user, or use `buildex players` (where the player stands and the block they look at), `buildex region list --tag from_player` (boxes the player named), and pictures of the area. Decide the origin and the box the build will occupy.
 2. **Picture the site first.** `buildex capture site-before --box ...`, then `buildex picture site-before --views iso-ne,top`. Open the PNG files with the Read tool. Note the ground height and what is already there.
-3. **Write the script in a file.** You decide shape, proportions, materials and details; the API only does bookkeeping. Put tunable sizes behind `argparse` so you can rerun with new values.
+3. **Write the script in a file.** You decide shape, proportions, materials and details; the API only does bookkeeping. Put tunable sizes behind `argparse` so you can rerun with new values. For a build of several parts, plan it with `buildex.layout`, end the planning with `save_layout(plan)`, and show the player the plan with `--preview` before you build (see "Showing a plan").
 4. **Run it.** `buildex run house.py --origin X Y Z`. Read the output line: check that `box` (the bounds of changed cells) is where you meant, and that `replaced` (non-air blocks overwritten) is not unexpectedly large.
 5. **Look at it.** A successful run only means the blocks were written. It says nothing about whether the build looks right. Capture and picture it (rules below) and look at every picture.
 6. **Refine.** To change the design, `buildex undo`, edit the script, run again. A small addition can be a second script on top. Capture under a new name and compare with the earlier pictures.
@@ -87,6 +87,27 @@ $ buildex run room.py --origin 120 64 -30 -- --width 7
 - A `Volume` is any set of positions, built from boxes with `|`, `&`, `-`, `^`: `room - room.expanded(-1)` is the shell, `wall - door` the wall without its doorway.
 - For a build of several parts (floors, rooms, bays, a facade), plan the boxes with `buildex.layout` instead of computing coordinates by hand.
 
+### Showing a plan
+
+Players see every saved region in the world as glowing edges with its name at the center. Use that to show where things will go; never fill a plan with glass, concrete or other placeholder blocks.
+
+```python
+from buildex import Box, save_layout, save_region
+
+save_layout(plan, tags=["plan"])                         # every named part: house, house.hall, house.upper
+save_region(Box(12, 0, 0, 20, 12, 8), name="tower", tags=["plan"], color="yellow")
+```
+
+| Command | Blocks | Regions |
+| --- | --- | --- |
+| `buildex run house.py --origin X Y Z --preview` | not committed | saved |
+| `buildex run house.py --origin X Y Z` | committed | saved |
+| `buildex run house.py --origin X Y Z --no-regions` | committed | none saved, and this script's earlier ones are removed |
+
+- The script needs no `if`: write the plan, the saves and the placements once and choose with the flag. Preview until the plan is right, then run. Use `--no-regions` for the run that finishes the build, when the boxes would only be in the way.
+- Each run replaces the regions the same script saved before on that branch. Regions that are not saved again disappear, so there is nothing to clean up between previews.
+- Pictures never show regions. Check a plan yourself with `print(plan.dump())`, and ask the player what they see.
+
 ## Undo and redo
 
 - `buildex undo [--count N]` undoes the newest checkpoints of a branch, last in first out, whoever made them. It cannot skip a newer checkpoint to reach an older one. Check `buildex log` first when others may have built on the same branch.
@@ -114,12 +135,14 @@ buildex picture roof-gable --views iso-ne,iso-sw
 ## Talking to the player
 
 - `buildex players`: each player's eye position, facing, and the block they look at. Use it for "build it where I'm looking".
-- `buildex region put NAME --box ...` names a box; players make regions in game with `/region put NAME` from a WorldEdit selection. Scripts read them with `regions.get(NAME)`, and `--region NAME` replaces `--box` in `capture`, `schematic save`, `worktree yield` and `annotate put`.
-- `buildex annotate put ID ...` draws a box, line or text label that only players see; it is never part of the world or of pictures. Use it to show a planned footprint or ask "here?". Only a label has text, so name a box with a second annotation:
+- `buildex region put NAME --box ... [--tag TAG] [--color NAME] [--ttl SECONDS]` names a box that players see; players make regions in game with `/region put NAME` from a WorldEdit selection. Use it to ask "here?" before there is a script. Scripts read regions with `regions.get(NAME)`, and `--region NAME` replaces `--box` in `capture`, `schematic save` and `worktree yield`.
+- Tags group regions: `region list`, `show`, `hide` and `remove` take `--tag TAG`. Buildex adds `from_player`, `from_agent` (the CLI), `from_script` with `script_<file name>`, and `from_run` by itself. Remove only regions you made; those tagged `from_player` belong to the player.
+- Players also see `last_change` (on a worktree `last_change.NAME`), the box of the branch's newest checkpoint, so they can find what you just did. It follows runs and undos by itself.
+- `buildex annotate put ID ...` draws a line or a floating text that only players see; it is never part of the world or of pictures:
 
 ```
-buildex annotate put plan --box 120 64 -30 128 70 -22 --color yellow
-buildex annotate put plan-label --at 124 71 -26 --text "house here?" --color yellow
+buildex region put house-site --box 120 64 -30 128 70 -22 --color yellow --ttl 1800
+buildex annotate put question --at 124 72 -26 --text "house here?" --color yellow
 ```
 
 - `buildex tell TEXT [--player NAME] [--tp X Y Z]` sends one chat line of at most 45 characters. `--tp` adds a `[tp]` button that puts the player's eyes at that position.
@@ -142,11 +165,11 @@ Each entry says what the file holds that you cannot get from `--help`, a docstri
 
 | File | Read it | It tells you |
 | --- | --- | --- |
-| [reference/scripting.md](reference/scripting.md) | before the first script | Signatures and rules of `place_block`, `Block`, `Box`, `Volume`, the contexts (`offset`, `region`, `mask`, `batch`, `mirror`, `symmetry`, `repeat`), `update`, the record helpers and `regions`. |
+| [reference/scripting.md](reference/scripting.md) | before the first script | Signatures and rules of `place_block`, `Block`, `Box`, `Volume`, the contexts (`offset`, `region`, `mask`, `batch`, `mirror`, `symmetry`, `repeat`), `update`, the record helpers, `regions`, `save_region` and `save_layout`. |
 | [reference/layout.md](reference/layout.md) | when planning a build of several parts | How `buildex.layout` sizes and positions a tree of parts, the `require` relations, and how to read boxes, shells and gaps from the solved plan. |
 | [reference/data-blocks.md](reference/data-blocks.md) | when placing a banner, head, shelf, chiseled bookshelf or sign | The constructor arguments of `Banner`, `Head`, `Shelf`, `Bookshelf`, `Sign` and what each reads back. |
 | [reference/catalog.md](reference/catalog.md) | when choosing blocks by name, tag, property or color | `catalog.get` and `catalog.query`, the shape of an entry, and how color search scores. |
 | [reference/schematics.md](reference/schematics.md) | when saving, loading or placing `.schem` files | `schematics.load`/`save` in scripts, `buildex schematic` on the command line, and what data survives a file. |
 | [reference/worktrees.md](reference/worktrees.md) | before merging or when branches conflict | What counts as a conflict, the three ways to resolve one (yield, edit, sync), and how to read the conflict table. |
-| [reference/cli.md](reference/cli.md) | when a command's output or side effect is unclear | How to read the output of `run`, `log`, `undo`, `players` and others, and rules `--help` leaves out (what makes a checkpoint, name rules, annotation and `tell` limits, in-game commands). |
+| [reference/cli.md](reference/cli.md) | when a command's output or side effect is unclear | How to read the output of `run`, `log`, `undo`, `players` and others, and rules `--help` leaves out (what makes a checkpoint, name rules, region tags and visibility, annotation and `tell` limits, in-game commands). |
 | [reference/errors.md](reference/errors.md) | when setup fails, or an error message does not say what to do | Setup errors and who fixes them, `world_changed`, the exception classes, and limits. Most errors name the bad value and the valid choices; act on the message first. |

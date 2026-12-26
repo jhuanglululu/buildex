@@ -84,14 +84,15 @@ class FakePlugin:
         # How many overridden or skipped cells undo and redo list; the rest only count.
         self.listed_items = 100
         # op -> ("result", value) or ("error", error object): canned replies for operations
-        # whose semantics the fake does not model (worktrees, players, annotations, tell).
+        # whose semantics the fake does not model (worktrees, players, annotations, tell, tagging,
+        # showing and hiding regions).
         self._scripted = {}
         # Entity records captures include; when true, the next capture's first frame is sent
         # with one byte changed after hashing.
         self.entities = []
         self.corrupt_next_capture = False
         self._captures = 0
-        # Named regions: name -> {name, box, description}.
+        # Named regions: name -> region record as the protocol gives it.
         self.regions = {}
         self._server = serve(self._handle, "127.0.0.1", 0, max_size=None)
         self.url = f"ws://127.0.0.1:{self._server.socket.getsockname()[1]}/buildex"
@@ -137,8 +138,8 @@ class FakePlugin:
     # Operations ------------------------------------------------------------------------------
 
     def _hello(self, params):
-        if params.get("protocol") != 1:
-            raise _Refused("protocol_mismatch", f"Protocol {params.get('protocol')} is not 1.")
+        if params.get("protocol") != 2:
+            raise _Refused("protocol_mismatch", f"Protocol {params.get('protocol')} is not 2.")
         if params.get("world") != self.world_name:
             raise _Refused("world_not_found",
                            f"No world is named {params.get('world')!r}; worlds: {self.world_name}.")
@@ -334,18 +335,45 @@ class FakePlugin:
 
     def _region_put(self, params):
         region = {"name": params["name"], "box": params["box"],
+                  "tags": [*params.get("tags", []), "from_agent"],
+                  "color": params.get("color", "yellow"),
                   "description": params.get("description", "")}
+        if "ttl_seconds" in params:
+            region["expires"] = "2026-12-26T06:31:00Z"
         self.regions[params["name"]] = region
         return {"region": region}, []
 
+    def _tagged(self, tags):
+        return [name for name in sorted(self.regions)
+                if set(tags) & set(self.regions[name].get("tags", []))]
+
     def _region_list(self, params):
-        items = [self.regions[name] for name in sorted(self.regions)]
-        return {"items": items, "total": len(items)}, []
+        names = self._tagged(params["tags"]) if "tags" in params else sorted(self.regions)
+        return {"items": self._page([self.regions[name] for name in names], params),
+                "total": len(names)}, []
 
     def _region_remove(self, params):
-        if self.regions.pop(params["name"], None) is None:
-            raise _Refused("region_not_found", f"no region named {params['name']}")
-        return {}, []
+        names = (sorted(self.regions) if params.get("all")
+                 else self._tagged(params["tags"]) if "tags" in params else params["names"])
+        for name in names:
+            if name not in self.regions:
+                raise _Refused("region_not_found", f"no region named {name}")
+        for name in names:
+            del self.regions[name]
+        return {"removed": names}, []
+
+    def _region_save_script(self, params):
+        script, branch = params["script"], params["branch"]
+        earlier = {name for name, region in self.regions.items()
+                   if (region.get("script"), region.get("branch")) == (script, branch)}
+        for name in earlier:
+            del self.regions[name]
+        for region in params["regions"]:
+            self.regions[region["name"]] = {
+                "color": "lime", "description": "", **region, "script": script, "branch": branch,
+                "tags": [*region.get("tags", []), "from_script", "script_" + script.split(".")[0]]}
+        saved = [region["name"] for region in params["regions"]]
+        return {"saved": saved, "removed": sorted(earlier - set(saved))}, []
 
 
 class _Refused(Exception):

@@ -11,7 +11,7 @@ from websockets.sync.client import connect
 from . import _section
 from .errors import BuildexError, PluginError
 
-PROTOCOL = 1
+PROTOCOL = 2
 DEFAULT_URL = "ws://127.0.0.1:25570/buildex"
 _HASH = re.compile(r"[0-9a-f]{1,128}")
 
@@ -24,6 +24,7 @@ class Client:
     """One connection to the plugin. `hello` must be the first request."""
 
     MAX_SECTIONS_PER_REQUEST = 4096
+    REGIONS_PER_PAGE = 500
 
     def __init__(self, url=DEFAULT_URL, token=None, open_timeout=10):
         self.url = url
@@ -264,21 +265,64 @@ class Client:
         """Players in the world: [{name, eye, yaw, pitch, feet, target?}]."""
         return self.request("players")["items"]
 
-    def region_put(self, name, box, description=None):
+    def region_put(self, name, box, tags=None, color=None, description=None, ttl_seconds=None):
+        """The stored region {name, box, tags, color, description, expires?}. For a region that
+        exists, the tags, color and description not given are kept."""
         params = {"name": name, "box": list(box)}
-        if description is not None:
-            params["description"] = description
+        for key, value in (("tags", tags), ("color", color), ("description", description),
+                           ("ttl_seconds", ttl_seconds)):
+            if value is not None:
+                params[key] = value
         return self.request("region_put", params)["region"]
 
-    def region_list(self):
-        """[{name, box, description}]."""
-        return self.request("region_list")["items"]
+    def region_tag(self, name, add=None, remove=None):
+        """Add and remove manual tags; returns the region."""
+        params = {"name": name}
+        if add:
+            params["add"] = list(add)
+        if remove:
+            params["remove"] = list(remove)
+        return self.request("region_tag", params)["region"]
 
-    def region_remove(self, name):
-        return self.request("region_remove", {"name": name})
+    def region_list(self, tags=None):
+        """Every region, or those with any of the tags, by name: [{name, box, tags, color,
+        description, expires?, script?, branch?}]."""
+        items = []
+        while True:
+            params = {"page": len(items) // self.REGIONS_PER_PAGE + 1,
+                      "limit": self.REGIONS_PER_PAGE}
+            if tags:
+                params["tags"] = list(tags)
+            result = self.request("region_list", params)
+            items += result["items"]
+            if len(result["items"]) < self.REGIONS_PER_PAGE:
+                return items
+
+    def region_remove(self, names=None, tags=None, all=False):
+        """Remove regions by exactly one of names, tags or all; returns the removed names."""
+        return self.request("region_remove", self._targets(names, tags, all))["removed"]
+
+    def region_show(self, names=None, tags=None, all=False):
+        """Show regions to every player online in the world; returns those players' names."""
+        return self.request("region_show", self._targets(names, tags, all))["players"]
+
+    def region_hide(self, names=None, tags=None, all=False):
+        """Hide regions from every player online in the world; returns those players' names."""
+        return self.request("region_hide", self._targets(names, tags, all))["players"]
+
+    @staticmethod
+    def _targets(names, tags, all):
+        if all:
+            return {"all": True}
+        return {"tags": list(tags)} if tags else {"names": list(names)}
+
+    def region_save_script(self, script, branch, regions):
+        """Replace the regions this script saved on the branch by these: {saved, removed}."""
+        return self.request("region_save_script",
+                            {"script": script, "branch": branch, "regions": regions})
 
     def annotation_put(self, id, kind, shape, text=None, color=None, ttl_seconds=None):
-        """`shape` is {"box": box}, {"from": a, "to": b} or {"at": position}, matching `kind`."""
+        """`shape` is {"from": a, "to": b} for a line or {"at": position} for a label."""
         params = {"id": id, "kind": kind, **shape}
         for key, value in (("text", text), ("color", color), ("ttl_seconds", ttl_seconds)):
             if value is not None:

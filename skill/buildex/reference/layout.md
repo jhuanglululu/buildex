@@ -179,3 +179,11 @@ with region(plan[house].volume):                      # the L, not its bounding 
 - `Volume(*node.gaps)` is every partition between a node's children, for example the posts between the bays of a row.
 - `plan[house].volume.layer(y)` is the L-shaped slice at height `y`; `layer.expanded(1, 0, 1) - layer` is the ring of eaves around it.
 - `Volume(*(c.box for c in node.children))` raises `TypeError` when a child solved to no positions (its `.box` is `None`); use `c.volume` to include such children.
+
+## Showing the plan
+
+Before building, show the plan to the player: add `save_layout(plan)` after `solve()` and run with `--preview`. Each named part appears in the world as a box with its name, and no block is placed.
+
+- `save_layout(plan)` saves the part and everything under it by path: `house`, `house.upper`, `house.upper.room.room2` (a row is a part too). `depth=1` saves only the part and its children, `depth=0` only the part. Save one node to show a detail: `save_layout(plan[upper])`.
+- Unnamed parts, spaces and parts without positions are left out. Names are lowercased and every character outside `a-z 0-9 _ -` becomes `_` (`Ground Floor` is `ground_floor`); two parts that get the same region name raise `RegionError`, as does a name longer than 64 characters.
+- To save two plans in one script, give their roots different names.

@@ -29,37 +29,75 @@ def test_players_lines(plugin, capsys):
     assert _out(capsys) == ["no players"]
 
 
-def test_region_put_list_remove(plugin, capsys):
+def test_region_put_list_remove(plugin, capsys, tokyo):
     assert main(["region", "put", "courtyard", "--box", "140", "64", "-10", "100", "64", "-50"]) == 0
     assert main(["region", "put", "gate", "--box", "1", "2", "3", "4", "5", "6",
+                 "--tag", "wall", "--tag", "north", "--color", "red", "--ttl", "600",
                  "--description", "the north gate"]) == 0
     assert plugin.ops("region_put") == [
         {"name": "courtyard", "box": [100, 64, -50, 140, 64, -10]},
-        {"name": "gate", "box": [1, 2, 3, 4, 5, 6], "description": "the north gate"},
+        {"name": "gate", "box": [1, 2, 3, 4, 5, 6], "tags": ["wall", "north"], "color": "red",
+         "description": "the north gate", "ttl_seconds": 600},
     ]
     assert main(["region", "list"]) == 0
+    assert main(["region", "list", "--tag", "wall", "--tag", "roof"]) == 0
+    assert main(["region", "list", "--tag", "roof"]) == 0
     assert _out(capsys) == [
-        "courtyard  box 100 64 -50 .. 140 64 -10",
-        "gate  box 1 2 3 .. 4 5 6",
-        "courtyard  box 100 64 -50 .. 140 64 -10",
-        "gate       box 1 2 3 .. 4 5 6            the north gate",
+        "courtyard  box 100 64 -50 .. 140 64 -10  yellow  tags from_agent",
+        "gate  box 1 2 3 .. 4 5 6  red  tags wall,north,from_agent  expires 15:31  the north gate",
+        "courtyard  box 100 64 -50 .. 140 64 -10  yellow  tags from_agent",
+        "gate       box 1 2 3 .. 4 5 6            red     tags wall,north,from_agent  "
+        "expires 15:31  the north gate",
+        "gate  box 1 2 3 .. 4 5 6  red  tags wall,north,from_agent  expires 15:31  the north gate",
+        "no regions with the tag roof",
     ]
-    assert main(["region", "remove", "courtyard"]) == 0
-    assert main(["region", "remove", "gate"]) == 0
+    assert main(["region", "remove", "courtyard", "gate"]) == 0
+    assert main(["region", "remove", "--tag", "wall"]) == 0
     assert main(["region", "list"]) == 0
-    assert _out(capsys) == ["courtyard removed", "gate removed", "no regions"]
+    assert _out(capsys) == ["courtyard removed", "gate removed", "no regions removed", "no regions"]
+
+
+def test_region_list_fetches_every_page(plugin, capsys):
+    for n in range(1001):
+        name = f"r{n:04d}"
+        plugin.regions[name] = {"name": name, "box": [n, 0, 0, n, 0, 0], "tags": [],
+                                "color": "orange", "description": ""}
+    assert main(["region", "list"]) == 0
+    assert [line.split()[0] for line in _out(capsys)] == sorted(plugin.regions)
+
+
+def test_region_tag(plugin, capsys):
+    plugin.script("region_tag", {"region": {
+        "name": "gate", "box": [1, 2, 3, 4, 5, 6], "tags": ["north", "from_player"],
+        "color": "cyan", "description": ""}})
+    assert main(["region", "tag", "gate", "--add", "north", "--remove", "wall", "--remove", "old"]) == 0
+    assert plugin.ops("region_tag") == [{"name": "gate", "add": ["north"], "remove": ["wall", "old"]}]
+    assert _out(capsys) == ["gate  box 1 2 3 .. 4 5 6  cyan  tags north,from_player"]
+
+
+@pytest.mark.parametrize("argv, target", [
+    (["house", "gate"], {"names": ["house", "gate"]}),
+    (["--tag", "wall", "roof", "--tag", "north"], {"tags": ["wall", "roof", "north"]}),
+    (["--all"], {"all": True}),
+])
+def test_region_show_and_hide(plugin, capsys, argv, target):
+    plugin.script("region_show", {"players": ["al", "jhuang"]})
+    plugin.script("region_hide", {"players": []})
+    assert main(["region", "show", *argv]) == 0
+    assert main(["region", "hide", *argv]) == 0
+    assert plugin.ops("region_show") == plugin.ops("region_hide") == [target]
+    assert _out(capsys) == ["shown to al, jhuang", "no players online; nothing hidden"]
+
+
+@pytest.mark.parametrize("argv", [[], ["gate", "--all"], ["gate", "--tag", "wall"]])
+def test_region_remove_takes_exactly_one_kind_of_target(plugin, capsys, argv):
+    with pytest.raises(SystemExit):
+        main(["region", "remove", *argv])
+    assert "(NAME... | --tag TAG... | --all)" in capsys.readouterr().err
+    assert plugin.requests == []
 
 
 def test_annotate_put_shapes(plugin, capsys, tokyo):
-    plugin.regions["door"] = {"name": "door", "box": [124, 66, -30, 124, 65, -30], "description": ""}
-    plugin.script("annotation_put", {"annotation": {
-        "id": "door", "kind": "box", "box": [124, 65, -30, 124, 66, -30], "text": "",
-        "color": "yellow", "expires": "2026-11-24T06:31:20Z"}})
-    assert main(["annotate", "put", "door", "--region", "door", "--color", "yellow",
-                 "--ttl", "600"]) == 0
-    assert _out(capsys) == ["door  box 124 65 -30 .. 124 66 -30  yellow  expires 15:31"]
-    assert [op for op, _ in plugin.requests] == ["hello", "region_list", "annotation_put"]
-
     plugin.script("annotation_put", {"annotation": {
         "id": "path", "kind": "line", "from": [0, 64, 0], "to": [10, 64, 5], "text": "",
         "color": "orange", "expires": "2026-11-24T15:00:00Z"}})
@@ -74,8 +112,6 @@ def test_annotate_put_shapes(plugin, capsys, tokyo):
     assert _out(capsys) == ['here  at 3 70 -2  orange  "put the well here"  expires 15:00']
 
     assert plugin.ops("annotation_put") == [
-        {"id": "door", "kind": "box", "box": [124, 65, -30, 124, 66, -30], "color": "yellow",
-         "ttl_seconds": 600},
         {"id": "path", "kind": "line", "from": [0, 64, -12], "to": [10.0, 64.25, 5]},
         {"id": "here", "kind": "label", "at": [3.5, 70.5, -1.5], "text": "put the well here"},
     ]
@@ -83,7 +119,7 @@ def test_annotate_put_shapes(plugin, capsys, tokyo):
 
 def test_annotate_put_refused_before_sending(plugin, capsys):
     assert main(["annotate", "put", "here", "--at", "3", "70", "-2"]) == 1
-    assert main(["annotate", "put", "door", "--box", "0", "0", "0", "1", "1", "1",
+    assert main(["annotate", "put", "path", "--line", "0", "0", "0", "1", "1", "1",
                  "--color", "teal"]) == 1
     errors = capsys.readouterr().err.splitlines()
     assert errors[0] == "error: An annotation placed with --at is a label and needs --text."
@@ -91,12 +127,18 @@ def test_annotate_put_refused_before_sending(plugin, capsys):
     assert plugin.requests == []
 
 
-@pytest.mark.parametrize("shape", [["--box", "0", "0", "0", "1", "1", "1"], ["--region", "door"],
-                                   ["--line", "0", "64", "0", "1", "64", "0"]])
-def test_annotate_put_refuses_text_off_a_label(plugin, capsys, shape):
+def test_annotate_put_refuses_text_off_a_label(plugin, capsys):
     with pytest.raises(SystemExit):
-        main(["annotate", "put", "door", *shape, "--text", "door here"])
+        main(["annotate", "put", "path", "--line", "0", "64", "0", "1", "64", "0", "--text", "path"])
     assert "add a separate label with --at" in capsys.readouterr().err
+    assert plugin.requests == []
+
+
+@pytest.mark.parametrize("shape", [["--box", "0", "0", "-2", "1", "1", "1"], ["--region", "door"]])
+def test_annotate_put_sends_boxes_to_region_put(plugin, capsys, shape):
+    with pytest.raises(SystemExit):
+        main(["annotate", "put", "door", *shape, "--color", "yellow"])
+    assert "buildex region put NAME --box" in capsys.readouterr().err
     assert plugin.requests == []
 
 
@@ -104,15 +146,15 @@ def test_annotate_list_and_remove(plugin, capsys, tokyo):
     plugin.script("annotation_list", {"total": 2, "items": [
         {"id": "path", "kind": "line", "from": [0, 64, 0], "to": [10, 64, 5], "text": "",
          "color": "orange", "expires": "2026-11-24T15:00:00Z"},
-        {"id": "door", "kind": "box", "box": [124, 65, -30, 124, 66, -30], "text": "door here",
+        {"id": "door", "kind": "label", "at": [124.5, 67, -29.5], "text": "door here",
          "color": "yellow", "expires": "2026-11-24T06:31:00Z"},
     ]})
     plugin.script("annotation_remove", {})
     assert main(["annotate", "list"]) == 0
     assert main(["annotate", "remove", "door"]) == 0
     assert _out(capsys) == [
-        'door  box 124 65 -30 .. 124 66 -30  yellow  "door here"  expires 15:31',
-        "path  line 0 64 0 .. 10 64 5        orange               expires 00:00",
+        'door  at 124.5 67 -29.5       yellow  "door here"  expires 15:31',
+        "path  line 0 64 0 .. 10 64 5  orange               expires 00:00",
         "door removed",
     ]
     assert plugin.ops("annotation_remove") == [{"id": "door"}]
@@ -161,7 +203,10 @@ def test_capture_region_resolves_and_unknown_names_the_known_ones(plugin, capsys
 
 def test_regions_in_a_run_are_in_the_script_frame(plugin, run, capsys):
     plugin.regions["yard"] = {"name": "yard", "box": [110, 64, -10, 120, 70, 0],
+                              "tags": ["garden", "from_player"], "color": "lime",
                               "description": "the yard"}
+    plugin.regions["wall"] = {"name": "wall", "box": [100, 64, -20, 100, 64, -20],
+                              "tags": ["from_agent"], "color": "yellow", "description": ""}
     status = run("""
         from buildex import regions, offset, RegionError
 
@@ -169,18 +214,21 @@ def test_regions_in_a_run_are_in_the_script_frame(plugin, run, capsys):
         print(yard.min, yard.max)
         with offset(1, 0, 0):
             print(regions.get("yard").min)
-            print(regions.list())
+            print(regions.list(tag="from_player"))
+        print([r.name for r in regions.list()])
         try:
             regions.get("gate")
         except RegionError as error:
             print(error)
     """, "--origin", "100", "64", "-20")
     assert status == 0
-    assert _out(capsys)[:4] == [
+    assert _out(capsys)[:5] == [
         "(10, 0, 10) (20, 6, 20)",
         "(9, 0, 10)",
-        "[NamedRegion(name='yard', description='the yard', box=Box(9, 0, 10, 19, 6, 20))]",
-        "No region named 'gate'. Known regions: yard.",
+        "[NamedRegion(name='yard', description='the yard', box=Box(9, 0, 10, 19, 6, 20), "
+        "tags=('garden', 'from_player'), color='lime')]",
+        "['wall', 'yard']",
+        "No region named 'gate'. Known regions: wall, yard.",
     ]
     assert len(plugin.ops("region_list")) == 1
 

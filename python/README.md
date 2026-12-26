@@ -27,6 +27,7 @@ buildex run tower.py --origin 120 64 -30 -- --height 12
 buildex log                                            # checkpoints, newest first
 buildex diff --checkpoint cp-12                        # one checkpoint's changes
 buildex undo --count 2                                 # each takes --worktree NAME
+buildex run tower.py --origin 120 64 -30 --preview     # save the script's regions, commit nothing
 buildex capture before --box 118 64 -32 130 95 -20
 buildex assets extract                                 # once per Minecraft version
 buildex picture before --views iso-ne,top
@@ -35,13 +36,19 @@ buildex schematic place gate.schem --origin 200 64 -30
 buildex players                                        # eye positions and the block looked at
 buildex region put courtyard --box 100 64 -50 140 64 -10
 buildex capture yard --region courtyard                # --region NAME wherever --box goes
-buildex annotate put door --box 124 65 -30 124 66 -30 --color yellow
+buildex region put door --box 124 65 -30 124 66 -30 --tag entrance --color yellow
+buildex region hide --tag entrance                     # or show, remove; for the players online
+buildex annotate put path --line 124 65 -30 124 65 -40 --color yellow
 buildex annotate put door-label --at 124 67 -30 --text "door here"   # whole numbers: block centres
 buildex tell "door marked" --tp 124.5 66.6 -32.5
 ```
 
-Scripts read named regions with `regions.get(name)` and `regions.list()`, in the script's
-frame; `run` fetches the list once when it starts.
+Scripts read named regions with `regions.get(name)` and `regions.list(tag=None)`, in the
+script's frame; `run` fetches the list once when it starts. They keep boxes as regions, which
+players see in the world, with `save_region(box, name=...)` and `save_layout(plan)`. After a
+successful run these replace the regions the same script saved on the branch before. `--preview`
+saves them without committing blocks; `--no-regions` commits, saves none and removes the earlier
+ones.
 
 `picture` runs `buildex-render` from `BUILDEX_RENDER`, `PATH`, or this checkout's
 `renderer/.build/`; the checkout is found only from an editable install, as above. Before

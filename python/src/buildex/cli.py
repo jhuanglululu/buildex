@@ -25,15 +25,23 @@ def _parser():
 
     run = commands.add_parser(
         "run", help="run a script and commit its placements as one checkpoint",
-        usage="buildex run SCRIPT --origin X Y Z [--worktree NAME] [-- SCRIPT_ARGS...]",
+        usage="buildex run SCRIPT --origin X Y Z [--worktree NAME] [--preview | --no-regions] "
+              "[-- SCRIPT_ARGS...]",
         description="Run SCRIPT with coordinates relative to --origin. Arguments after -- are "
-                    "the script's sys.argv[1:]. The placements are committed only when the "
-                    "script finishes without an exception.")
+                    "the script's sys.argv[1:]. The placements are committed, and the regions "
+                    "the script saved replace those of its last run on the branch, only when "
+                    "the script finishes without an exception.")
     run.add_argument("script", metavar="SCRIPT")
     run.add_argument("--origin", type=int, nargs=3, required=True, metavar=("X", "Y", "Z"),
                      help="absolute world position of the script's (0, 0, 0)")
     run.add_argument("--worktree", metavar="NAME", default="main",
                      help="branch to build on (default main)")
+    regions = run.add_mutually_exclusive_group()
+    regions.add_argument("--preview", action="store_true",
+                         help="save the script's regions without committing any block")
+    regions.add_argument("--no-regions", action="store_true",
+                         help="commit the blocks without saving regions; those of the script's "
+                              "last run are removed")
 
     log = commands.add_parser("log", help="list a branch's checkpoints, newest first")
     _paging(log)
@@ -224,38 +232,76 @@ def _parser():
         description="List the players in the world with their eye position, yaw and pitch, "
                     "and the block each looks at within reach.")
 
-    region = commands.add_parser("region", help="name, list and remove regions of the world",
-                                 description="Named boxes of the world, stored by the plugin. "
-                                             "Any command that takes --box also takes --region "
-                                             "NAME in its place.")
+    region = commands.add_parser(
+        "region", help="name, tag, show, hide and remove boxes that players see",
+        description="Named boxes of the world, stored by the plugin. Players see each one as "
+                    "glowing edges with its name; captures never hold them. capture, schematic "
+                    "save and worktree yield take --region NAME in place of --box.")
     region_actions = region.add_subparsers(dest="action", required=True, metavar="ACTION")
-    put = region_actions.add_parser("put", help="name a box, replacing any region of that name")
+    put = region_actions.add_parser(
+        "put", help="name a box, replacing the box of any region of that name",
+        usage="buildex region put NAME --box X1 Y1 Z1 X2 Y2 Z2 [--tag TAG]... [--color NAME] "
+              "[--description TEXT] [--ttl SECONDS]",
+        description="Name a box. If the region exists its box is replaced, and the tags, color "
+                    "and description that are not given are kept. A name is 1 to 64 of a-z, 0-9, "
+                    "_, - and ., starting with a letter or digit.")
     put.add_argument("name", metavar="NAME")
     _box(put, required=True)
+    put.add_argument("--tag", action="append", metavar="TAG",
+                     help="a tag, 1 to 32 of a-z, 0-9, _ and -; repeat for more. Replaces the "
+                          "region's earlier tags")
+    put.add_argument("--color", metavar="NAME",
+                     help="one of the 16 dye colors (default: picked by the first tag): "
+                          + " ".join(DYE_COLORS))
     put.add_argument("--description", metavar="TEXT", help="what the region is for")
-    region_actions.add_parser("list", help="list the world's regions")
-    region_actions.add_parser("remove", help="remove a region").add_argument("name", metavar="NAME")
+    put.add_argument("--ttl", type=_positive, metavar="SECONDS",
+                     help="seconds until it disappears, 1 to 86400 (default: it stays)")
+    tag = region_actions.add_parser(
+        "tag", help="add tags to a region or remove them",
+        usage="buildex region tag NAME [--add TAG]... [--remove TAG]...")
+    tag.add_argument("name", metavar="NAME")
+    tag.add_argument("--add", action="append", metavar="TAG", help="a tag to add; repeat for more")
+    tag.add_argument("--remove", action="append", metavar="TAG",
+                     help="a tag to remove; repeat for more")
+    region_actions.add_parser("list", help="list the world's regions").add_argument(
+        "--tag", action="append", metavar="TAG",
+        help="only regions with this tag; repeat for regions with any of several")
+    for action, help, description in (
+            ("show", "show regions to the players online",
+             "Show regions to every player online in the world. A tag also covers regions that "
+             "get it later."),
+            ("hide", "hide regions from the players online",
+             "Hide regions from every player online in the world. A tag also covers regions that "
+             "get it later."),
+            ("remove", "remove regions",
+             "Remove regions. The last change of a branch cannot be removed, only hidden.")):
+        command = region_actions.add_parser(
+            action, help=help, description=description,
+            usage=f"buildex region {action} (NAME... | --tag TAG... | --all)")
+        command.add_argument("names", nargs="*", metavar="NAME")
+        command.add_argument("--tag", action="extend", nargs="+", metavar="TAG",
+                             help="every region with any of these tags")
+        command.add_argument("--all", action="store_true", help="every region")
 
     annotate = commands.add_parser(
-        "annotate", help="draw boxes, lines and labels in the world for players to see",
+        "annotate", help="draw lines and labels in the world for players to see",
         description="Markers drawn in the world for players, never part of the world or of "
                     "captures. Each expires after --ttl seconds.")
     annotate_actions = annotate.add_subparsers(dest="action", required=True, metavar="ACTION")
     mark = annotate_actions.add_parser(
-        "put", help="draw a box, line or label, replacing any annotation with that id",
-        usage="buildex annotate put ID (--box X1 Y1 Z1 X2 Y2 Z2 | --region NAME | "
-              "--line X1 Y1 Z1 X2 Y2 Z2 | --at X Y Z) [--text TEXT] [--color NAME] "
-              "[--ttl SECONDS]",
-        description="Draw an annotation. --box and --region are whole blocks. --line points are "
+        "put", help="draw a line or label, replacing any annotation with that id",
+        usage="buildex annotate put ID (--line X1 Y1 Z1 X2 Y2 Z2 | --at X Y Z --text TEXT) "
+              "[--color NAME] [--ttl SECONDS]",
+        description="Draw an annotation. --line points are "
                     "sent exactly as written, so a line can run along any block face. An --at "
                     "coordinate written as a whole number (3, -12) is the centre of that block "
                     "on that axis and is sent as 3.5, -11.5; one written with a decimal point "
-                    "(3.0, 3.25) is sent exactly. Only a label (--at) has --text; to name a box "
-                    "or line, add a separate label with --at.")
+                    "(3.0, 3.25) is sent exactly. Only a label (--at) has --text; to name a "
+                    "line, add a separate label with --at. For a box use buildex region put.")
     mark.add_argument("id", metavar="ID")
     shape = mark.add_mutually_exclusive_group(required=True)
-    _box(shape, "a box drawn as glowing edges")
-    _region(shape)
+    # Boxes were annotations once; using the old options says where they went.
+    shape.add_argument("--box", "--region", nargs="*", action=_BoxMoved, help=argparse.SUPPRESS)
     shape.add_argument("--line", type=_exact, nargs=6, metavar=("X1", "Y1", "Z1", "X2", "Y2", "Z2"),
                        help="a line between two points, sent exactly as written")
     shape.add_argument("--at", type=_point, nargs=3, metavar=("X", "Y", "Z"),
@@ -283,6 +329,13 @@ def _parser():
     tell.add_argument("--pitch", type=float, metavar="DEG",
                       help="pitch after the teleport (with --tp)")
     return parser
+
+
+class _BoxMoved(argparse.Action):
+    def __call__(self, parser, namespace, values, option_string=None):
+        parser.error(f"annotate put has no {option_string}: a box is a region, which players see "
+                     f"with its name. Use: buildex region put NAME --box X1 Y1 Z1 X2 Y2 Z2 "
+                     f"[--color NAME] [--ttl SECONDS]")
 
 
 def _box(command, help="two inclusive corners in absolute world coordinates", required=False):
@@ -392,17 +445,25 @@ def _communicate(parser, options):
         return c.players()
     if options.command == "region":
         if options.action == "put":
-            return c.region_put(options.name, options.box, options.description)
+            return c.region_put(options.name, options.box, options.tag, options.color,
+                                options.description, options.ttl)
+        if options.action == "tag":
+            if not options.add and not options.remove:
+                parser.error("buildex region tag NAME needs --add TAG or --remove TAG")
+            return c.region_tag(options.name, options.add, options.remove)
         if options.action == "list":
-            return c.region_list()
-        return c.region_remove(options.name)
+            return c.region_list(options.tag)
+        if bool(options.names) + bool(options.tag) + options.all != 1:
+            parser.error(f"usage: buildex region {options.action} (NAME... | --tag TAG... | --all)")
+        action = {"show": c.region_show, "hide": c.region_hide, "remove": c.region_remove}
+        return action[options.action](options.names, options.tag, options.all)
     if options.command == "annotate":
         if options.action == "put":
             if options.text is not None and options.at is None:
-                parser.error("only a label has text: --text goes with --at X Y Z; to name a box "
-                             "or line, add a separate label with --at")
-            return c.annotation_put(options.id, options.box, options.region, options.line,
-                                    options.at, options.text, options.color, options.ttl)
+                parser.error("only a label has text: --text goes with --at X Y Z; to name a "
+                             "line, add a separate label with --at")
+            return c.annotation_put(options.id, options.line, options.at, options.text,
+                                    options.color, options.ttl)
         if options.action == "list":
             return c.annotation_list()
         return c.annotation_remove(options.id)
@@ -508,7 +569,8 @@ def main(argv=None):
                 return _worktree.sync(options.name)
             return _worktree.merge(options.name)
         from ._run import run
-        return run(options.script, tuple(options.origin), options.worktree, script_args)
+        return run(options.script, tuple(options.origin), options.worktree, script_args,
+                   options.preview, options.no_regions)
     except PluginError as error:
         print(f"error {error.code}: {error.message}", file=sys.stderr)
         return 1

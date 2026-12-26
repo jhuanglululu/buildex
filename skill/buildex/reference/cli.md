@@ -20,7 +20,11 @@ palette  stone 24  oak_stairs 1
 - The script's own prints come first.
 - `placed`: cells whose block changed. `replaced`: of those, cells that were not air before. `box`: the bounds of the changed cells. `palette`: the eight most placed block ids, then `+N more`.
 - `main  nothing changed`: every placement already matched the branch. `main  nothing placed`: the script placed nothing. Neither makes a checkpoint, so `log`, `undo` and `redo` are unaffected.
-- When the script raises, the traceback goes to stderr followed by `the script raised; nothing was committed`, and the exit status is 1. `sys.exit()` and `sys.exit(0)` count as finishing.
+- `regions  3 saved  1 removed`: the regions the script saved, and those of its last run on the branch that are gone. The line is left out when there are none of either. A run that places nothing still saves its regions.
+- `--preview` commits nothing: `main  preview  449 placements not committed`, then the regions line. The count is the cells the script placed, including those that already match.
+- `--no-regions` commits, saves no region and removes those of the last run: `regions  0 saved  (--no-regions)  3 removed`.
+- A script is known by its file name. Two scripts with the same file name replace each other's regions; a renamed script leaves its old ones behind (`region remove --tag script_<old name>`).
+- When the script raises, the traceback goes to stderr followed by `the script raised; nothing was committed`, no region changes, and the exit status is 1. `sys.exit()` and `sys.exit(0)` count as finishing.
 - A worktree named with `--worktree` must already exist.
 
 ## log and diff
@@ -93,20 +97,35 @@ Steve  eye 0.5 1.6 0.5     yaw 0.0    pitch 0.0
 
 ## region
 
-- Regions are stored by the plugin and kept across restarts. Names are 1 to 32 of `a-z`, `0-9`, `_`, `-`, starting with a letter or digit.
-- `region put` with an existing name replaces it. It takes only `--box`.
+```
+$ buildex region put gate --box 120 64 -30 128 70 -22 --tag entrance --ttl 600
+gate  box 120 64 -30 .. 128 70 -22  cyan  tags entrance,from_agent  expires 14:31
+$ buildex region list --tag plan
+house       box 120 64 -30 .. 128 71 -24  red  tags plan,from_script,script_house
+house.hall  box 120 64 -30 .. 128 67 -24  red  tags plan,from_script,script_house
+$ buildex region show --tag plan
+shown to Alex, Steve
+```
+
+- Regions are stored by the plugin and kept across restarts, unless `--ttl` gives them an end. Names are 1 to 64 of `a-z`, `0-9`, `_`, `-`, `.`, starting with a letter or digit. `last_change` and names starting with `last_change.` are reserved.
+- `region put` with an existing name replaces its box, keeps the tags, color and description you do not give, and makes the region yours (`from_agent`). Without `--ttl` it becomes permanent. It takes only `--box`.
+- Tags are 1 to 32 of `a-z`, `0-9`, `_`, `-`, at most 16 per region. Tags starting with `from_` or `script_` are set by Buildex: they work in `--tag` and cannot be added or removed. Several tags mean regions with any of them.
+- Without `--color`, the first tag you gave picks the color, the same one every time for a tag.
+- Every region is visible to every player until hidden. `show` and `hide` act on the players online in the world at that moment, and each player can change it in game. For each region the last rule that matches it wins, so a hidden tag also hides regions that get the tag later.
+- `remove` with an unknown name removes nothing. `--all` includes the player's regions. `last_change` cannot be removed, only hidden.
+- `last_change` is the box of the newest checkpoint: `buildex capture after --region last_change` captures the bounds of what changed, without a margin.
 
 ## annotate
 
 ```
-$ buildex annotate put door --box 101 0 99 101 1 99 --color yellow
-door  box 101 0 99 .. 101 1 99  yellow  expires 03:38
+$ buildex annotate put path --line 101 0 99 101 0 90 --color yellow
+path  line 101 0 99 .. 101 0 90  yellow  expires 03:38
 $ buildex annotate put door-label --at 101 2 99 --text "door here" --color yellow
 door-label  at 101.5 2.5 99.5  yellow  "door here"  expires 03:38
 ```
 
 - Annotations expire after `--ttl` (default 30 minutes) and all are gone when the server restarts. A world holds at most 128.
-- A box is drawn as twelve glowing bars; a very large box that needs more than 96 displays is refused. A line is drawn with dust particles.
+- An annotation is a line (drawn with dust particles) or a text label. A box is a region: use `region put`.
 - `--line` points are used exactly as written, so a line can run along a block edge: `--line 0 65 0 5 65 0` runs along the top north edge of the blocks at y 64, z 0, x 0 to 4.
 - In `--at`, a whole number is the centre of that block (`--at 3 64 -12` is the point 3.5 64.5 -11.5) and a number with a decimal point is exact.
 - Putting an existing ID replaces that annotation.
@@ -122,4 +141,4 @@ door-label  at 101.5 2.5 99.5  yellow  "door here"  expires 03:38
 For the player, not for the CLI:
 
 - `/worktree view NAME` shows a worktree in place of the world, to that player only, without changing the world. `/worktree leave` ends it and returns them to where they started. It needs the permission `buildex.worktree.view` (operators by default) and the PacketEvents plugin.
-- `/region put NAME` stores the player's WorldEdit selection as a region; `/region list [page]`; `/region remove NAME`. It needs `buildex.region` (operators by default). When another plugin owns `/region`, it is `/buildex:region`.
+- `/region put NAME [#tag ...] [color]` stores the player's WorldEdit selection as a region. `/region show` and `/region hide` take a name, `#tag` or `all` and act for that player only. `/region list [#tag] [page]`, `/region here` (the regions they stand in), `/region tag NAME [+tag] [-tag]` and `/region remove NAME` do the rest. It needs `buildex.region` (operators by default). When another plugin owns `/region`, it is `/buildex:region`.
