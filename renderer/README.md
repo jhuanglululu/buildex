@@ -16,8 +16,9 @@ swift test
 
 ```
 buildex-render --assets DIR --sections DIR --out DIR [--width N] [--height N]
-               [--skins DIR] [--time TIME] [--show LIST]
-               (--views NAME[,NAME...] | --eye X Y Z --look-at X Y Z [--fov DEGREES])
+               [--skins DIR] [--time TIME] [--show LIST] [--cut LIST]
+               (--views NAME[,NAME...] | --eye X Y Z --look-at X Y Z [--fov DEGREES] |
+                --pose NAME X Y Z X Y Z DEGREES)...
                MANIFEST...
 buildex-render --list
 buildex-render skins --sections DIR MANIFEST...
@@ -31,9 +32,11 @@ buildex-render face-colors --assets DIR --out FILE
 - `--skins`: a folder of downloaded skins (see Skins below). Without it every player, mannequin and player head has the default skin.
 - `--time`: the time of day the picture is lit for: `sunrise`, `day`, `noon`, `sunset`, `night` or `midnight` (the ticks `/time set` gives them), or ticks 0 to 23999; `noon` by default. It moves the sun and moon, colours the sky, shows the stars and sets how much sky light the blocks receive. The moon is always full.
 - `--show`: what the picture draws, `default` by default. See Selection below.
+- `--cut`: `SIDE=N` separated by commas, with the sides `north south east west up down`. Leaves out every block, and every entity whose origin is, past the coordinate N toward that side, as if the capture's box ended there: the named views are fitted to what is left. Light is worked out from the whole capture. The cut is added to the file names (`house-top-up68.png`).
 - `--list`: prints every id `--show` takes, one per line, then every set with the ids it holds, and exits. It needs no other option.
 - `--views`: any of `top north south east west iso-ne iso-nw iso-se iso-sw`. Each view is fitted to the manifest's box: the camera, with a 70° vertical field of view, stands as close as it can with all eight corners of the box inside the picture, leaving 8 percent of the half-width and half-height free, and the box centred between its extremes. Air in the box counts, so a box with empty space above the build frames that space too. Side views are level and named for the side the camera stands on; iso views look 35° down from the named corner; `top` looks straight down with north at the top.
 - `--eye`, `--look-at`: absolute world coordinates of a perspective camera, `--fov` degrees across the height (70 by default).
+- `--pose`: such a camera with a name of its own: the name, the eye, the point it looks at and the field of view. It can be given any number of times, with `--views` or without, and is written to `<capture name>-<name>.png`.
 
 For each manifest and view it writes `<out>/<capture name>-<view>.png` (`<capture name>-pose.png` for an eye and look-at picture) and prints each path on its own line. The capture name is the manifest's `name`, or its file name without `.json`. Errors go to stderr; the exit status is 1 for a failed picture and 2 for a bad command line.
 

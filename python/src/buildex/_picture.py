@@ -18,16 +18,17 @@ TIMES = ("sunrise", "day", "noon", "sunset", "night", "midnight")
 
 
 def picture(captures, views=None, eye=None, look_at=None, fov=None, width=None, height=None,
-            skins=True, out=None, time=None, show=None):
+            skins=True, out=None, time=None, show=None, cut=None):
     """Render each capture into out (default .buildex/pictures/); prints the written picture
     paths relative to the current directory. Returns the renderer's exit status. With skins,
     the player skins the captures need are downloaded first. time is a name in TIMES or ticks
     0 to 23999; the renderer's default is noon. show is the renderer's --show list, passed
-    unchecked: the renderer owns the ids and sets (see list_shown)."""
+    unchecked: the renderer owns the ids and sets (see list_shown), and cut its --cut list. views
+    may name the views of `buildex view` beside the built-in ones."""
     if time is not None:
         time = _time(time)
     if views is not None:
-        views = _views(views)
+        views, poses = _views(views)
     manifests = [_manifest(name) for name in captures]
     versions = {manifest.get("minecraft_version") for _, manifest in manifests}
     if len(versions) > 1:
@@ -54,8 +55,15 @@ def picture(captures, views=None, eye=None, look_at=None, fov=None, width=None, 
         command += ["--time", time]
     if show is not None:
         command += ["--show", show]
+    if cut is not None:
+        command += ["--cut", cut]
     if views is not None:
-        command += ["--views", ",".join(views)]
+        if views:
+            command += ["--views", ",".join(views)]
+        for name, view in poses:
+            command += ["--pose", name, *map(_decimal, view["eye"]),
+                        *look_at_point(view["eye"], view["yaw"], view["pitch"]),
+                        _decimal(view["fov"])]
     else:
         command += ["--eye", *eye, "--look-at", *look_at]
         if fov is not None:
@@ -75,7 +83,7 @@ def list_shown():
     return subprocess.run([_renderer(), "--list"]).returncode
 
 
-def look_at(eye, yaw, pitch):
+def look_at_point(eye, yaw, pitch):
     """A point one block from eye in the direction of Minecraft yaw and pitch (degrees): yaw 0
     looks toward +z, 90 toward -x; positive pitch looks down. Returned as text for the renderer."""
     pitch = float(pitch)
@@ -99,12 +107,16 @@ def _time(text):
 
 
 def _views(text):
-    views = [view.strip() for view in text.split(",") if view.strip()]
-    wrong = [view for view in views if view not in VIEWS]
-    if wrong or not views:
+    """The built-in views and the (name, view) of the project's own in a comma-separated list."""
+    from ._views import read
+    own = read()
+    names = list(dict.fromkeys(view.strip() for view in text.split(",") if view.strip()))
+    wrong = [name for name in names if name not in VIEWS and name not in own]
+    if wrong or not names:
         raise BuildexError(f"Unknown view {', '.join(map(repr, wrong)) or repr(text)}; "
-                           f"views: {' '.join(VIEWS)} (comma separated)")
-    return views
+                           f"views: {' '.join([*VIEWS, *sorted(own)])} (comma separated)")
+    return [name for name in names if name in VIEWS], [(name, own[name]) for name in names
+                                                       if name not in VIEWS]
 
 
 def _manifest(name):

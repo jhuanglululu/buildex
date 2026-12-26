@@ -71,8 +71,16 @@ tower-taller  taller  7x9x7  2 sections (1 new)
 - A capture taken before mobs were recorded holds none; capture again to see them.
 - `capture list` shows each capture's branch, box and time. `capture remove` deletes captures and the stored sections no remaining capture uses.
 
+## view
+
+- `view put NAME` replaces a view of that name. It takes `--eye X Y Z` with `--look-at` or `--yaw --pitch`, or `--from-player PLAYER` for where that player stands and looks at the moment. `--fov` counts for pictures only.
+- Views are kept in `.buildex/views.json` of the project, in absolute world coordinates. They belong to no capture: a view works on every capture that holds what it looks at.
+- The names of the built-in views and `pose` are taken.
+
 ## picture
 
+- `--views` takes built-in views and your own mixed. Files are named `<capture>-<view>.png`.
+- `--cut SIDE=N` leaves out every block past the coordinate N toward that side; several are separated by commas (`--cut up=68,west=110`). Built-in views are fitted to what is left. Light is worked out from the whole capture, so a room cut open looks as bright as it is with its roof on. The file name gets the cut: `house-top-up68.png`.
 - `--eye` takes absolute world coordinates, decimals allowed. A pitch steeper than 89.9 is drawn at 89.9.
 - `--time` and `--show` change only the picture; one capture can be drawn at several times and with several selections.
 - `--show LIST` is ids and sets separated by commas, applied left to right starting from nothing; a leading `-` removes. Write a list that starts with `-` as `--show=-sky`. Ids: `blocks`, `sky`, `labels`, one per entity type (`zombie`, `item_frame`, `player`) and one per particle type (`flame`, `campfire_cosy_smoke`). Sets: `default` (every id but `player`), `entities`, `players`, `mobs`, `hostile`, `passive`, `particles`. A name that is neither is an error that lists close names.
@@ -133,7 +141,8 @@ door-label  at 101.5 2.5 99.5  yellow  "door here"  expires 03:38
 ## tell
 
 - The line is sent as `[Buildex] TEXT` to one player (name in any case) or to every player in the world.
-- With `--tp`, the feet block (1.62 below the eyes) and the block above it must be passable. Otherwise the line is sent without the button and the output says so: `told Alex  (teleport target blocked; sent without the button)`.
+- With `--tp`, the feet block (1.62 below the eyes) and the block above it must be passable. Otherwise the line is sent without the button and the output says so, with the nearest height in the same column where the player can stand: send it again with that height.
+- `--tp NAME` uses a view kept with `buildex view put`, with its direction.
 - The player keeps their own facing unless `--yaw`/`--pitch` are given. The button works for 30 minutes.
 
 ## In game

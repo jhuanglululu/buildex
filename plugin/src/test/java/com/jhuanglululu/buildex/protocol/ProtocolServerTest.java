@@ -651,7 +651,7 @@ class ProtocolServerTest {
             );
         result(client.reply());
         assertEquals(
-            json("{\"delivered\":[\"alex\",\"Steve\"],\"blocked\":true}"),
+            json("{\"delivered\":[\"alex\",\"Steve\"],\"blocked\":true,\"standing\":67.62}"),
             result(
                 client
                     .call(

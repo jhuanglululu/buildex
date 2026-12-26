@@ -65,9 +65,11 @@ final class CaptureStore {
     return file
   }
 
-  /// The capture of a manifest as a record, lit by the light engine. `path` names the manifest
-  /// in errors.
-  func record(_ manifest: CaptureManifest, name: String, path: String) throws -> SnapshotRecord {
+  /// The capture of a manifest as a record, lit by the light engine, without what `cut` leaves
+  /// out. `path` names the manifest in errors.
+  func record(
+    _ manifest: CaptureManifest, name: String, path: String, cut: PictureCut = .none
+  ) throws -> SnapshotRecord {
     let at: [SIMD3<Int>] = manifest.sections.map { SIMD3($0.at[0], $0.at[1], $0.at[2]) }
     let low = at.dropFirst().reduce(at[0]) { simd_min($0, $1) }
     let high = at.dropFirst().reduce(at[0]) { simd_max($0, $1) }
@@ -84,7 +86,9 @@ final class CaptureStore {
     let captured = SnapshotBounds(
       minX: low.x * 16, minY: low.y * 16, minZ: low.z * 16, maxX: high.x * 16 + 15,
       maxY: high.y * 16 + 15, maxZ: high.z * 16 + 15)
-    let box = manifest.bounds
+    guard let box = cut.applied(to: manifest.bounds) else {
+      throw Failure(reason: "--cut leaves nothing of the capture \(path).")
+    }
     let core = SnapshotBounds(
       minX: max(box.minX, captured.minX), minY: max(box.minY, captured.minY),
       minZ: max(box.minZ, captured.minZ), maxX: min(box.maxX, captured.maxX),

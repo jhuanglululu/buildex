@@ -141,7 +141,15 @@ public final class PaperPlayers implements Players {
                     }
                 );
             recipients.forEach(each -> each.sendMessage(line));
-            return new Told(recipients.stream().map(Player::getName).toList(), blocked);
+            Double standing = blocked
+                ? teleport.nearestStanding(
+                    Teleport.STANDING_EYE_HEIGHT,
+                    world.getMinHeight(),
+                    world.getMaxHeight() - 1,
+                    y -> world.getBlockAt(teleport.blockX(), y, teleport.blockZ()).isPassable()
+                )
+                : null;
+            return new Told(recipients.stream().map(Player::getName).toList(), blocked, standing);
         });
     }
 

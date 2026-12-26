@@ -565,8 +565,22 @@ pub fn is_blocked(main: &Main, [x, y, z]: [f64; 3]) -> bool {
     if feet.y < height.min_y() || head.y > height.max_y() {
         return true;
     }
-    [feet, head].into_iter().any(|position| {
-        let block = main.peek(position);
-        block.is_some_and(|block| !block.state.collision_shape().is_empty())
-    })
+    !is_passable(main, feet) || !is_passable(main, head)
+}
+
+/// The eye height nearest to `y` in the column of `x` and `z` where a player can stand.
+pub fn nearest_standing(main: &Main, [x, y, z]: [f64; 3]) -> Option<f64> {
+    let (low, high) = (main.height().min_y(), main.height().max_y());
+    let target = Vec3::new(x, feet(y), z).block_pos();
+    let near = target.y.clamp(low, high);
+    let at = |y| is_passable(main, BlockPos::new(target.x, y, target.z));
+    (0..=high - low)
+        .flat_map(|away| [near - away, near + away])
+        .find(|&feet| feet > low && feet < high && at(feet) && at(feet + 1) && !at(feet - 1))
+        .map(|feet| f64::from(feet) + EYE_HEIGHT)
+}
+
+fn is_passable(main: &Main, position: BlockPos) -> bool {
+    let block = main.peek(position);
+    block.is_none_or(|block| block.state.collision_shape().is_empty())
 }

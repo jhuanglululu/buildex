@@ -187,7 +187,11 @@ def tell(text, player, tp, yaw, pitch):
     delivered = result.get("delivered", [])
     line = f"told {delivered[0]}" if len(delivered) == 1 else f"told {_count(len(delivered), 'player')}"
     if result.get("blocked"):
-        line += "  (teleport target blocked; sent without the button)"
+        line += "  (teleport target blocked; sent without the button"
+        if result.get("standing") is not None:
+            line += (f"; the nearest place to stand there has the eyes at "
+                     f"{_point([*tp[:1], round(result['standing'], 2), *tp[2:]])}")
+        line += ")"
     print(line)
     return 0
 

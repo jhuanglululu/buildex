@@ -109,8 +109,8 @@ public final class CapturePictures {
     timings.context = Date().timeIntervalSince(started)
   }
 
-  /// The capture of the manifest at `url`.
-  public func capture(_ url: URL) throws -> Capture {
+  /// The capture of the manifest at `url`, without what `cut` leaves out.
+  public func capture(_ url: URL, cut: PictureCut = .none) throws -> Capture {
     let started = Date()
     defer { timings.reading += Date().timeIntervalSince(started) }
     let manifest = try CaptureManifest.read(url)
@@ -124,7 +124,7 @@ public final class CapturePictures {
     guard !name.isEmpty, !name.contains("/") else {
       throw Failure(reason: "The capture name \"\(name)\" of \(url.path) cannot name a file.")
     }
-    let record = try store.record(manifest, name: name, path: url.path)
+    let record = try store.record(manifest, name: name, path: url.path, cut: cut)
     timings.sectionsDecoded = store.decodedCount
     timings.lighting = store.lightSeconds
     return Capture(name: name, record: record)

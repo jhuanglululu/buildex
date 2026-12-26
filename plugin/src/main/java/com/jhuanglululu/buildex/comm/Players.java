@@ -18,8 +18,12 @@ public interface Players {
         Target target
     ) {}
 
-    /** {@code blocked} when a teleport was asked for and its target was blocked, so the line has no button. */
-    record Told(List<String> delivered, boolean blocked) {}
+    /**
+     * {@code blocked} when a teleport was asked for and its target was blocked, so the line has no
+     * button; {@code standing} is then the nearest eye height in that column where a player can
+     * stand, or null.
+     */
+    record Told(List<String> delivered, boolean blocked, Double standing) {}
 
     /**
      * The players in {@code world} a capture would show, so never spectators, invisible or

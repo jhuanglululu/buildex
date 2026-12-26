@@ -137,17 +137,18 @@ def _parser():
     picture = commands.add_parser(
         "picture", help="render captures",
         usage="buildex picture CAPTURE... (--views LIST | --eye X Y Z (--look-at X Y Z | "
-              "--yaw DEG --pitch DEG) [--fov N]) [--time TIME] [--show LIST] [--width N] "
-              "[--height N] [--out DIR] [--no-skins]\n       buildex picture --list",
+              "--yaw DEG --pitch DEG) [--fov N]) [--time TIME] [--show LIST] [--cut LIST] "
+              "[--width N] [--height N] [--out DIR] [--no-skins]\n       buildex picture --list",
         description="Render captures into .buildex/pictures/ (or --out DIR) and print the "
                     "picture paths. "
                     f"Views: {' '.join(VIEWS)}. A side view is level and named for the "
                     "side the camera stands on (north looks south at the north face); an "
                     "iso view looks 35 degrees down from the named corner; top looks "
-                    "straight down with north at the top. Each view is fitted to the "
-                    "capture's box, including its air. Files are named "
+                    "straight down with north at the top. Each of them is fitted to the "
+                    "capture's box, including its air. --views also takes the names of your "
+                    "own views (see `buildex view`). Files are named "
                     "<capture>-<view>.png, or <capture>-pose.png with --eye, and replace "
-                    "earlier ones of the same name. Pictures are lit for --time, whatever the "
+                    "earlier ones of the same name; a cut is added to the name. Pictures are lit for --time, whatever the "
                     "server's time is, under a clear sky with a full moon. --show chooses what "
                     "is drawn: ids and sets separated by commas, applied left to right starting "
                     "from nothing; a name adds its id or every id of its set, and a leading - "
@@ -178,6 +179,10 @@ def _parser():
     picture.add_argument("--show", metavar="LIST",
                          help="what is drawn, e.g. default,-labels or blocks,sky (default "
                               "default, everything but players; default,player adds them)")
+    picture.add_argument("--cut", metavar="LIST",
+                         help="leave out every block past a coordinate, e.g. up=68 to look into "
+                              "the rooms below, or north=-20 for a section seen from the north; "
+                              "sides: north south east west up down, separated by commas")
     picture.add_argument("--list", action="store_true",
                          help="print every id and set --show takes, then exit; takes no "
                               "capture")
@@ -188,6 +193,32 @@ def _parser():
                               "(default .buildex/pictures/)")
     picture.add_argument("--no-skins", action="store_true",
                          help="do not download player skins; players get the default skin")
+
+    view = commands.add_parser(
+        "view", help="keep camera positions under names",
+        description="Camera positions of this project, kept in .buildex/views.json. `buildex "
+                    "picture --views` draws from them and `buildex tell --tp` sends players to "
+                    "them.")
+    view_actions = view.add_subparsers(dest="action", required=True, metavar="ACTION")
+    keep = view_actions.add_parser(
+        "put", help="keep a view, replacing any view of that name",
+        usage="buildex view put NAME (--eye X Y Z (--look-at X Y Z | --yaw DEG --pitch DEG) | "
+              "--from-player PLAYER) [--fov N]")
+    keep.add_argument("name", metavar="NAME")
+    source = keep.add_mutually_exclusive_group(required=True)
+    source.add_argument("--eye", type=_number, nargs=3, metavar=("X", "Y", "Z"),
+                        help="camera position, absolute world coordinates")
+    source.add_argument("--from-player", metavar="PLAYER",
+                        help="where this player stands and looks now")
+    keep.add_argument("--look-at", type=_number, nargs=3, metavar=("X", "Y", "Z"),
+                      help="point the camera looks at (with --eye)")
+    keep.add_argument("--yaw", type=_number, metavar="DEG", help="Minecraft yaw (with --eye)")
+    keep.add_argument("--pitch", type=_number, metavar="DEG", help="Minecraft pitch (with --eye)")
+    keep.add_argument("--fov", type=_number, metavar="N",
+                      help="vertical field of view of pictures in degrees (default 70)")
+    view_actions.add_parser("list", help="list the views")
+    view_actions.add_parser("remove", help="remove views").add_argument(
+        "names", nargs="+", metavar="NAME")
 
     assets = commands.add_parser("assets", help="extract the vanilla assets the renderer reads")
     assets_actions = assets.add_subparsers(dest="action", required=True, metavar="ACTION")
@@ -317,14 +348,16 @@ def _parser():
 
     tell = commands.add_parser(
         "tell", help="send a chat line to players",
-        usage="buildex tell TEXT [--player NAME] [--tp X Y Z [--yaw DEG] [--pitch DEG]]",
+        usage="buildex tell TEXT [--player NAME] [--tp (VIEW | X Y Z [--yaw DEG] [--pitch DEG])]",
         description="Send one chat line of at most 45 characters to a player, or to every "
                     "player in the world. With --tp the line has a [tp] button that puts the "
-                    "clicking player's eyes at X Y Z.")
+                    "clicking player's eyes at X Y Z, or at a view kept with `buildex view "
+                    "put`, looking the way it does.")
     tell.add_argument("text", metavar="TEXT")
     tell.add_argument("--player", metavar="NAME", help="the one player to tell (default: all)")
-    tell.add_argument("--tp", type=float, nargs=3, metavar=("X", "Y", "Z"),
-                      help="eye position the [tp] button takes the player to")
+    tell.add_argument("--tp", nargs="+", metavar="VIEW",
+                      help="the view, or the eye position X Y Z, the [tp] button takes the "
+                           "player to")
     tell.add_argument("--yaw", type=float, metavar="DEG", help="yaw after the teleport (with --tp)")
     tell.add_argument("--pitch", type=float, metavar="DEG",
                       help="pitch after the teleport (with --tp)")
@@ -469,7 +502,44 @@ def _communicate(parser, options):
         return c.annotation_remove(options.id)
     if options.tp is None and (options.yaw is not None or options.pitch is not None):
         parser.error("--yaw and --pitch go with --tp X Y Z")
-    return c.tell(options.text, options.player, options.tp, options.yaw, options.pitch)
+    tp, yaw, pitch = options.tp, options.yaw, options.pitch
+    if tp is not None and len(tp) == 1:
+        if yaw is not None or pitch is not None:
+            parser.error("--yaw and --pitch go with --tp X Y Z; a view has its own")
+        from . import _views
+        view = _views.get(tp[0])
+        tp, yaw, pitch = view["eye"], view["yaw"], view["pitch"]
+    elif tp is not None:
+        try:
+            tp = [float(n) for n in tp]
+        except ValueError:
+            tp = []
+        if len(tp) != 3:
+            parser.error("--tp takes the name of a view or X Y Z")
+    return c.tell(options.text, options.player, tp, yaw, pitch)
+
+
+def _view(parser, options):
+    from . import _views
+    if options.action == "list":
+        return _views.list_()
+    if options.action == "remove":
+        return _views.remove(options.names)
+    _check_direction(parser, options)
+    return _views.put(options.name, options.eye, options.look_at, options.yaw,
+                      options.pitch, options.fov, options.from_player)
+
+
+def _check_direction(parser, options):
+    """--eye comes with one of --look-at and --yaw --pitch, and these only with --eye."""
+    angles = (options.yaw, options.pitch)
+    if options.eye is None:
+        if options.look_at is not None or angles != (None, None):
+            parser.error("--look-at, --yaw and --pitch go with --eye")
+    elif None in angles and angles != (None, None):
+        parser.error("--yaw and --pitch go together")
+    elif (options.look_at is None) == (options.yaw is None):
+        parser.error("--eye needs either --look-at X Y Z or --yaw DEG --pitch DEG")
 
 
 def _picture(parser, options):
@@ -482,20 +552,15 @@ def _picture(parser, options):
         parser.error("name at least one capture")
     if options.views is None and options.eye is None:
         parser.error("give --views LIST or --eye X Y Z")
-    angles = (options.yaw, options.pitch)
-    if options.eye is None:
-        if options.look_at is not None or options.fov is not None or angles != (None, None):
-            parser.error("--look-at, --yaw, --pitch and --fov go with --eye")
-    elif None in angles and angles != (None, None):
-        parser.error("--yaw and --pitch go together")
-    elif (options.look_at is None) == (options.yaw is None):
-        parser.error("--eye needs either --look-at X Y Z or --yaw DEG --pitch DEG")
+    if options.eye is None and options.fov is not None:
+        parser.error("--fov goes with --eye; a view has its own")
+    _check_direction(parser, options)
     look_at = options.look_at
     if options.yaw is not None:
-        look_at = _picture.look_at(options.eye, options.yaw, options.pitch)
+        look_at = _picture.look_at_point(options.eye, options.yaw, options.pitch)
     return _picture.picture(options.captures, options.views, options.eye, look_at,
                             options.fov, options.width, options.height, not options.no_skins,
-                            options.out, options.time, options.show)
+                            options.out, options.time, options.show, options.cut)
 
 
 def _extract(options):
@@ -544,6 +609,8 @@ def main(argv=None):
                                     options.skip_air)
         if options.command == "picture":
             return _picture(parser, options)
+        if options.command == "view":
+            return _view(parser, options)
         if options.command == "assets":
             return _extract(options)
         if options.command == "capture":

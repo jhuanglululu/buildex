@@ -397,6 +397,8 @@ final class CommunicationOps {
         result.put("delivered", told.delivered());
         if (told.blocked())
             result.put("blocked", true);
+        if (told.standing() != null)
+            result.put("standing", told.standing());
         return result;
     }
 

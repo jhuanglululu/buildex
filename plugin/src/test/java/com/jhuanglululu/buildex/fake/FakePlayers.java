@@ -91,7 +91,15 @@ public final class FakePlayers implements Players {
                 + (line.button() ? " [tp]" : "")
                 + (blocked ? " (teleport blocked)" : "")
         );
-        return new Told(to, blocked);
+        Double standing = blocked
+            ? teleport.nearestStanding(
+                Teleport.STANDING_EYE_HEIGHT,
+                backend.world.minY(),
+                backend.world.maxY(),
+                y -> free(teleport, y)
+            )
+            : null;
+        return new Told(to, blocked, standing);
     }
 
     @Override
@@ -116,10 +124,13 @@ public final class FakePlayers implements Players {
         FakeWorld world = backend.world;
         if (!teleport.insideHeight(Teleport.STANDING_EYE_HEIGHT, world.minY(), world.maxY()))
             return true;
-        int x = teleport.blockX(),
-            y = teleport.feetBlockY(Teleport.STANDING_EYE_HEIGHT),
-            z = teleport.blockZ();
-        return !world.stateAt(x, y, z).equals("minecraft:air")
-            || !world.stateAt(x, y + 1, z).equals("minecraft:air");
+        int y = teleport.feetBlockY(Teleport.STANDING_EYE_HEIGHT);
+        return !free(teleport, y) || !free(teleport, y + 1);
+    }
+
+    private boolean free(Teleport teleport, int y) {
+        return backend.world
+            .stateAt(teleport.blockX(), y, teleport.blockZ())
+            .equals("minecraft:air");
     }
 }

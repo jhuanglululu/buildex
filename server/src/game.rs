@@ -21,8 +21,8 @@ use crate::chat;
 use crate::commands::{Command, Dispatcher, Names, Region as OnRegion, Source as Typed};
 use crate::drawing::{Drawing, Viewer};
 use crate::error::{Error, Result, count};
-use crate::player::{EYE_HEIGHT, Player, Sent, Setting, View, is_blocked};
-use crate::protocol::{Players, Site, Teleport, answer};
+use crate::player::{EYE_HEIGHT, Player, Sent, Setting, View, is_blocked, nearest_standing};
+use crate::protocol::{Blocked, Players, Site, Teleport, answer};
 use crate::regions::{Draft, Region, Source, Target};
 use crate::saving::{AllRules, Writer};
 use crate::socket::Call;
@@ -125,9 +125,13 @@ impl Players for Crowd {
         text: &str,
         to: Option<&str>,
         teleport: Option<Teleport>,
-    ) -> Result<(Vec<String>, bool)> {
-        let blocked = teleport.is_some_and(|to| is_blocked(&site.world.main, to.eye));
-        let line = chat::told(text, teleport.filter(|_| !blocked));
+    ) -> Result<(Vec<String>, Option<Blocked>)> {
+        let main = &site.world.main;
+        let blocked = teleport.filter(|to| is_blocked(main, to.eye));
+        let line = chat::told(text, teleport.filter(|_| blocked.is_none()));
+        let blocked = blocked.map(|to| Blocked {
+            standing: nearest_standing(main, to.eye),
+        });
         let mut told = Vec::new();
         for player in self.players.values_mut() {
             if to.is_none_or(|to| player.name().eq_ignore_ascii_case(to)) {

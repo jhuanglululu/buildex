@@ -61,14 +61,21 @@ pub trait Players {
     /// Adds the rules to everybody's list and returns the names, sorted.
     fn rule(&mut self, show: bool, targets: &[Target]) -> Vec<String>;
 
-    /// Tells one player or all of them, and returns whom, and whether the teleport is blocked.
+    /// Tells one player or all of them, and returns whom, and whether the teleport is blocked:
+    /// then with the nearest height of the eyes there where a player can stand, if there is one.
     fn tell(
         &mut self,
         site: &Site,
         text: &str,
         to: Option<&str>,
         teleport: Option<Teleport>,
-    ) -> Result<(Vec<String>, bool)>;
+    ) -> Result<(Vec<String>, Option<Blocked>)>;
+}
+
+/// A teleport that has no room, and the eye height where a player could stand instead.
+#[derive(Clone, Copy, Debug)]
+pub struct Blocked {
+    pub standing: Option<f64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1018,8 +1025,11 @@ fn tell(site: &Site, players: &mut dyn Players, params: &Params) -> Result<Value
     let teleport = given(params, "teleport").map(teleport).transpose()?;
     let (delivered, blocked) = players.tell(site, text, to, teleport)?;
     let mut result = json!({ "delivered": delivered });
-    if blocked {
+    if let Some(blocked) = blocked {
         result["blocked"] = json!(true);
+        if let Some(standing) = blocked.standing {
+            result["standing"] = json!(standing);
+        }
     }
     Ok(result)
 }

@@ -3,16 +3,21 @@ import Foundation
 
 let usage = """
   usage: buildex-render --assets DIR --sections DIR --out DIR [--width N] [--height N]
-                        [--skins DIR] [--time TIME] [--show LIST]
-                        (--views NAME[,NAME...] | --eye X Y Z --look-at X Y Z [--fov DEGREES])
+                        [--skins DIR] [--time TIME] [--show LIST] [--cut LIST]
+                        (--views NAME[,NAME...] | --eye X Y Z --look-at X Y Z [--fov DEGREES] |
+                         --pose NAME X Y Z X Y Z DEGREES)...
                         MANIFEST...
          buildex-render --list
          buildex-render skins --sections DIR MANIFEST...
          buildex-render face-colors --assets DIR --out FILE
   views: \(PictureView.allCases.map(\.rawValue).joined(separator: " "))
+  pose: a view of your own: its name, the eye, the point it looks at and the field of view;
+        any number of them, with --views or without
   time: \(PictureTime.names.map(\.name).joined(separator: " ")), or ticks 0 to 23999 (default noon)
   show: ids and sets separated by commas, applied left to right from none; a leading - removes
         (default \(PictureShow.defaultSet)); --list prints every id and set
+  cut: SIDE=N separated by commas; leaves out every block past N toward that side
+        (\(PictureCut.sides.joined(separator: " ")))
   """
 
 struct UsageError: Error {
@@ -32,6 +37,8 @@ struct Options {
   var fov: Double?
   var time = PictureTime.noon
   var show = PictureShow.standard
+  var cut = PictureCut.none
+  var poses: [(name: String, camera: PictureCamera)] = []
   var manifests: [URL] = []
 }
 
@@ -96,6 +103,20 @@ func parse(_ arguments: [String]) throws -> Options {
       {
         throw UsageError(message: problem.description)
       }
+    case "--cut":
+      do { options.cut = try PictureCut(try value(argument)) } catch let problem
+        as PictureCut.Problem
+      {
+        throw UsageError(message: problem.description)
+      }
+    case "--pose":
+      let name = try value(argument)
+      guard !name.isEmpty, !name.contains("/"), PictureView(rawValue: name) == nil else {
+        throw UsageError(message: "\"\(name)\" cannot name a pose.")
+      }
+      let eye = try point(argument)
+      let target = try point(argument)
+      options.poses.append((name, .pose(eye: eye, lookAt: target, fov: try number(argument))))
     case "--list":
       print(PictureShow.listing)
       exit(0)
@@ -110,13 +131,13 @@ func parse(_ arguments: [String]) throws -> Options {
   guard options.assets != nil else { throw UsageError(message: "--assets is required.") }
   guard options.sections != nil else { throw UsageError(message: "--sections is required.") }
   guard options.out != nil else { throw UsageError(message: "--out is required.") }
-  if options.views != nil {
+  if options.views != nil || !options.poses.isEmpty {
     guard options.eye == nil, options.lookAt == nil, options.fov == nil else {
-      throw UsageError(message: "Give either --views or --eye and --look-at, not both.")
+      throw UsageError(message: "Give either --views and --pose or --eye and --look-at, not both.")
     }
   } else {
     guard options.eye != nil, options.lookAt != nil else {
-      throw UsageError(message: "Give --views, or --eye and --look-at.")
+      throw UsageError(message: "Give --views, --pose, or --eye and --look-at.")
     }
   }
   guard !options.manifests.isEmpty else { throw UsageError(message: "Name at least one manifest.") }
@@ -230,17 +251,21 @@ do {
   let pictures = try CapturePictures(
     assets: options.assets!, sections: options.sections!, skins: options.skins)
   try FileManager.default.createDirectory(at: options.out!, withIntermediateDirectories: true)
-  let cameras: [(String, PictureCamera)] =
-    options.views?.map { ($0.rawValue, .view($0)) }
-    ?? [("pose", .pose(eye: options.eye!, lookAt: options.lookAt!, fov: options.fov ?? 70))]
+  var cameras: [(String, PictureCamera)] =
+    (options.views ?? []).map { ($0.rawValue, .view($0)) } + options.poses.map { ($0.name, $0.camera) }
+  if cameras.isEmpty {
+    cameras = [
+      ("pose", .pose(eye: options.eye!, lookAt: options.lookAt!, fov: options.fov ?? 70))
+    ]
+  }
   var first: Double?
   for manifest in options.manifests {
-    let capture = try pictures.capture(manifest)
+    let capture = try pictures.capture(manifest, cut: options.cut)
     for (label, camera) in cameras {
       let png = try pictures.picture(
         capture, camera: camera, width: options.width, height: options.height,
         time: options.time, show: options.show)
-      let url = options.out!.appendingPathComponent("\(capture.name)-\(label).png")
+      let url = options.out!.appendingPathComponent("\(capture.name)-\(label)\(options.cut.suffix).png")
       do { try png.write(to: url, options: .atomic) } catch {
         throw CapturePictures.Failure(reason: "Cannot write \(url.path).")
       }

@@ -40,7 +40,15 @@ You build by writing a Python script that imports `buildex`, running it with `bu
 - Capture a tight box: the build, one block of ground below, a little margin. Views are fitted to the capture box including its air, so a loose box makes the build small.
 - Take several views: `iso-ne,iso-sw` show all four sides between them, `top` shows the plan, and `north`/`south`/`east`/`west` are level views named for the side the camera stands on. For interiors use `--eye X Y Z --look-at X Y Z`.
 - To see what the player sees, pass their eye, yaw and pitch from `buildex players`: `--eye X Y Z --yaw DEG --pitch DEG`. The capture box must hold both the player and what they look at.
-- A pose is always written to `<capture>-pose.png`. For several poses of one capture give each its own folder, `--out .buildex/pictures/hall`, or each replaces the one before. Keep the numbers of a pose you will use again, so that pictures before and after a change can be compared.
+- Keep every camera position you will use again as a view, and picture it by name, as many at once as you like. The same place is then pictured after each change, and `buildex tell --tp NAME` sends the player there:
+
+```
+buildex view put hall --eye 124 66 -30 --look-at 118 65 -24
+buildex view put yard --from-player Alex
+buildex picture house-v2 --views iso-ne,hall,yard
+```
+
+- To see the rooms of a house, cut it open. `--cut up=68` leaves out everything above y 68, so `--views top` shows the floor plan with its furniture (cut at the height of the walls' upper part). `--cut north=-26 --views north` is a section through every floor. Do this for each floor: `top` alone shows only the roof.
 - `--time night` (or `sunrise`, `day`, `noon`, `sunset`, `midnight`, or ticks 0 to 23999) lights the picture for that time; use it to check lamps and windows after dark.
 - `--show` chooses what is drawn. Players are left out unless you ask for them with `--show default,player`; `--show default,-particles` leaves out particles, `--show default,-mobs` mobs, `--show default,-labels` name labels, `--show blocks,sky` everything but the blocks and sky. `buildex picture --list` prints every id and set.
 - Pictures are named `<capture>-<view>.png` and overwritten, so compare before and after with two capture names and the same views:
@@ -147,7 +155,7 @@ buildex region put house-site --box 120 64 -30 128 70 -22 --color yellow --ttl 1
 buildex annotate put question --at 124 72 -26 --text "house here?" --color yellow
 ```
 
-- `buildex tell TEXT [--player NAME] [--tp X Y Z]` sends one chat line of at most 45 characters. `--tp` adds a `[tp]` button that puts the player's eyes at that position. Add `--yaw` and `--pitch`, and use the same numbers for `picture --eye`, to send the player to the place a picture was taken from. In the air they need to be flying.
+- `buildex tell TEXT [--player NAME] [--tp VIEW | --tp X Y Z]` sends one chat line of at most 45 characters. `--tp` adds a `[tp]` button that puts the player's eyes at that position. `--tp VIEW` takes the position and direction of a view kept with `buildex view put`, so the player sees what the picture shows (their own field of view may be wider or narrower). In the air they need to be flying.
 
 ## What the tools cannot do
 
