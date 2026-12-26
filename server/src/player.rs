@@ -6,14 +6,15 @@ use std::time::Instant;
 use serde_json::{Map, Value, json};
 use simc::blocks::{BlockBehavior, BlockUse, Click, Env, pick};
 use simc::commands::CommandTreeView;
-use simc::data::{Aabb, Direction, EquipmentSlot};
+use simc::data::{Aabb, Direction, EquipmentSlot, Item};
 use simc::entity::{Avatar, Pose};
 use simc::physics::{Clip, ClipFluid, ClipShape, CollisionContext, clip};
 use simc::prelude::*;
 use simc::proto::packets::play::clientbound::{SetTime, SystemChat};
 use simc::proto::packets::play::serverbound::Serverbound;
 use simc::proto::{
-    ClientInfo, Dimension, Hand, Joined, LoginSettings, MainHand, Registries, SoundSource, Text,
+    ClientInfo, Dimension, Hand, Joined, LoginSettings, MainHand, Registries, SoundSource,
+    TeleportFlags, Text,
 };
 use simc::rand_core::OsRng;
 use simc::survival::{Interactor, ItemFacts, ItemUser, entity_sound};
@@ -23,15 +24,15 @@ use simc::sync::{
     resend_placement,
 };
 use simc::ui::{Frame, Inventory, Ui};
-use simc::world::Patch;
+use simc::world::{Layer, Patch, WorldHeight};
 
 use crate::block::{Block, state_name};
 use crate::chat;
 use crate::data::Stack;
-use crate::edit::{From, Session};
+use crate::edit::{From, Place, Session};
 use crate::protocol::Teleport;
 use crate::section::appearance;
-use crate::world::{Main, Worlds};
+use crate::world::{MAIN, Main, World, Worlds};
 
 const SPAWN: Vec3 = Vec3::new(0.5, -60.0, 0.5);
 /// A player below this height, which is under the lowest block there can be, is put back at the
@@ -56,21 +57,26 @@ pub struct Setting {
 }
 
 impl Setting {
-    /// Makes the changes of a use or a break, and what they lead to. Returns the positions that
-    /// changed, or `None` if the world has no place for all of it and nothing happened.
+    /// Makes the changes of a use or a break on a branch, and what they lead to. Returns the positions
+    /// that changed, or `None` if the world has no place for all of it and nothing happened.
     fn edit(
         &mut self,
-        main: &mut Main,
+        Place { world, branch }: Place,
         writes: &[(BlockPos, BlockState)],
     ) -> Option<Vec<BlockPos>> {
-        let writes: Vec<(BlockPos, Block)> = writes
-            .iter()
-            .map(|&(position, state)| (position, state.into()))
-            .collect();
+        let mut edit = Patch::new();
+        for &(position, state) in writes {
+            edit.set(position, state.into());
+        }
+        if !edit.fits(&world.main) {
+            return None;
+        }
         // Nothing here happens later, so nobody reads the ticks.
         let (mut random, mut ticks) = (OsRng, Vec::new());
         let env = &mut Env::new(&mut random, &mut ticks);
-        let settled = self.rules.edit(main, &writes, |_, _| true, env)?;
+        let view = world.view(branch).ok()?;
+        let settled = (self.rules).settle(&view, &mut edit, |_, _| true, env);
+        world.change(branch, edit).ok()?;
         self.broken.extend(settled.shown_near());
         Some(settled.written)
     }
@@ -82,13 +88,6 @@ pub struct View {
     pub from: (Vec3, Rotation),
 }
 
-/// The layers over `main` that a client was sent.
-#[derive(Clone, Default)]
-pub struct Sent {
-    pub worktree: Option<String>,
-    pub preview: Option<Arc<Patch<Block>>>,
-}
-
 #[derive(simc::PlayerChores)]
 pub struct Player {
     #[chores]
@@ -96,9 +95,9 @@ pub struct Player {
     pub avatar: Avatar,
     inventory: Inventory,
     ui: Ui,
-    pub session: Session,
     pub view: Option<View>,
-    pub sent: Sent,
+    /// The worktree whose blocks the client was sent.
+    pub sent: Option<String>,
     pub commands: CommandTreeView,
     /// The packets about commands since the last tick.
     pub typed: Vec<Serverbound>,
@@ -117,9 +116,8 @@ impl Player {
             avatar,
             inventory: Inventory::new(),
             ui: Ui::new(),
-            session: Session::default(),
             view: None,
-            sent: Sent::default(),
+            sent: None,
             commands: CommandTreeView::new(),
             typed: Vec::new(),
             joined: Instant::now(),
@@ -131,6 +129,11 @@ impl Player {
 
     pub fn name(&self) -> &str {
         &self.avatar.row.profile.name
+    }
+
+    /// The branch the player sees and changes.
+    pub fn branch(&self) -> &str {
+        self.view.as_ref().map_or(MAIN, |view| &view.worktree)
     }
 
     pub fn position(&self) -> Vec3 {
@@ -165,14 +168,17 @@ impl Player {
     /// block can be placed in. Returns whether it changed the world.
     pub fn read(
         &mut self,
-        main: &mut Main,
+        world: &mut World,
+        session: &mut Session,
         setting: &mut Setting,
         bodies: &[(EntityId, Aabb)],
     ) -> Result<bool, ConnError> {
         let mut changed = false;
         while let Some(event) = self.next_input()? {
             match event {
-                Event::Did(input) => changed |= self.apply(input, main, setting, bodies)?,
+                Event::Did(input) => {
+                    changed |= self.apply(input, world, session, setting, bodies)?
+                }
                 Event::Other(packet) if is_command(&packet) => self.typed.push(*packet),
                 Event::Other(packet) => self.read_inventory(&packet, setting),
                 // It can be a stack that simc doesn't read, which the client shows already.
@@ -188,7 +194,8 @@ impl Player {
     fn apply(
         &mut self,
         input: Input,
-        main: &mut Main,
+        world: &mut World,
+        session: &mut Session,
         setting: &mut Setting,
         bodies: &[(EntityId, Aabb)],
     ) -> Result<bool, ConnError> {
@@ -196,12 +203,14 @@ impl Player {
         match input {
             // Players may go anywhere, at any speed.
             Input::Moved(moved) => self.avatar.entity.body.follow(&moved),
-            Input::Dig(dig) => return self.dig(&dig, main, setting),
-            Input::Place(placement) => return self.click(&placement, main, setting, bodies),
+            Input::Dig(dig) => return self.dig(&dig, world, session, setting),
+            Input::Place(placement) => {
+                return self.click(&placement, world, session, setting, bodies);
+            }
             Input::Use(used) => self.put_on(used.hand)?,
             // No item is used for longer here, but the client doesn't know.
             Input::ReleaseUse => self.ui.client_took_all(),
-            Input::PickBlock { pos, .. } => self.pick_block(pos, main),
+            Input::PickBlock { pos, .. } => self.pick_block(pos, world),
             Input::Settings(settings) => self.info = settings.information,
             Input::Select(slot) => self.inventory.client_selected(slot),
             Input::SwapHands => self.inventory.swap_hands(),
@@ -233,9 +242,22 @@ impl Player {
         self.link.conn.send(&teleport)
     }
 
+    /// Takes the player to a place without stopping it or turning it.
+    pub fn fly(&mut self, to: Vec3) -> Result<(), ConnError> {
+        let rotation = self.rotation();
+        self.avatar.entity.body.place_at(to, rotation);
+        let mut teleport = self.link.teleports.teleport(to);
+        teleport.relative = teleport.relative
+            | TeleportFlags::DELTA_X
+            | TeleportFlags::DELTA_Y
+            | TeleportFlags::DELTA_Z;
+        self.link.conn.send(&teleport)
+    }
+
     /// Takes the player to stand with the eyes at a place, if there is room.
-    pub fn go(&mut self, to: Teleport, main: &Main) -> Result<(), ConnError> {
-        if is_blocked(main, to.eye) {
+    pub fn go(&mut self, to: Teleport, world: &World) -> Result<(), ConnError> {
+        let view = world.view(self.branch());
+        if view.is_ok_and(|view| is_blocked(&view, world.main.height(), to.eye)) {
             return self.say(chat::failed("Teleport target is blocked"));
         }
         let mut rotation = self.rotation();
@@ -250,37 +272,39 @@ impl Player {
         (entity.body).within_block_interaction_range(look.pose, position, 1.0)
     }
 
-    /// Whether the player sees something else than `main` at one of the positions, and so can't
-    /// change it.
-    fn covers(&self, mut positions: impl Iterator<Item = BlockPos>) -> bool {
-        self.view.is_some()
-            || self
-                .session
-                .shown()
-                .is_some_and(|preview| positions.any(|position| preview.get(position).is_some()))
+    fn holds_axe(&self) -> bool {
+        let held = self.inventory.main_hand();
+        held.is_some_and(|held| held.item() == Item::WOODEN_AXE)
     }
 
-    fn say_read_only(&mut self) -> Result<(), ConnError> {
-        let line = if self.view.is_some() {
-            "Read-only while viewing"
-        } else {
-            "Apply or cancel the edit first"
-        };
-        let content = text!("<#ff8800>{line}");
-        self.link.conn.send(&SystemChat {
-            content,
-            overlay: true,
-        })
+    /// Selects a block with the axe.
+    fn select(
+        &mut self,
+        second: bool,
+        at: BlockPos,
+        world: &World,
+        session: &mut Session,
+    ) -> Result<(), ConnError> {
+        match session.choose(second, at, world) {
+            Some(Ok(line)) => self.say(chat::done(line)),
+            Some(Err(problem)) => self.say(chat::failed(problem)),
+            None => Ok(()),
+        }
     }
 
     /// Breaks a block. For a dig that is refused, the ack puts the client's block back.
     fn dig(
         &mut self,
         dig: &Dig,
-        main: &mut Main,
+        world: &mut World,
+        session: &mut Session,
         setting: &mut Setting,
     ) -> Result<bool, ConnError> {
         if dig.phase != DigPhase::Start || !self.reaches(dig.pos) {
+            return Ok(false);
+        }
+        if self.holds_axe() {
+            self.select(false, dig.pos, world, session)?;
             return Ok(false);
         }
         let tool = self.inventory.main_hand().and_then(ItemFacts::tool);
@@ -288,12 +312,12 @@ impl Player {
             // A sword: the client broke nothing.
             return Ok(false);
         }
-        if self.covers([dig.pos].into_iter()) {
-            self.say_read_only()?;
+        let branch = self.branch();
+        let Ok(view) = world.view(branch) else {
             return Ok(false);
-        }
-        let broken = setting.rules.destroy(&*main, dig.pos, GAME_MODE);
-        let Some(changed) = setting.edit(main, &broken.writes) else {
+        };
+        let broken = setting.rules.destroy(&view, dig.pos, GAME_MODE);
+        let Some(changed) = setting.edit(Place { world, branch }, &broken.writes) else {
             return Ok(false);
         };
         (self.user()).finish_break(&broken, changed, &mut OsRng)?;
@@ -303,7 +327,8 @@ impl Player {
     fn click(
         &mut self,
         placement: &Placement,
-        main: &mut Main,
+        world: &mut World,
+        session: &mut Session,
         setting: &mut Setting,
         bodies: &[(EntityId, Aabb)],
     ) -> Result<bool, ConnError> {
@@ -311,28 +336,34 @@ impl Player {
         let hands = [self.inventory.main_hand(), self.inventory.off_hand()];
         let others = (bodies.iter()).filter(|(id, _)| *id != avatar.entity.body.id());
         let mut in_the_way: Vec<Aabb> = others.map(|(_, bounds)| *bounds).collect();
-        let interactor = Interactor::of(avatar, hands[0], main.height());
+        let interactor = Interactor::of(avatar, hands[0], world.main.height());
         let Some(mut context) =
             interactor.click(placement, avatar, teleports, hands, &mut in_the_way)
         else {
-            return self.refuse(placement, main, setting);
+            return self.refuse(placement, world, setting);
         };
+        if self.holds_axe() {
+            // The client clicks with the other hand too when this one did nothing.
+            if placement.hand == Hand::MainHand {
+                self.select(true, placement.pos, world, session)?;
+            }
+            return self.refuse(placement, world, setting);
+        }
         // In creative mode a player eats cake without being hungry.
         context.can_eat = true;
         let (mut random, mut ticks) = (OsRng, Vec::new());
         let env = &mut Env::new(&mut random, &mut ticks);
-        let used = match setting.rules.use_item_on(&*main, &[], &context, env) {
+        let branch = self.branch();
+        let Ok(view) = world.view(branch) else {
+            return Ok(false);
+        };
+        let used = match setting.rules.use_item_on(&view, &[], &context, env) {
             Click::Block(BlockUse::Changed(used)) | Click::Item(used) => used,
             // The ack takes back what the client expected of these.
             Click::Block(BlockUse::Screen | BlockUse::Server) | Click::Nothing => return Ok(false),
         };
-        if self.covers(std::iter::once(placement.pos).chain(used.writes.iter().map(|(at, _)| *at)))
-        {
-            self.say_read_only()?;
-            return self.refuse(placement, main, setting);
-        }
-        let Some(changed) = setting.edit(main, &used.writes) else {
-            return self.refuse(placement, main, setting);
+        let Some(changed) = setting.edit(Place { world, branch }, &used.writes) else {
+            return self.refuse(placement, world, setting);
         };
         // Nothing lies on the ground here, so what blocks drop is gone.
         let hand = placement.hand;
@@ -362,28 +393,28 @@ impl Player {
         (self.avatar.entity).send_shown(Shown::to_all([sound]), &mut self.link.conn)
     }
 
-    /// Shows the client again what is where it clicked. What a view or a preview covers comes with
-    /// the ack.
+    /// Shows the client again what is where it clicked.
     fn refuse(
         &mut self,
         placement: &Placement,
-        main: &Main,
+        world: &World,
         setting: &Setting,
     ) -> Result<bool, ConnError> {
         self.ui.client_took(self.inventory.slot_of(placement.hand));
-        if self.view.is_none() && self.session.shown().is_none() {
-            resend_placement(main, &setting.encoder, placement, &mut self.link.conn)?;
+        if let Ok(view) = world.view(self.branch()) {
+            resend_placement(&view, &setting.encoder, placement, &mut self.link.conn)?;
         }
         Ok(false)
     }
 
     /// Puts the block's item in the player's hand: the stack it has, or a new one.
-    fn pick_block(&mut self, position: BlockPos, main: &Main) {
+    fn pick_block(&mut self, position: BlockPos, world: &World) {
         if !self.reaches(position) {
             return;
         }
-        let block = main.peek(position);
-        if let Some(picked) = block.and_then(|block| pick(block.state)) {
+        let view = world.view(self.branch()).ok();
+        let state = view.and_then(|view| Some(view.peek(position)?.state));
+        if let Some(picked) = state.and_then(pick) {
             self.inventory.pick(picked, GAME_MODE);
         }
     }
@@ -406,7 +437,7 @@ impl Player {
     }
 
     /// The player as the protocol lists it.
-    pub fn seen(&self, main: &Main) -> Value {
+    pub fn seen(&self, world: &World) -> Value {
         let (eye, feet, rotation) = (self.eye(), self.position(), self.rotation());
         let mut seen = json!({
             "name": self.name(),
@@ -424,8 +455,9 @@ impl Player {
             fluid: ClipFluid::None,
             ctx: CollisionContext::default(),
         };
-        if let Some(hit) = clip(main, &ray)
-            && let Some(block) = main.peek(hit.pos)
+        if let Ok(view) = world.view(self.branch())
+            && let Some(hit) = clip(&view, &ray)
+            && let Some(block) = view.peek(hit.pos)
         {
             seen["target"] = json!({
                 "at": [hit.pos.x, hit.pos.y, hit.pos.z],
@@ -536,14 +568,17 @@ fn feet(eye: f64) -> f64 {
 }
 
 /// Whether a block, or the end of the world, is where a player with these eyes would stand.
-pub fn is_blocked(main: &Main, [x, y, z]: [f64; 3]) -> bool {
+pub fn is_blocked(
+    blocks: &impl Layer<Block = Block>,
+    height: WorldHeight,
+    [x, y, z]: [f64; 3],
+) -> bool {
     let feet = Vec3::new(x, feet(y), z).block_pos();
     let head = BlockPos::new(feet.x, feet.y + 1, feet.z);
-    let height = main.height();
     if feet.y < height.min_y() || head.y > height.max_y() {
         return true;
     }
-    !is_passable(main, feet) || !is_passable(main, head)
+    !is_passable(blocks, feet) || !is_passable(blocks, head)
 }
 
 /// The eye height nearest to `y` in the column of `x` and `z` where a player can stand.
@@ -558,7 +593,7 @@ pub fn nearest_standing(main: &Main, [x, y, z]: [f64; 3]) -> Option<f64> {
         .map(|feet| f64::from(feet) + EYE_HEIGHT)
 }
 
-fn is_passable(main: &Main, position: BlockPos) -> bool {
-    let block = main.peek(position);
+fn is_passable(blocks: &impl Layer<Block = Block>, position: BlockPos) -> bool {
+    let block = blocks.peek(position);
     block.is_none_or(|block| block.state.collision_shape().is_empty())
 }

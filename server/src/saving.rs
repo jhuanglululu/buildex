@@ -26,9 +26,10 @@ use uuid::Uuid;
 
 use crate::block::Block;
 use crate::history::{CellStep, Checkpoint, Edit, History, Record, Step};
+use crate::memory::Records;
 use crate::protocol::Site;
 use crate::regions::{Regions, Rules};
-use crate::world::{Worktree, World, chunks};
+use crate::world::{Scratch, Way, Worktree, World, chunks};
 
 /// zstd's level, which `simc::save` advises for a server that runs.
 const COMPRESSION: i32 = 3;
@@ -74,6 +75,9 @@ struct State {
     worktrees: BTreeMap<String, WorktreeState>,
     regions: Regions,
     rules: AllRules,
+    /// The branches with an open scratch.
+    #[serde(default)]
+    scratches: Vec<String>,
 }
 
 /// Everything of one moment, to write on another thread.
@@ -132,6 +136,20 @@ pub fn copy(world: &World, regions: &Regions, rules: &AllRules) -> Copy {
         };
         worktrees.insert(name.clone(), state);
     }
+    for (branch, scratch) in &world.scratches {
+        let Scratch { before, left } = scratch;
+        for (part, patch) in [
+            ("shown", &before.shown),
+            ("layer", &before.layer),
+            ("base", &before.base),
+            ("left", left),
+        ] {
+            files.push((
+                format!("scratch-{part}-{branch}"),
+                snapshot_patch(patch, height),
+            ));
+        }
+    }
     let main = entries(&world.history);
     Copy {
         registries: world.registries.clone(),
@@ -143,12 +161,13 @@ pub fn copy(world: &World, regions: &Regions, rules: &AllRules) -> Copy {
             worktrees,
             regions: regions.clone(),
             rules: rules.clone(),
+            scratches: world.scratches.keys().cloned().collect(),
         },
     }
 }
 
 /// The patches of an edit, by the names of their files.
-fn patches(edit: &Edit) -> Vec<(&'static str, &Patch<Block>)> {
+pub fn patches(edit: &Edit) -> Vec<(&'static str, &Patch<Block>)> {
     let mut patches = vec![
         ("undo", &edit.shown.undo),
         ("redo", &edit.shown.redo),
@@ -186,6 +205,7 @@ impl Saves {
                 history: History::default(),
                 worktrees: BTreeMap::new(),
                 removed: Vec::new(),
+                scratches: BTreeMap::new(),
                 last_checkpoint: 0,
             };
             return Ok((world, Regions::default(), AllRules::new()));
@@ -229,12 +249,29 @@ impl Saves {
             worktree.undone_merge = saved.undone_merge;
             worktrees.insert(name, worktree);
         }
+        let mut scratches = BTreeMap::new();
+        for branch in state.scratches {
+            let part = |part: &str| {
+                read_patch(
+                    &save.join(format!("scratch-{part}-{branch}.simc")),
+                    &registries,
+                )
+            };
+            let before = Way {
+                shown: part("shown")?,
+                layer: part("layer")?,
+                base: part("base")?,
+            };
+            let left = part("left")?;
+            scratches.insert(branch, Scratch { before, left });
+        }
         let empty = GridStore::new(height, chunks(), Section::new(Block::AIR, BiomeId::PLAINS));
         let world = World {
             main: Tracked::new(std::mem::replace(main, empty)),
             history: self.history(state.main, &registries)?,
             worktrees,
             removed: Vec::new(),
+            scratches,
             last_checkpoint: state.last_checkpoint,
             registries,
         };
@@ -379,14 +416,15 @@ pub struct Writer {
 }
 
 impl Writer {
-    pub fn new(mut saves: Saves) -> Writer {
+    pub fn new(mut saves: Saves, records: Records) -> Writer {
         let (copies, waiting) = sync_channel::<Copy>(1);
         let busy = Arc::new(AtomicBool::new(false));
         let is_busy = busy.clone();
         let thread = std::thread::spawn(move || {
             let mut last = Ok(());
             for copy in waiting {
-                last = saves.write(&copy).map_err(|error| error.to_string());
+                let written = records.during("write save", "", || saves.write(&copy));
+                last = written.map_err(|error| error.to_string());
                 if let Err(error) = &last {
                     eprintln!("The world couldn't be saved: {error}");
                 }

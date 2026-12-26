@@ -29,19 +29,36 @@ loses at most that much.
 
 | Command | |
 |---|---|
-| `/worktree view NAME`, `leave`, `list` | See a worktree, read-only. `leave` takes you back to where you were. |
+| `/worktree view NAME`, `leave`, `list` | See a worktree and change it, by hand and with every command below. `main` stays as it is. `leave` takes you back to where you were. |
 | `/region put NAME [#tag ...] [color]` | Save the box between your corners. |
 | `/region list [#tag] [page]`, `here` | Regions, with buttons to show, hide and go there. |
 | `/region show`, `hide` with a name, `#tag` or `all` | For you only. |
 | `/region tag NAME +tag -tag`, `remove`, `tp` | |
-| `//pos1`, `//pos2` `[x y z]` | Set the corners, where you stand by default. |
+| Wooden axe, `//sel cuboid` or `expand` | Select a box. In `cuboid`, the default, a left click sets pos1 and a right click pos2. In `expand`, a left click starts a box and right clicks make it larger. `//sel` alone selects nothing. |
+| `//pos1`, `//pos2` `[x y z]` | The same as a left and a right click, where you stand by default. |
 | `//set BLOCK`, `//replace FROM TO`, `//stack [COUNT] [DIRECTION]` | |
-| `//copy`, `//paste` | Around where you stand. |
-| `//apply`, `//cancel` | Make or forget the edit that is shown. |
-| `//preview` | Turn showing edits first off or on. |
-| `//undo`, `//redo` | Your own edits. They are not in Buildex's log. |
+| `//copy`, `//cut`, `//paste [-a]` | Around where you stand. `-a` pastes no air. |
+| `//rotate 90`, `//flip [DIRECTION]` | Turn the clipboard clockwise, or mirror it, by default along where you look. Stairs, doors, signs and the like turn too. |
+| `//preview` | Show the clipboard where `//paste` would put it, wherever you go, or stop that. |
+| `//undo [COUNT]`, `//redo [COUNT]` | Your own edits on the branch you see, also after you left and came back. They are not in Buildex's log. |
+| `//scratch` | Start marking things: the second time, every block that any player changed on this branch in between is put back. |
+| `/tp X Y Z` | Go there, without a line in the chat. `/tp ^ ^ ^20` is 20 blocks ahead, and you keep your speed. |
+| `/memory` | How much memory the server and its largest parts use. |
 
-An edit is first shown to you alone. A paste of up to 50,000 blocks moves with you until you apply it.
+Edits are made at once. The selection and the preview are display entities that only you see. A
+preview draws up to 8,000 blocks, those that can be seen from outside; a larger clipboard shows its
+box.
+
+What `//scratch` puts back can be brought back with `//undo`, by who cleared it. Blocks that an agent
+wrote over since stay. An open scratch survives a restart, and a worktree with scratch blocks can't
+be merged.
+
+## Memory
+
+`memory.csv` in the data folder has a line for each operation that took 1 MiB of memory or 50 ms:
+its time, what it kept, the most it had at once, and what the whole server had afterwards. Once a
+minute, if they changed, it also has the sizes of the parts: the blocks and the history of `main` and
+each worktree, scratches, and what players can undo. The file of the run before is `memory.old.csv`.
 
 ## Export
 

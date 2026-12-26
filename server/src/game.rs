@@ -13,23 +13,28 @@ use simc::prelude::*;
 use simc::proto::{DUPLICATE_LOGIN, GameProfile, NetworkTags, Text};
 use simc::sync::{ChunkChange, change_packets};
 use simc::tokio::Logins;
-use simc::world::{BlockBounds, ChangeLog, Patch};
+use simc::world::{BlockBounds, ChangeLog, ChunkStore, Patch};
 
 use crate::block::Block;
 use crate::chat;
 use crate::commands::{Command, Dispatcher, Names, Region as OnRegion, Source as Typed};
-use crate::drawing::{Drawing, Viewer};
+use crate::drawing::{Drawing, PASTED, SELECTED, Viewer};
+use crate::edit::{Place, Selection, Session};
 use crate::error::{Error, Result, count};
-use crate::player::{EYE_HEIGHT, Player, Sent, Setting, View, is_blocked, nearest_standing};
-use crate::protocol::{Blocked, Players, Site, Teleport, answer};
+use crate::ghost::Ghosts;
+use crate::memory::{Part, Records, parts};
+use crate::player::{EYE_HEIGHT, Player, Setting, View, is_blocked, nearest_standing};
+use crate::protocol::{Blocked, Players, Reply, Request, Site, Teleport, answer};
 use crate::regions::{Draft, Region, Source, Target};
 use crate::saving::{AllRules, Writer};
 use crate::socket::Call;
-use crate::world::{WORLD, Worlds};
+use crate::world::{Scratch, WORLD, World, Worlds};
 
 const TICK: Duration = Duration::from_millis(50);
 /// How often what is drawn is brought to the regions there are and to where the players are.
 const DRAWN_EVERY: u64 = 5;
+/// How often the sizes of the parts are written down, in ticks.
+const SIZED_EVERY: u64 = 1200;
 
 pub struct Game {
     pub site: Site,
@@ -41,6 +46,12 @@ pub struct Game {
     ids: EntityIds,
     tracker: EntityTracker<Uuid>,
     drawing: Drawing,
+    /// The selections that are drawn.
+    selected: BTreeMap<Uuid, Selection>,
+    ghosts: Ghosts,
+    records: Records,
+    /// The sizes of the parts written down last.
+    sizes: Vec<usize>,
     /// Whether something to save changed since the last save.
     unsaved: bool,
 }
@@ -61,6 +72,8 @@ impl Guests {
 /// Everybody who plays.
 pub struct Crowd {
     pub players: HashMap<Uuid, Player>,
+    /// What the building commands remember of everybody who was here since the start.
+    pub sessions: HashMap<Uuid, Session>,
     pub rules: AllRules,
 }
 
@@ -95,7 +108,7 @@ impl Players for Crowd {
     fn seen(&self, site: &Site) -> Vec<Value> {
         self.sorted()
             .into_iter()
-            .map(|player| player.seen(&site.world.main))
+            .map(|player| player.seen(&site.world))
             .collect()
     }
 
@@ -131,7 +144,7 @@ impl Players for Crowd {
         teleport: Option<Teleport>,
     ) -> Result<(Vec<String>, Option<Blocked>)> {
         let main = &site.world.main;
-        let blocked = teleport.filter(|to| is_blocked(main, to.eye));
+        let blocked = teleport.filter(|to| is_blocked(main, main.height(), to.eye));
         let line = chat::told(text, teleport.filter(|_| blocked.is_none()));
         let blocked = blocked.map(|to| Blocked {
             standing: nearest_standing(main, to.eye),
@@ -166,12 +179,14 @@ impl Game {
         setting: Setting,
         commands: Dispatcher,
         writer: Writer,
+        records: Records,
         guests: Guests,
     ) -> Game {
         Game {
             site,
             crowd: Crowd {
                 players: HashMap::new(),
+                sessions: HashMap::new(),
                 rules,
             },
             setting,
@@ -181,6 +196,10 @@ impl Game {
             ids: EntityIds::new(),
             tracker: EntityTracker::new(),
             drawing: Drawing::default(),
+            selected: BTreeMap::new(),
+            ghosts: Ghosts::default(),
+            records,
+            sizes: Vec::new(),
             unsaved: false,
         }
     }
@@ -212,8 +231,19 @@ impl Game {
             match calls.recv_timeout(left) {
                 Ok(Call { request, reply }) => {
                     self.unsaved |= !request.only_reads();
+                    let (what, name) = named(&request);
+                    let answered = self.records.during(&what, &name, || {
+                        answer(&mut self.site, &mut self.crowd, request)
+                    });
+                    let records = self.records.clone();
+                    let answered = answered.map(|answered| match answered {
+                        Reply::Later(work) => Reply::Later(Box::new(move || {
+                            records.during(&format!("{what} answer"), &name, work)
+                        })),
+                        now => now,
+                    });
                     // The client can be gone.
-                    let _ = reply.send(answer(&mut self.site, &mut self.crowd, request));
+                    let _ = reply.send(answered);
                 }
                 Err(RecvTimeoutError::Timeout) => return,
                 Err(RecvTimeoutError::Disconnected) => return std::thread::sleep(left),
@@ -251,6 +281,7 @@ impl Game {
                 Player::join(joined, self.ids.next(), &self.setting).and_then(|mut player| {
                     let source = typed(&player, Arc::new(Names::new(&self.site)));
                     (player.commands).send(&self.commands, &source, &mut player.link.conn)?;
+                    warn_of_scratch(&mut player, &self.site.world)?;
                     Ok(player)
                 });
             match joined {
@@ -277,18 +308,23 @@ impl Game {
                 )
             })
             .collect();
-        let (main, setting) = (&mut self.site.world.main, &mut self.setting);
+        self.leave_removed();
+        let (world, setting) = (&mut self.site.world, &mut self.setting);
         let unsaved = &mut self.unsaved;
-        self.crowd.each(|_, player| {
-            *unsaved |= player.read(main, setting, &bodies)?;
-            let stands = player.stands().at;
-            player.session.follow(stands);
+        let mut sessions = take(&mut self.crowd.sessions);
+        self.crowd.each(|id, player| {
+            let session = sessions.entry(*id).or_default();
+            *unsaved |= player.read(world, session, setting, &bodies)?;
             Ok(())
         });
+        self.crowd.sessions = sessions;
         self.run_commands();
-        self.leave_removed();
-        self.send_blocks();
-        if ticks.is_multiple_of(DRAWN_EVERY) {
+        let records = self.records.clone();
+        records.during("send blocks", "", || self.send_blocks());
+        records.during("//preview", "", || self.show_pastes());
+        let selected = self.selections();
+        if ticks.is_multiple_of(DRAWN_EVERY) || selected != self.selected {
+            self.selected = selected;
             self.draw();
         }
         self.show_entities();
@@ -296,7 +332,38 @@ impl Game {
 
         if self.unsaved && self.writer.is_due() {
             self.unsaved = false;
-            self.writer.save(&self.site, &self.crowd.rules);
+            let (writer, site, rules) = (&mut self.writer, &self.site, &self.crowd.rules);
+            (self.records).during("copy for save", "", || writer.save(site, rules));
+        }
+        if ticks.is_multiple_of(SIZED_EVERY) {
+            let parts = sizes(&self.site.world, &self.crowd.players, &self.crowd.sessions);
+            let sizes = parts.iter().map(|part| part.bytes).collect();
+            if sizes != self.sizes {
+                self.sizes = sizes;
+                self.records.parts(&parts);
+            }
+        }
+    }
+
+    fn selections(&self) -> BTreeMap<Uuid, Selection> {
+        let sessions = &self.crowd.sessions;
+        let selection = |id: &Uuid| sessions.get(id).map(|session| session.selection);
+        let players = self.crowd.players.keys();
+        players
+            .map(|id| (*id, selection(id).unwrap_or_default()))
+            .collect()
+    }
+
+    /// Brings the previews of pastes to where the players are.
+    fn show_pastes(&mut self) {
+        let Crowd {
+            players, sessions, ..
+        } = &self.crowd;
+        self.ghosts.retain(|id| players.contains_key(id));
+        for (id, player) in players {
+            let clipboard = sessions.get(id).and_then(Session::preview);
+            let at = player.stands().at;
+            self.ghosts.show(*id, clipboard, at, &self.ids);
         }
     }
 
@@ -306,6 +373,7 @@ impl Game {
             crowd,
             commands,
             unsaved,
+            records,
             ..
         } = self;
         let typed_something = crowd.players.iter_mut().filter_map(|(id, player)| {
@@ -316,7 +384,9 @@ impl Game {
             let Some(player) = crowd.players.get_mut(&id) else {
                 continue;
             };
-            let rules = &mut crowd.rules;
+            let (rules, sessions) = (&mut crowd.rules, &mut crowd.sessions);
+            // What the others are told of these commands.
+            let mut news = Vec::new();
             let ran = packets.iter().try_for_each(|packet| {
                 let source = typed(player, Arc::new(Names::new(site)));
                 let conn = &mut player.link.conn;
@@ -324,7 +394,14 @@ impl Game {
                 // A refused command is only for servers that ask for it.
                 for command in ran.into_iter().flatten().flatten() {
                     *unsaved = true;
-                    run(command, id, player, site, rules)?;
+                    let mut of = Of {
+                        site,
+                        rules,
+                        sessions,
+                        records,
+                        news: &mut news,
+                    };
+                    run(command, id, player, &mut of)?;
                 }
                 Ok(())
             });
@@ -337,12 +414,22 @@ impl Game {
             {
                 crowd.players.remove(&id);
             }
+            for (other, player) in &mut crowd.players {
+                for line in news.iter().filter(|_| *other != id) {
+                    // The next tick takes out a player whose connection is over.
+                    let _ = player.say(line.clone());
+                }
+            }
         }
     }
 
     /// Takes the viewers of worktrees that are gone back to `main`.
     fn leave_removed(&mut self) {
         let removed = &self.site.world.removed;
+        for (name, _) in removed {
+            let sessions = self.crowd.sessions.values_mut();
+            sessions.for_each(|session| session.branch_removed(name));
+        }
         if removed.is_empty() {
             return;
         }
@@ -360,8 +447,8 @@ impl Game {
         });
     }
 
-    /// Sends every player the blocks that changed in what it sees: `main`, the worktree it views and
-    /// the edit it is shown, each a layer over the one before.
+    /// Sends every player the blocks that changed in what it sees: `main`, and the worktree it views as
+    /// a layer over it.
     fn send_blocks(&mut self) {
         let world = &mut self.site.world;
         let main_log = world.main.take_changes();
@@ -371,19 +458,15 @@ impl Game {
         let removed = take(&mut world.removed);
         let world = &*world;
         let encoder = &self.setting.encoder;
-        // The players without layers of their own share the packets of their branch.
+        // The players of a branch share its packets.
         let mut shared: HashMap<Option<String>, Vec<ChunkChange>> = HashMap::new();
-        let none = Patch::new();
         let now = Instant::now();
         self.crowd.each(|_, player| {
-            let next = Sent {
-                worktree: player.view.as_ref().map(|view| view.worktree.clone()),
-                preview: player.session.shown().cloned(),
-            };
+            let next = player.view.as_ref().map(|view| view.worktree.clone());
             let before = std::mem::replace(&mut player.sent, next.clone());
             // What this player alone sees change: a layer that was added or taken away.
             let mut own = ChangeLog::new();
-            if before.worktree != next.worktree {
+            if before != next {
                 let cells = |name: &String| {
                     let gone = removed.iter().find(|(gone, _)| gone == name);
                     let gone = gone.map(|(_, worktree)| worktree);
@@ -392,38 +475,27 @@ impl Game {
                         ChangeLog::from(&worktree.as_patch())
                     })
                 };
-                [&before.worktree, &next.worktree]
+                [&before, &next]
                     .into_iter()
                     .flatten()
                     .for_each(|name| own.append(cells(name)));
             }
-            let same = match (&before.preview, &next.preview) {
-                (Some(before), Some(next)) => Arc::ptr_eq(before, next),
-                (before, next) => before.is_none() && next.is_none(),
-            };
-            if !same {
-                let patches = [&before.preview, &next.preview];
-                patches
-                    .into_iter()
-                    .flatten()
-                    .for_each(|patch| own.append(ChangeLog::from(&**patch)));
-            }
 
             let mut layers = Worlds::new(Block::AIR, simc::data::BiomeId::PLAINS)
                 .with_log(&world.main, main_log.clone());
-            if let Some(name) = &next.worktree
+            if let Some(name) = &next
                 && let Some(worktree) = world.worktrees.get(name)
             {
                 layers = layers.with_log(&worktree.layer, logs[name].clone());
             }
-            if own.is_empty() && next.preview.is_none() {
+            if own.is_empty() {
                 let changes = shared
-                    .entry(next.worktree)
+                    .entry(next)
                     .or_insert_with(|| change_packets(&mut layers, encoder));
                 return player.update(&layers, changes, encoder, now);
             }
-            let preview = next.preview.as_deref().unwrap_or(&none);
-            let mut layers = layers.with_log(preview, own);
+            let none = Patch::new();
+            let mut layers = layers.with_log(&none, own);
             let changes = change_packets(&mut layers, encoder);
             player.update(&layers, &changes, encoder, now)
         });
@@ -436,10 +508,26 @@ impl Game {
             annotations,
         } = &self.site;
         let viewers: Vec<Viewer> = (self.crowd.players.iter())
-            .map(|(id, player)| Viewer {
-                id: *id,
-                eye: player.eye(),
-                rules: self.crowd.rules.get(id),
+            .map(|(id, player)| {
+                let selection = self.selected.get(id).copied().unwrap_or_default();
+                let corners = |bounds: BlockBounds| {
+                    let (low, high) = (bounds.min(), bounds.max());
+                    [low.x, low.y, low.z, high.x, high.y, high.z]
+                };
+                let selected = selection.bounds().map(corners);
+                let selected = selected.map(|bounds| (bounds, SELECTED));
+                let pasted = self.ghosts.bounds(id).map(|bounds| (bounds, PASTED));
+                Viewer {
+                    id: *id,
+                    eye: player.eye(),
+                    rules: self.crowd.rules.get(id),
+                    corners: if selection.extends {
+                        [None; 2]
+                    } else {
+                        selection.corners
+                    },
+                    boxes: selected.into_iter().chain(pasted).collect(),
+                }
             })
             .collect();
         let annotations = annotations.list().cloned().collect();
@@ -460,6 +548,7 @@ impl Game {
         let each = each.map(|(&key, player)| (key, &mut player.link, &mut player.avatar));
         let shown = show_avatars(&mut self.tracker, each, |pass| {
             self.drawing.feed(pass);
+            self.ghosts.feed(pass);
             pass.show_near(take(&mut self.setting.broken), |_| true);
         });
         for failure in shown.failures {
@@ -481,36 +570,139 @@ fn typed(player: &Player, names: Arc<Names>) -> Typed {
     }
 }
 
+/// What a request is called where it is written down: its operation, and the branch or the name in it.
+fn named(request: &Request) -> (String, String) {
+    match request {
+        Request::Commit(commit) => ("commit".to_owned(), commit.branch.clone()),
+        Request::Other { op, params } => {
+            let name = ["branch", "name"].iter().find_map(|key| params.get(*key));
+            let name = name.and_then(Value::as_str).unwrap_or_default();
+            (op.clone(), name.to_owned())
+        }
+    }
+}
+
+fn sizes(
+    world: &World,
+    players: &HashMap<Uuid, Player>,
+    sessions: &HashMap<Uuid, Session>,
+) -> Vec<Part> {
+    let names = sessions.iter().map(|(id, session)| {
+        let name = players.get(id).map_or("somebody away", Player::name);
+        (name, session)
+    });
+    let mut names: Vec<_> = names.collect();
+    names.sort_by_key(|(name, _)| *name);
+    parts(world, names)
+}
+
+/// Says that a scratch is open where the player is: what it builds there is taken back too.
+fn warn_of_scratch(player: &mut Player, world: &World) -> std::result::Result<(), ConnError> {
+    if world.scratches.contains_key(player.branch()) {
+        return player.say(chat::notice(scratch_line("A scratch is open here")));
+    }
+    Ok(())
+}
+
+fn scratch_line(line: &str) -> Text {
+    Text::from(line.to_owned()).on_hover(text!(
+        "<gray>//scratch takes back every block that<newline>players changed here since it was opened"
+    ))
+}
+
+/// What a command can change beside its player.
+struct Of<'a> {
+    site: &'a mut Site,
+    rules: &'a mut AllRules,
+    sessions: &'a mut HashMap<Uuid, Session>,
+    records: &'a Records,
+    /// Lines for everybody else.
+    news: &'a mut Vec<Text>,
+}
+
+/// Opens a scratch on the player's branch, or closes the one that is open.
+fn scratch(player: &mut Player, id: Uuid, of: &mut Of) -> std::result::Result<(), ConnError> {
+    let branch = player.branch().to_owned();
+    let (world, name) = (&mut of.site.world, player.name().to_owned());
+    if !world.scratches.contains_key(&branch) {
+        world.scratches.insert(branch.clone(), Scratch::default());
+        let sessions = of.sessions.values_mut();
+        sessions.for_each(|session| session.open_scratch(&branch));
+        let line = format!("{name} opened a scratch on {branch}");
+        of.news.push(chat::notice(scratch_line(&line)));
+        return player.say(chat::done(scratch_line(
+            "Scratch open; //scratch clears it",
+        )));
+    }
+    let closed = (of.records).during("//scratch", &branch, || world.close_scratch(&branch));
+    match closed {
+        Ok(closed) => {
+            let (way, count) = closed.unwrap_or_default();
+            let mut way = (count > 0).then_some(way);
+            for (other, session) in of.sessions.iter_mut() {
+                let way = if *other == id { way.take() } else { None };
+                session.close_scratch(&branch, way);
+            }
+            of.news
+                .push(chat::notice(format!("{name} cleared the scratch")));
+            let blocks = self::count(count, "block", "blocks");
+            player.say(chat::done(format!("Scratch cleared, {blocks}")))
+        }
+        Err(error) => player.say(chat::refused(&error)),
+    }
+}
+
 fn run(
     command: Command,
     id: Uuid,
     player: &mut Player,
-    site: &mut Site,
-    rules: &mut AllRules,
+    of: &mut Of,
 ) -> std::result::Result<(), ConnError> {
+    if let Command::Scratch = command {
+        return scratch(player, id, of);
+    }
+    let Of {
+        site,
+        rules,
+        sessions,
+        records,
+        ..
+    } = of;
     match command {
         Command::Edit(edit) => {
-            if player.view.is_some() {
-                return player.say(chat::notice(text!(
-                    "Read-only while viewing {}",
-                    chat::leave()
-                )));
-            }
             let from = player.stands();
-            let line = match player.session.run(edit, &from, &mut site.world.main) {
-                Ok(said) if said.asks => chat::asks(&said.line),
-                Ok(said) => chat::done(said.line),
-                Err(problem) => chat::failed(problem),
+            let session = sessions.entry(id).or_default();
+            let (what, branch) = (edit.name(), player.branch());
+            let place = Place {
+                world: &mut site.world,
+                branch,
             };
-            player.say(line)
+            let ran = records.during(what, branch, || session.run(edit, &from, place));
+            player.say(match ran {
+                Ok(line) => chat::done(line),
+                Err(problem) => chat::failed(problem),
+            })
         }
+        Command::Scratch => Ok(()),
+        Command::Memory => {
+            let edits = sessions.iter().map(|(other, session)| {
+                let name = if *other == id {
+                    player.name()
+                } else {
+                    "others"
+                };
+                (name, session)
+            });
+            let parts = parts(&site.world, edits);
+            player.say(chat::memory(&parts))
+        }
+        Command::Fly(to) => player.fly(to),
         Command::View(name) => {
             let Some(worktree) = site.world.worktrees.get(&name) else {
                 return player.say(chat::failed(text!("No worktree <aqua>{name}")));
             };
             let cells = count(worktree.size(), "changed cell", "changed cells");
             let shown = text!("<aqua>{name}").on_hover(text!("<gray>{cells}"));
-            player.session.cancel();
             let already = player
                 .view
                 .as_ref()
@@ -526,7 +718,8 @@ fn run(
                 chat::notice(text!("Already viewing {shown} {}", chat::leave()))
             } else {
                 chat::done(text!("Viewing {shown} {}", chat::leave()))
-            })
+            })?;
+            warn_of_scratch(player, &site.world)
         }
         Command::Leave => {
             let Some(View {
@@ -544,13 +737,16 @@ fn run(
             let sizes = worktrees.map(|(name, worktree)| (name.clone(), worktree.size()));
             player.say(chat::worktrees(&sizes.collect::<Vec<_>>()))
         }
-        Command::Teleport(to) => player.go(to, &site.world.main),
+        Command::Teleport(to) => player.go(to, &site.world),
         Command::Enter(name) => match site.regions.find(&site.world, &[Target::Name(name)]) {
             Ok(found) => go_into(player, &found[0], site),
             Err(error) => player.say(chat::refused(&error)),
         },
         Command::Region(command) => {
-            let line = on_region(command, id, player, site, rules);
+            let selection = sessions
+                .get(&id)
+                .and_then(|session| session.selection.bounds());
+            let line = on_region(command, id, player, selection, site, rules);
             player.say(line.unwrap_or_else(|error| chat::refused(&error)))
         }
     }
@@ -563,18 +759,22 @@ fn go_into(
     site: &Site,
 ) -> std::result::Result<(), ConnError> {
     let [x1, y1, z1, x2, y2, z2] = region.bounds;
-    let main = &site.world.main;
+    let world = &site.world;
+    let Ok(view) = world.view(player.branch()) else {
+        return Ok(());
+    };
+    let height = world.main.height();
     let (x, z) = (f64::from(x1 + x2 + 1) / 2.0, f64::from(z1 + z2 + 1) / 2.0);
     let middle = (y1 + y2 + 1).div_euclid(2);
-    let mut eyes = (middle..main.height().max_y()).map(|feet| [x, f64::from(feet) + EYE_HEIGHT, z]);
-    match eyes.find(|eye| !is_blocked(main, *eye)) {
+    let mut eyes = (middle..height.max_y()).map(|feet| [x, f64::from(feet) + EYE_HEIGHT, z]);
+    match eyes.find(|eye| !is_blocked(&view, height, *eye)) {
         Some(eye) => player.go(
             Teleport {
                 eye,
                 yaw: None,
                 pitch: None,
             },
-            main,
+            world,
         ),
         None => player.say(chat::failed("Teleport target is blocked")),
     }
@@ -584,6 +784,7 @@ fn on_region(
     command: OnRegion,
     id: Uuid,
     player: &Player,
+    selection: Option<BlockBounds>,
     site: &mut Site,
     rules: &mut AllRules,
 ) -> Result<Text> {
@@ -608,8 +809,8 @@ fn on_region(
     };
     Ok(match command {
         OnRegion::Put { name, tags, color } => {
-            let Some(bounds) = player.session.selection() else {
-                let hint = text!("<gray>Use //pos1 and //pos2");
+            let Some(bounds) = selection else {
+                let hint = text!("<gray>With a wooden axe, or //pos1 and //pos2");
                 return Ok(chat::failed(
                     Text::from("Select a box first").on_hover(hint),
                 ));

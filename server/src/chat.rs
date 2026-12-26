@@ -5,6 +5,7 @@ use simc::proto::{ClickEvent, Text, TextColor};
 use simc::text;
 
 use crate::error::Error;
+use crate::memory::{Part, heap, process, size};
 use crate::protocol::Teleport;
 use crate::regions::Region;
 use crate::world::WORLD;
@@ -68,12 +69,6 @@ pub fn told(line: &str, teleport: Option<Teleport>) -> Text {
 
 pub fn leave() -> Text {
     button("leave", "Back to main", "/worktree leave".to_owned())
-}
-
-pub fn asks(line: &str) -> Text {
-    let apply = button("apply", "Make the edit", "//apply".to_owned());
-    let cancel = button("cancel", "Forget the edit", "//cancel".to_owned());
-    notice(text!("{line} {apply} {cancel}"))
 }
 
 fn shortened(name: &str) -> String {
@@ -165,12 +160,35 @@ pub fn worktrees(names: &[(String, usize)]) -> Text {
     for (name, size) in names {
         let view = button(
             "view",
-            "See it here, read-only",
+            "See and change it here",
             format!("/worktree view {name}"),
         );
         let cells = crate::error::count(*size, "changed cell", "changed cells");
         let name = text!("<aqua>{name}").on_hover(text!("<gray>{cells}"));
         lines = text!("{lines}<newline>  {name} {view}");
+    }
+    lines
+}
+
+/// How much memory the server uses, with the largest parts.
+pub fn memory(parts: &[Part]) -> Text {
+    let heap = u64::try_from(heap()).unwrap_or(0);
+    let mut lines = text!("{}<gray>Memory <white>{}", prefix(), size(heap)).on_hover(text!(
+        "<gray>What the server has allocated. The parts are<newline>added up from their sections. \
+         More is in<newline>memory.csv in the data folder."
+    ));
+    if let Some(process) = process() {
+        let process = size(process);
+        lines = text!("{lines}<dark_gray>, the process <white>{process}");
+    }
+    let mut parts: Vec<&Part> = parts.iter().filter(|part| part.bytes > 0).collect();
+    parts.sort_by_key(|part| std::cmp::Reverse(part.bytes));
+    for part in parts.into_iter().take(PAGE) {
+        let (name, bytes) = (shortened(&part.name), size(part.bytes as u64));
+        lines = text!(
+            "{lines}<newline>  <aqua>{name}</aqua> <dark_gray>{}</dark_gray> <white>{bytes}",
+            part.what
+        );
     }
     lines
 }

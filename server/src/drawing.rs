@@ -1,11 +1,12 @@
-//! What is drawn in the world for players: the edges and names of regions, and annotations.
+//! What is drawn in the world for players: the edges and names of regions, annotations, and what each
+//! player selected.
 //!
 //! An edge is cut into pieces, and only those near a player are entities, so a region can be as
 //! large as the world. A piece is one entity for everybody who sees it.
 
 use std::collections::{HashMap, HashSet};
 
-use simc::data::{Block as Kind, BlockState, EntityId, Quat, Vec3};
+use simc::data::{Block as Kind, BlockPos, BlockState, EntityId, Quat, Vec3};
 use simc::entity::{
     Billboard, Brightness, Display, EntityIds, EntityTracker, Pass, SharedFlags, Transform, meta,
 };
@@ -27,7 +28,7 @@ const MOST: usize = 1024;
 const VIEW: f32 = 16.0;
 /// A text display that is seen through blocks, on vanilla's background.
 const SEE_THROUGH: u8 = 0b110;
-const FULL_BRIGHT: Brightness = Brightness { block: 15, sky: 15 };
+pub const FULL_BRIGHT: Brightness = Brightness { block: 15, sky: 15 };
 
 /// One entity. Parts that look the same are the same one.
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -48,6 +49,15 @@ enum Part {
     },
     /// By the position of an annotation in the list.
     Annotation(usize),
+    /// A corner of a selection.
+    Corner {
+        second: bool,
+        at: BlockPos,
+    },
+    CornerName {
+        second: bool,
+        at: BlockPos,
+    },
 }
 
 struct Drawn {
@@ -66,7 +76,17 @@ pub struct Viewer<'a> {
     pub id: Uuid,
     pub eye: Vec3,
     pub rules: Option<&'a Rules>,
+    /// The first and the second corner, to mark.
+    pub corners: [Option<BlockPos>; 2],
+    /// Boxes that only this player sees, with their colors.
+    pub boxes: Vec<([i32; 6], &'static str)>,
 }
+
+/// The color of the box of a selection, and of a paste that is too large to show.
+pub const SELECTED: &str = "yellow";
+pub const PASTED: &str = "white";
+/// The names and the colors of the corners.
+const CORNERS: [(&str, &str); 2] = [("pos1", "lime"), ("pos2", "light_blue")];
 
 impl Drawing {
     /// Brings the entities to what the players should see now.
@@ -90,10 +110,19 @@ impl Drawing {
                 .filter(|region| viewer.rules.is_none_or(|rules| rules.shows(region)));
             let mut near = Vec::new();
             shown.for_each(|region| parts(region, viewer.eye, &mut near));
+            for (bounds, color) in &viewer.boxes {
+                edges(*bounds, color, viewer.eye, &mut near);
+            }
             near.sort_by(|(a, _), (b, _)| a.total_cmp(b));
             near.truncate(MOST);
             let near = near.into_iter().map(|(_, part)| part);
-            for part in near.chain((0..self.annotations.len()).map(Part::Annotation)) {
+            let corners = viewer.corners.iter().enumerate();
+            let corners = corners.filter_map(|(i, at)| at.map(|at| (i == 1, at)));
+            let corners = corners.flat_map(|(second, at)| {
+                [Part::Corner { second, at }, Part::CornerName { second, at }]
+            });
+            let own = corners.chain((0..self.annotations.len()).map(Part::Annotation));
+            for part in near.chain(own) {
                 wanted.entry(part).or_default().insert(viewer.id);
             }
         }
@@ -125,22 +154,26 @@ impl Drawing {
 
 /// Adds the parts of a region near `eye`, with how far they are, squared.
 fn parts(region: &Region, eye: Vec3, near: &mut Vec<(f64, Part)>) {
-    let color = region.shown_color();
-    let mut add = |[x, y, z]: [f64; 3], part: Part| {
-        let (x, y, z) = (x - eye.x, y - eye.y, z - eye.z);
-        if x * x + z * z <= RANGE * RANGE {
-            near.push((x * x + y * y + z * z, part));
-        }
+    let (bounds, color) = (region.bounds, region.shown_color());
+    let name = Part::Name {
+        name: region.name.clone(),
+        color: color.to_owned(),
+        bounds,
     };
-    let bounds = region.bounds;
-    add(
-        middle(bounds),
-        Part::Name {
-            name: region.name.clone(),
-            color: color.to_owned(),
-            bounds,
-        },
-    );
+    add_near(middle(bounds), name, eye, near);
+    edges(bounds, color, eye, near);
+}
+
+/// Adds a part if it is near `eye`.
+fn add_near([x, y, z]: [f64; 3], part: Part, eye: Vec3, near: &mut Vec<(f64, Part)>) {
+    let (x, y, z) = (x - eye.x, y - eye.y, z - eye.z);
+    if x * x + z * z <= RANGE * RANGE {
+        near.push((x * x + y * y + z * z, part));
+    }
+}
+
+/// Adds the pieces of the edges of a box near `eye`.
+fn edges(bounds: [i32; 6], color: &str, eye: Vec3, near: &mut Vec<(f64, Part)>) {
     for axis in 0..3 {
         let length = bounds[axis + 3] + 1 - bounds[axis];
         let pieces = (length + PIECE - 1) / PIECE;
@@ -162,16 +195,14 @@ fn parts(region: &Region, eye: Vec3, near: &mut Vec<(f64, Part)>) {
             };
             for piece in first..=last {
                 let (position, _) = edge(bounds, axis, high, piece);
-                add(
-                    position,
-                    Part::Edge {
-                        color: color.to_owned(),
-                        bounds,
-                        axis,
-                        high,
-                        piece,
-                    },
-                );
+                let part = Part::Edge {
+                    color: color.to_owned(),
+                    bounds,
+                    axis,
+                    high,
+                    piece,
+                };
+                add_near(position, part, eye, near);
             }
         }
     }
@@ -221,6 +252,16 @@ fn display(part: &Part, annotations: &[Annotation], id: EntityId) -> Result<Disp
             scale[*axis] = length as f32 + THICKNESS;
             bar(id, position, color, Quat::IDENTITY, scale)
         }
+        Part::Corner { second, at } => {
+            let (_, color) = CORNERS[usize::from(*second)];
+            let block = Kind::from_name(&format!("minecraft:{color}_stained_glass"));
+            let block = block.map_or(BlockState::GLASS, Kind::default_state);
+            cuboid(id, center(*at), block, color, Quat::IDENTITY, [1.02; 3])
+        }
+        Part::CornerName { second, at } => {
+            let (name, color) = CORNERS[usize::from(*second)];
+            words(id, center(*at), name, color, 1.0)
+        }
         Part::Annotation(index) => {
             let annotation = &annotations[*index];
             match &annotation.shape {
@@ -242,6 +283,10 @@ fn display(part: &Part, annotations: &[Annotation], id: EntityId) -> Result<Disp
     }
 }
 
+fn center(at: BlockPos) -> [f64; 3] {
+    middle([at.x, at.y, at.z, at.x, at.y, at.z])
+}
+
 fn setup(display: &mut Display) {
     display.set_brightness(Some(FULL_BRIGHT));
     display.set_view_range(VIEW);
@@ -251,13 +296,25 @@ fn setup(display: &mut Display) {
 /// A glowing bar around `position`.
 fn bar(
     id: EntityId,
-    [x, y, z]: [f64; 3],
+    position: [f64; 3],
     color: &str,
     turn: Quat,
     scale: [f32; 3],
 ) -> Result<Display, EncodeError> {
     let block = Kind::from_name(&format!("minecraft:{color}_concrete"));
     let block = block.map_or(BlockState::WHITE_CONCRETE, Kind::default_state);
+    cuboid(id, position, block, color, turn, scale)
+}
+
+/// A block that glows, stretched around `position`.
+fn cuboid(
+    id: EntityId,
+    [x, y, z]: [f64; 3],
+    block: BlockState,
+    color: &str,
+    turn: Quat,
+    scale: [f32; 3],
+) -> Result<Display, EncodeError> {
     let mut display = Display::block(id, Vec3::new(x, y, z), block);
     // A block turns around its corner, so the corner goes to where its middle ends up here.
     let corner = turn.rotate(scale.map(|side| -side / 2.0));

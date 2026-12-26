@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use simc::commands::arguments::Coordinates;
 use simc::commands::arguments::{
-    block, block_pos, greedy_string, integer, suggest, suggest_into, word,
+    block, block_pos, greedy_string, integer, suggest, suggest_into, vec3, word,
 };
 use simc::commands::{
     ArgKey, CommandContext, CommandDispatcher, CommandError, Suggestions, SuggestionsBuilder,
@@ -78,6 +78,11 @@ pub enum Command {
     /// Go into the region of this name.
     Enter(String),
     Teleport(Teleport),
+    /// Go somewhere without a word.
+    Fly(Vec3),
+    /// Open a scratch, or close it.
+    Scratch,
+    Memory,
 }
 
 #[derive(Clone)]
@@ -114,6 +119,7 @@ const POSITION: ArgKey<Coordinates> = ArgKey::new("position");
 const BLOCK: ArgKey<Block> = ArgKey::new("block");
 const FROM: ArgKey<Block> = ArgKey::new("from");
 const COUNT: ArgKey<i32> = ArgKey::new("count");
+const DEGREES: ArgKey<i32> = ArgKey::new("degrees");
 const DIRECTION: ArgKey<String> = ArgKey::new("direction");
 const NAME: ArgKey<String> = ArgKey::new("name");
 const REST: ArgKey<String> = ArgKey::new("rest");
@@ -295,6 +301,19 @@ pub fn dispatcher(registries: &Arc<Registries>) -> Dispatcher {
         .literal("buildex:tp")
         .then(c.argument(REST, greedy_string()).executes(teleport));
 
+    let fly = c.argument(POSITION, vec3(true)).executes(|context| {
+        let Source { at, rotation, .. } = *context.source();
+        let to = context.get(POSITION).position(at, rotation);
+        if ![to.x, to.y, to.z].iter().all(|side| side.abs() < 3e7) {
+            return wrong("That is too far away".to_owned());
+        }
+        Ok(Command::Fly(to))
+    });
+    let fly = c.literal("tp").then(fly);
+    let memory = c.literal("memory").executes(|_| Ok(Command::Memory));
+
+    commands.register(fly);
+    commands.register(memory);
     commands.register(worktree);
     commands.register(region);
     commands.register(to);
@@ -332,40 +351,75 @@ fn edits(commands: &mut Dispatcher, registries: &Arc<Registries>) {
             };
             Ok(Command::Edit(Edit::Replace(mask, context.get(BLOCK))))
         }));
-    let stack = |context: &Context| {
-        let direction = match context.try_get(DIRECTION) {
-            None => None,
-            Some(name) => match Direction::from_name(&name) {
-                None => return wrong(format!("No direction {name}")),
-                found => found,
-            },
-        };
+    let given_direction = |context: &Context| match context.try_get(DIRECTION) {
+        None => Ok(None),
+        Some(name) => match Direction::from_name(&name) {
+            None => wrong(format!("No direction {name}")),
+            found => Ok(found),
+        },
+    };
+    let stack = move |context: &Context| {
+        let direction = given_direction(context)?;
         let count = context.try_get(COUNT).unwrap_or(1);
         Ok(Command::Edit(Edit::Stack { count, direction }))
     };
-    let direction = c
-        .argument(DIRECTION, word())
-        .suggests(|_, builder| suggest(DIRECTIONS, builder))
-        .executes(stack);
+    let direction = || {
+        c.argument(DIRECTION, word())
+            .suggests(|_, builder| suggest(DIRECTIONS, builder))
+    };
     let count = c
         .argument(COUNT, integer(1, 1000))
         .executes(stack)
-        .then(direction);
+        .then(direction().executes(stack));
+    let flip = move |context: &Context| {
+        let direction = given_direction(context)?;
+        Ok(Command::Edit(Edit::Flip(direction)))
+    };
+    let rotate = c
+        .argument(DEGREES, integer(-270, 270))
+        .suggests(|_, builder| suggest(["90", "180", "270"], builder))
+        .executes(|context| {
+            let degrees = context.get(DEGREES);
+            if degrees % 90 != 0 {
+                return wrong("Give 90, 180 or 270".to_owned());
+            }
+            Ok(Command::Edit(Edit::Rotate(degrees / 90)))
+        });
+    let paste = |skips_air: bool| move |_: &Context| Ok(Command::Edit(Edit::Paste { skips_air }));
+    let select = |extends: bool| move |_: &Context| Ok(Command::Edit(Edit::Select { extends }));
+    let steps = |name: &'static str, edit: fn(i32) -> Edit| {
+        let run = move |context: &Context| {
+            let count = context.try_get(COUNT).unwrap_or(1);
+            Ok(Command::Edit(edit(count)))
+        };
+        let count = c.argument(COUNT, integer(1, 1000)).executes(run);
+        c.literal(name).executes(run).then(count)
+    };
     let mut all = vec![
         corner("/pos1", false),
         corner("/pos2", true),
         c.literal("/set").then(set),
         c.literal("/replace").then(replace),
         c.literal("/stack").executes(stack).then(count),
+        c.literal("/sel")
+            .executes(|_| Ok(Command::Edit(Edit::Deselect)))
+            .then(c.literal("cuboid").executes(select(false)))
+            .then(c.literal("expand").executes(select(true))),
+        c.literal("/paste")
+            .executes(paste(false))
+            .then(c.literal("-a").executes(paste(true))),
+        c.literal("/rotate").then(rotate),
+        c.literal("/flip")
+            .executes(flip)
+            .then(direction().executes(flip)),
+        steps("/undo", Edit::Undo),
+        steps("/redo", Edit::Redo),
+        c.literal("/scratch").executes(|_| Ok(Command::Scratch)),
     ];
     let simple = [
         ("/copy", Edit::Copy),
-        ("/paste", Edit::Paste),
-        ("/undo", Edit::Undo),
-        ("/redo", Edit::Redo),
+        ("/cut", Edit::Cut),
         ("/preview", Edit::TogglePreview),
-        ("/apply", Edit::Apply),
-        ("/cancel", Edit::Cancel),
     ];
     for (name, edit) in simple {
         all.push(

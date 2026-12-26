@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use buildex_server::commands::dispatcher;
 use buildex_server::game::{Game, Guests};
+use buildex_server::memory::{Counting, Records};
 use buildex_server::player::Setting;
 use buildex_server::protocol::Site;
 use buildex_server::regions::Annotations;
@@ -31,6 +32,9 @@ const COMMANDS: Limit<Rate> = Limit {
     },
     over: Over::Default,
 };
+
+#[global_allocator]
+static ALLOCATOR: Counting = Counting;
 
 struct Arguments {
     online_mode: bool,
@@ -87,7 +91,9 @@ fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
 
     let (registries, tags) = RegistriesBuilder::vanilla().build();
     let saves = Saves::open(&arguments.data)?;
-    let (world, regions, rules) = saves.load(registries.clone())?;
+    let records = Records::create(&arguments.data)?;
+    let loaded = records.during("load", "", || saves.load(registries.clone()));
+    let (world, regions, rules) = loaded?;
     let site = Site {
         world,
         regions,
@@ -130,7 +136,8 @@ fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
         rules,
         setting,
         commands,
-        Writer::new(saves),
+        Writer::new(saves, records.clone()),
+        records,
         Guests(arguments.guests),
     );
     game.run(&mut logins, &tags, &calls, || shutdown.requested());

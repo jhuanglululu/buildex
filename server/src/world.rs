@@ -5,6 +5,9 @@
 //! nothing itself. What `main` held under each of those cells when the worktree first wrote it, or
 //! what the last merge left there, is a patch, the base, and the cells where `main` moved on since
 //! are the changes that patch would make.
+//!
+//! Players change a branch without a checkpoint. While a scratch is open on it, what they wrote over
+//! is kept, to take all of it back at once.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -39,6 +42,8 @@ pub struct World {
     pub worktrees: BTreeMap<String, Worktree>,
     /// Worktrees that are gone, until the game loop took their viewers back to `main`.
     pub removed: Vec<(String, Worktree)>,
+    /// The scratches that are open, by branch.
+    pub scratches: BTreeMap<String, Scratch>,
     /// The number of the last checkpoint made. They are shared by all branches.
     pub last_checkpoint: u64,
 }
@@ -56,6 +61,25 @@ pub struct Worktree {
     pub merged_at: Option<String>,
     /// The merge that was undone, and makes the worktree merged again if it is redone.
     pub undone_merge: Option<String>,
+}
+
+/// The way back from a player's edit, which is in no checkpoint.
+#[derive(Clone, Debug, Default)]
+pub struct Way {
+    /// The blocks that were shown before.
+    pub shown: Patch<Block>,
+    /// In a worktree: its own cells before, holes too, and their bases.
+    pub layer: Patch<Block>,
+    pub base: Patch<Block>,
+}
+
+/// What players did to a branch since the scratch was opened.
+#[derive(Clone, Debug, Default)]
+pub struct Scratch {
+    /// What was there before.
+    pub before: Way,
+    /// What they left. Where something else is now, somebody else wrote it, and it stays.
+    pub left: Patch<Block>,
 }
 
 /// An edit to make, already checked for everything that needs no world.
@@ -333,7 +357,8 @@ impl World {
             let undo = self.main.apply_with_undo(patch.clone()).undo;
             Edit::of_main(undo, patch)
         } else {
-            self.edit_worktree(&branch, &patch)?
+            let (shown, cells, _) = self.edit_worktree(&branch, &patch)?;
+            Edit::of_worktree(shown, cells)
         };
         if edit.shown.undo.is_empty() {
             return Ok(None);
@@ -367,19 +392,25 @@ impl World {
         Ok(())
     }
 
-    /// Writes into the worktree the cells of `patch` that differ from what it shows.
-    fn edit_worktree(&mut self, name: &str, patch: &Patch<Block>) -> Result<Edit> {
+    /// Writes into the worktree the cells of `patch` that differ from what it shows. Returns the
+    /// edit, and whether a part of it was outside the world.
+    fn edit_worktree(
+        &mut self,
+        name: &str,
+        patch: &Patch<Block>,
+    ) -> Result<(Step, CellStep, bool)> {
         let worktree = self.worktree(name)?;
         let mut shown = Step::default();
         let mut base = Patch::new();
         let mut main = SectionReader::new(&self.main);
         let mut layer = SectionReader::new(&worktree.layer);
+        let mut outside = false;
         for (pos, block) in patch.blocks() {
             let own = layer.peek(pos);
             let is_new = own.is_none();
-            let before = match own {
-                Some(own) => own.clone(),
-                None => main.peek(pos).cloned().unwrap_or(Block::AIR),
+            let Some(before) = own.or_else(|| main.peek(pos)).cloned() else {
+                outside = true;
+                continue;
             };
             if before == *block {
                 continue;
@@ -391,7 +422,7 @@ impl World {
             shown.redo.set(pos, block.clone());
         }
         let cells = self.worktree_mut(name)?.step(shown.redo.clone(), base);
-        Ok(Edit::of_worktree(shown, cells))
+        Ok((shown, cells, outside))
     }
 
     /// Adds a checkpoint for an edit that was made. Without an origin it is the lowest corner.
@@ -457,12 +488,16 @@ impl World {
             };
             let mut edit = record.edit.clone();
             if let Some(cells) = &mut edit.cells {
-                let worktree = self.worktree_mut(branch)?;
-                worktree.changed();
-                let found = worktree.restore(&cells.layer.undo, &cells.base.undo, &edit.shown.undo);
-                cells.layer.redo = found.layer.undo;
-                cells.base.redo = found.base.undo;
-                restored.cells = std::mem::take(&mut restored.cells).then(edit.shown.undo.clone());
+                let to = Way {
+                    shown: edit.shown.undo.clone(),
+                    layer: cells.layer.undo.clone(),
+                    base: cells.base.undo.clone(),
+                };
+                let expected = (&cells.layer.redo, &edit.shown.redo);
+                let went = self.restore_cells(branch, &mut restored, to, expected, keep)?;
+                cells.layer.redo = went.back.layer;
+                cells.base.redo = went.back.base;
+                edit.found = went.back.shown;
             } else {
                 self.merge_undone(&record.checkpoint);
                 let expected = |pos| edit.shown.redo.get(pos).map(|block| block.into_owned());
@@ -493,12 +528,23 @@ impl World {
             };
             let mut edit = record.edit.clone();
             if let Some(cells) = &mut edit.cells {
-                let worktree = self.worktree_mut(branch)?;
-                worktree.changed();
-                let found = worktree.restore(&cells.layer.redo, &cells.base.redo, &edit.shown.redo);
-                cells.layer.undo = found.layer.undo;
-                cells.base.undo = found.base.undo;
-                restored.cells = std::mem::take(&mut restored.cells).then(edit.shown.redo.clone());
+                let mut shown = std::mem::take(&mut edit.found);
+                if shown.is_empty() {
+                    // It was undone before undos kept what they found.
+                    shown = edit.shown.redo.clone();
+                }
+                let to = Way {
+                    shown: shown.clone(),
+                    layer: cells.layer.redo.clone(),
+                    base: cells.base.redo.clone(),
+                };
+                let expected = (&cells.layer.undo, &edit.shown.undo);
+                let went = self.restore_cells(branch, &mut restored, to, expected, keep)?;
+                cells.layer.undo = went.back.layer;
+                cells.base.undo = went.back.base;
+                // A later undo puts back what was there instead.
+                edit.shown.undo = edit.shown.undo.then(went.overridden);
+                edit.shown.redo = edit.shown.redo.then(shown);
             } else {
                 let expected = |pos| edit.shown.undo.get(pos).map(|block| block.into_owned());
                 let found = std::mem::take(&mut edit.found);
@@ -521,6 +567,162 @@ impl World {
                 .push_back(Arc::new(Record::new(checkpoint, edit)));
         }
         Ok(restored)
+    }
+
+    /// Takes cells of a worktree to where a checkpoint had them. A cell that a player changed since is
+    /// not as `expected`, which has the worktree's own cells and the blocks they showed.
+    fn restore_cells(
+        &mut self,
+        branch: &str,
+        restored: &mut Restored,
+        mut to: Way,
+        (cells_expected, shown_expected): (&Patch<Block>, &Patch<Block>),
+        keep: bool,
+    ) -> Result<Went> {
+        let mut others = Vec::new();
+        let view = self.view(branch)?;
+        let mut own = SectionReader::new(&self.worktree(branch)?.layer);
+        let mut shown = SectionReader::new(&view);
+        for (pos, cell) in cells(cells_expected) {
+            if own.peek(pos) == cell {
+                continue;
+            }
+            let now = shown.peek(pos).cloned().unwrap_or(Block::AIR);
+            let is_now = |patch: &Patch<Block>| patch.get(pos).is_some_and(|block| *block == now);
+            if !is_now(shown_expected) && !is_now(&to.shown) {
+                others.push((pos, now));
+            }
+        }
+        let mut overridden = Patch::new();
+        for (pos, now) in others {
+            if keep {
+                to.shown.revert(pos);
+                to.layer.revert(pos);
+                to.base.revert(pos);
+                let expected = shown_expected.get(pos).map(|block| block.into_owned());
+                let expected = expected.unwrap_or(Block::AIR);
+                restored.skipped.push((pos, expected, now));
+            } else {
+                overridden.set(pos, now.clone());
+                restored.overridden.push((pos, now));
+            }
+        }
+        let back = self.go(branch, &to)?;
+        restored.cells = std::mem::take(&mut restored.cells).then(to.shown);
+        Ok(Went { back, overridden })
+    }
+
+    /// Makes a player's edit, and returns the way back and whether a part of it was outside the
+    /// world. It makes no checkpoint.
+    pub fn change(&mut self, branch: &str, patch: Patch<Block>) -> Result<(Way, bool)> {
+        let (way, outside) = if branch == MAIN {
+            let applied = self.main.apply_with_undo(patch);
+            let way = Way {
+                shown: applied.undo,
+                ..Way::default()
+            };
+            (way, !applied.rejected.is_empty())
+        } else {
+            let (shown, cells, outside) = self.edit_worktree(branch, &patch)?;
+            if !shown.undo.is_empty() {
+                self.worktree_mut(branch)?.changed();
+            }
+            let way = Way {
+                shown: shown.undo,
+                layer: cells.layer.undo,
+                base: cells.base.undo,
+            };
+            (way, outside)
+        };
+        self.note_scratch(branch, &way)?;
+        Ok((way, outside))
+    }
+
+    /// Takes a player's edit back, and returns the way to it again.
+    pub fn go_back(&mut self, branch: &str, way: &Way) -> Result<Way> {
+        let back = self.go(branch, way)?;
+        self.note_scratch(branch, &back)?;
+        Ok(back)
+    }
+
+    fn go(&mut self, branch: &str, way: &Way) -> Result<Way> {
+        if branch == MAIN {
+            let shown = self.main.apply_with_undo(way.shown.clone()).undo;
+            return Ok(Way {
+                shown,
+                ..Way::default()
+            });
+        }
+        let view = self.view(branch)?;
+        let mut reader = SectionReader::new(&view);
+        let mut shown = Patch::new();
+        for (pos, _) in way.shown.blocks() {
+            shown.set(pos, reader.peek(pos).cloned().unwrap_or(Block::AIR));
+        }
+        let worktree = self.worktree_mut(branch)?;
+        worktree.changed();
+        let found = worktree.restore(&way.layer, &way.base, &way.shown);
+        Ok(Way {
+            shown,
+            layer: found.layer.undo,
+            base: found.base.undo,
+        })
+    }
+
+    /// Remembers what a player's edit wrote over, if a scratch is open on the branch.
+    fn note_scratch(&mut self, branch: &str, way: &Way) -> Result<()> {
+        let Some(mut scratch) = self.scratches.remove(branch) else {
+            return Ok(());
+        };
+        let Scratch { before, left } = &mut scratch;
+        // Where a player changes what a player left, the earlier block is known already.
+        let is_known = |left: &Patch<Block>, pos| {
+            (left.get(pos)).is_some_and(|left| way.shown.get(pos) == Some(left))
+        };
+        for (known, own) in [
+            (&mut before.layer, &way.layer),
+            (&mut before.base, &way.base),
+        ] {
+            for (pos, cell) in cells(own) {
+                match cell {
+                    _ if is_known(left, pos) => {}
+                    Some(block) => known.set(pos, block.clone()),
+                    None => known.unset(pos),
+                }
+            }
+        }
+        let view = self.view(branch)?;
+        let mut reader = SectionReader::new(&view);
+        for (pos, block) in way.shown.blocks() {
+            if !is_known(left, pos) {
+                before.shown.set(pos, block.clone());
+            }
+            left.set(pos, reader.peek(pos).cloned().unwrap_or(Block::AIR));
+        }
+        self.scratches.insert(branch.to_owned(), scratch);
+        Ok(())
+    }
+
+    /// Closes the scratch of a branch: takes back what players changed since it was opened, but for
+    /// blocks that somebody else wrote over. Returns the way back to before and how many blocks
+    /// changed, or `None` if no scratch was open.
+    pub fn close_scratch(&mut self, branch: &str) -> Result<Option<(Way, usize)>> {
+        let Some(Scratch { mut before, left }) = self.scratches.remove(branch) else {
+            return Ok(None);
+        };
+        let view = self.view(branch)?;
+        let mut reader = SectionReader::new(&view);
+        let mut count = 0;
+        for (pos, left) in left.blocks() {
+            if reader.peek(pos).unwrap_or(&Block::AIR) != left {
+                before.shown.revert(pos);
+                before.layer.revert(pos);
+                before.base.revert(pos);
+            } else {
+                count += usize::from(before.shown.get(pos).is_some_and(|before| *before != *left));
+            }
+        }
+        Ok(Some((self.go(branch, &before)?, count)))
     }
 
     fn history_mut(&mut self, branch: &str) -> Result<&mut History> {
@@ -644,6 +846,16 @@ impl World {
         if let Some(made) = self.history.by_request(&request_id) {
             return Ok(Ok(made.clone()));
         }
+        let scratch = self.scratches.get(name);
+        if scratch.is_some_and(|scratch| !scratch.left.is_empty()) {
+            return Err(Error::new(
+                "scratch_open",
+                format!(
+                    "Worktree \"{name}\" has scratch blocks that a player put there to take back; \
+                     merge after somebody viewing it in the game ran //scratch."
+                ),
+            ));
+        }
         let conflicts = self.conflicts(name, MAIN)?;
         if !conflicts.is_empty() {
             return Ok(Err(conflicts));
@@ -696,6 +908,7 @@ impl World {
             ));
         }
         self.removed.extend(self.worktrees.remove_entry(name));
+        self.scratches.remove(name);
         Ok(())
     }
 }
@@ -709,6 +922,13 @@ fn merged_by<'a>(
     is_merge
         .then(|| worktrees.get_mut(&checkpoint.label))
         .flatten()
+}
+
+/// What [`World::restore_cells`] did.
+struct Went {
+    back: Way,
+    /// The blocks of players that it wrote over.
+    overridden: Patch<Block>,
 }
 
 /// What to write of a patch, by [`Restored::sort`].
