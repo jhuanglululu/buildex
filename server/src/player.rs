@@ -71,7 +71,7 @@ impl Setting {
         let (mut random, mut ticks) = (OsRng, Vec::new());
         let env = &mut Env::new(&mut random, &mut ticks);
         let settled = self.rules.edit(main, &writes, |_, _| true, env)?;
-        self.broken.extend(settled.shown());
+        self.broken.extend(settled.shown_near());
         Some(settled.written)
     }
 }
@@ -206,9 +206,9 @@ impl Player {
             Input::Use(used) => self.put_on(used.hand)?,
             // No item is used for longer here, but the client doesn't know.
             Input::ReleaseUse => self.ui.client_took_all(),
-            Input::PickBlock { pos, .. } => self.pick_block(pos, main)?,
+            Input::PickBlock { pos, .. } => self.pick_block(pos, main),
             Input::Settings(settings) => self.info = settings.information,
-            Input::Select(slot) => self.inventory.set_held(slot),
+            Input::Select(slot) => self.inventory.client_selected(slot),
             Input::SwapHands => self.inventory.swap_hands(),
             Input::Drop { whole_stack } => {
                 // What is dropped is gone.
@@ -345,7 +345,7 @@ impl Player {
         }
         self.avatar.entity.swing(placement.hand, DEFAULT_SWING);
         if let Some(Gift::Inventory(item)) = used.gift {
-            self.inventory.add(ItemStack::new(item, 1));
+            let _ = self.inventory.add(ItemStack::new(item, 1));
         }
         // In creative mode nothing is used up. What the item becomes is added to it, except for the
         // bucket that is empty now.
@@ -353,7 +353,7 @@ impl Player {
             && item != Item::BUCKET
             && self.inventory.count(|stack| stack.item() == item) == 0
         {
-            self.inventory.add(ItemStack::new(item, 1));
+            let _ = self.inventory.add(ItemStack::new(item, 1));
         }
         Ok(true)
     }
@@ -405,16 +405,14 @@ impl Player {
     }
 
     /// Puts the block's item in the player's hand: the stack it has, or a new one.
-    fn pick_block(&mut self, position: BlockPos, main: &Main) -> Result<(), ConnError> {
+    fn pick_block(&mut self, position: BlockPos, main: &Main) {
         if !self.reaches(position) {
-            return Ok(());
+            return;
         }
         let block = main.peek(position);
         if let Some(picked) = block.and_then(|block| pick(block.state)) {
             self.inventory.pick(picked, GAME_MODE);
-            self.inventory.send_held(&mut self.link.conn)?;
         }
-        Ok(())
     }
 
     /// Sends what the tick changed for this player in `world`, except for the entities.

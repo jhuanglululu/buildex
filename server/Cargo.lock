@@ -1865,6 +1865,7 @@ dependencies = [
  "simc-physics",
  "simc-proto",
  "simc-sync",
+ "simc-ui",
  "simc-world",
 ]
 
