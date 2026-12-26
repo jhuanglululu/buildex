@@ -34,6 +34,9 @@ buildex picture before --views iso-ne,top
 buildex picture before --views top --cut up=70         # without what is above y 70
 buildex view put gate --eye 124 66 -20 --look-at 124 66 -30     # a camera with a name
 buildex picture before --views gate
+buildex slice before --y 65                            # one layer as text
+buildex check before                                   # floating blocks, leaks, half doors ...
+buildex walk before --from gate --to 124 70 -40        # can a player get there
 buildex schematic save gate.schem --box 120 64 -30 126 70 -30
 buildex schematic place gate.schem --origin 200 64 -30
 buildex players                                        # eye positions and the block looked at

@@ -31,10 +31,19 @@ CATALOG = [
     _entry("minecraft:oak_fence",
            {side: ["false", "true"] for side in (*_SIDES, "waterlogged")},
            tags=("minecraft:fences", "minecraft:wooden_fences")),
+    _entry("minecraft:sand", sturdy="all", tags=("minecraft:sand",)),
+    _entry("minecraft:grass_block", sturdy="all", tags=("minecraft:supports_vegetation",)),
+    _entry("minecraft:short_grass", tags=("minecraft:replaceable", "minecraft:washed_away_by_fluids")),
+    _entry("minecraft:torch", tags=("minecraft:washed_away_by_fluids",)),
+    _entry("minecraft:water", {"level": [str(n) for n in range(16)]}, tags=("minecraft:replaceable",)),
+    _entry("minecraft:oak_door", {"facing": ["north", "south", "west", "east"],
+                                  "half": ["lower", "upper"], "open": ["false", "true"]},
+           tags=("minecraft:doors",)),
     _entry("minecraft:red_banner", {"rotation": [str(n) for n in range(16)]}),
     _entry("minecraft:oak_sign", {"rotation": [str(n) for n in range(16)], "waterlogged": ["false", "true"]}),
     _entry("minecraft:oak_wall_sign", {"facing": ["north", "south", "west", "east"],
-                                       "waterlogged": ["false", "true"]}),
+                                       "waterlogged": ["false", "true"]},
+           tags=("minecraft:wall_signs",)),
     _entry("minecraft:oak_hanging_sign", {"attached": ["false", "true"],
                                           "rotation": [str(n) for n in range(16)],
                                           "waterlogged": ["false", "true"]}),
@@ -73,6 +82,8 @@ class FakePlugin:
         self.world = {}
         # (x, y, z) -> block-entity data as sections carry it.
         self.block_entities = {}
+        # State -> collision boxes, where they are not a full block (air: none).
+        self.collision = {}
         self.requests = []
         self.commits = []
         self._checkpoints = 0
@@ -196,7 +207,10 @@ class FakePlugin:
             "states": {state: {"shade_brightness": 1.0, "collision_full": state != AIR,
                                "solid_render": state != AIR, "light_dampening": 0 if state == AIR else 15,
                                "light_emission": 0, "emissive_rendering": False,
-                               "dynamic_shape": False} for state in sorted(states)}}
+                               "dynamic_shape": False,
+                               "collision": self.collision.get(
+                                   state, [] if state == AIR else [[0, 0, 0, 1, 1, 1]])}
+                       for state in sorted(states)}}
         if self.entities:
             data = json.dumps(self.entities).encode()
             hash = hashlib.sha256(data).digest()[:16].hex()

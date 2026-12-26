@@ -91,6 +91,43 @@ tower-taller  taller  7x9x7  2 sections (1 new)
 - Skins come from texture data only. A player, mannequin or player head whose profile has a name and no texture is drawn with the default skin, and so is any skin whose download failed (a warning is printed and the picture is still rendered).
 - The renderer is found through `BUILDEX_RENDER`, then `buildex-render` on PATH, then `renderer/.build/release/` and `renderer/.build/debug/` of the checkout the package was loaded from.
 
+## slice
+
+- `--y N` is a floor plan with north at the top. `--z N` is seen from the south and `--x N` from the west, with the top at the top.
+- Each kind of block gets one character, a letter of its name where one is free; the list under the layer says which. A dot is air. Properties are not shown: a door's halves and a stair's directions look the same.
+
+## check
+
+```
+$ buildex check house-v2
+half  12
+  4 x rose_bush  without its upper half:  8 64 29,  12 64 29,  28 64 29,  32 64 29
+  ...
+unconnected  2
+  2 x glass_pane  not joined to its neighbors as the game would:  11 65 34,  11 66 34
+nothing found: floating leak falling unsupported
+```
+
+| Rule | Finds |
+| --- | --- |
+| `floating` | Groups of blocks joined face to face that touch neither the bottom nor an edge of the capture. Joined only along an edge or corner counts as loose. |
+| `leak` | Water and lava beside or above a place they would flow into, plants and torches they would wash away included. Waterlogged blocks are not looked at. |
+| `falling` | Sand, gravel, concrete powder and anvils over air, a fluid or a plant. |
+| `unsupported` | Plants on ground they do not grow on; torches, carpets, rails, lanterns, ladders, signs, banners, buttons and vines without the block they need. |
+| `half` | Doors, beds and tall plants without their other part. |
+| `unconnected` | Fences, panes, bars, walls, gates and stair corners whose state differs from the one the game gives them. |
+
+- `--only floating,leak` uses some rules. `--limit N` prints more positions for each kind (4 by default).
+- The first check in a project may ask the server for its block list; after that no server is needed.
+
+## walk
+
+- A player on foot goes up 0.6 blocks without a jump and 1.25 with one, falls at most 3, needs 1.8 blocks of room, climbs ladders and vines, and opens every door, gate and trapdoor that is not iron. It does not leap over gaps, swim or crouch. Lava, fire and water over the head stop it.
+- `reached  84 steps  2 jumps` is the way with the fewest jumps, with a line for each jump. A stair or a slab there makes it walkable.
+- `ends at 12 66 4: north oak_fence at 12 66 3, up spruce_stairs at 12 69 4` names what is in the way on each side of a place, and over a ladder. `a drop` is one of more than 3 blocks.
+- A place in the air means the ground below it. `A player cannot stand at ...` means the position is inside a block, or has less than 1.8 blocks of room.
+- `The capture ... does not say what players collide with`: it was taken by an older plugin or server. Capture again; if the message stays, the owner updates the plugin.
+
 ## players
 
 ```

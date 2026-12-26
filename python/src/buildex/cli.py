@@ -220,6 +220,49 @@ def _parser():
     view_actions.add_parser("remove", help="remove views").add_argument(
         "names", nargs="+", metavar="NAME")
 
+    layer = commands.add_parser(
+        "slice", help="print one layer of a capture as text",
+        description="Print one layer of a capture, a character for each block, with the world "
+                    "coordinates along its edges and what each character stands for. A dot is "
+                    "air. --y is a floor plan with north at the top; --z is seen from the south "
+                    "and --x from the west, with the top at the top.")
+    layer.add_argument("capture", metavar="CAPTURE")
+    plane = layer.add_mutually_exclusive_group(required=True)
+    for axis in "xyz":
+        plane.add_argument(f"--{axis}", type=int, metavar="N", help=f"the layer at {axis} N")
+
+    check = commands.add_parser(
+        "check", help="find misplaced blocks in a capture",
+        description="Look through a capture for blocks that are not where or how the game would "
+                    "have them, print how many of each kind there are and where, and exit with "
+                    "status 1 when there are any. "
+                    "Nothing is changed. Rules: floating (blocks joined to neither the ground "
+                    "nor the capture's edge), leak (water and lava that would flow out), falling "
+                    "(sand and the like over air), unsupported (plants, torches, carpets, signs "
+                    "and others without the block they need), half (doors, beds and tall plants "
+                    "without their other part), unconnected (fences, panes, walls and stairs "
+                    "that do not fit their neighbors).")
+    check.add_argument("capture", metavar="CAPTURE")
+    check.add_argument("--only", metavar="LIST", help="rules to use, separated by commas "
+                                                      "(default all)")
+    check.add_argument("--limit", type=_positive, default=4, metavar="N",
+                       help="positions to print for each kind of finding (default 4)")
+
+    walk = commands.add_parser(
+        "walk", help="find out whether a player can walk somewhere in a capture",
+        usage="buildex walk CAPTURE --from (VIEW | X Y Z) --to (VIEW... | X Y Z)",
+        description="Walk through a capture on foot: up stairs, slabs and ladders, through doors, "
+                    "gates and trapdoors that open by hand, down drops of at most 3 blocks. For "
+                    "each place to go to it prints the number of steps and every jump the way "
+                    "needs, or the nearest places it ends at and what is in the way there; then "
+                    "the exit status is 1. Places are views (see `buildex view`) or eye "
+                    "positions; in the air, the ground below counts.")
+    walk.add_argument("capture", metavar="CAPTURE")
+    walk.add_argument("--from", dest="start", nargs="+", required=True, metavar="VIEW",
+                      help="where to start: a view, or X Y Z")
+    walk.add_argument("--to", nargs="+", required=True, metavar="VIEW",
+                      help="where to go: one or more views, or X Y Z")
+
     assets = commands.add_parser("assets", help="extract the vanilla assets the renderer reads")
     assets_actions = assets.add_subparsers(dest="action", required=True, metavar="ACTION")
     extract = assets_actions.add_parser(
@@ -609,6 +652,18 @@ def main(argv=None):
                                     options.skip_air)
         if options.command == "picture":
             return _picture(parser, options)
+        if options.command == "slice":
+            from ._slice import print_slice
+            axis = next(axis for axis in "xyz" if getattr(options, axis) is not None)
+            return print_slice(options.capture, axis, getattr(options, axis))
+        if options.command == "check":
+            from ._check import check
+            return check(options.capture, options.only, options.limit)
+        if options.command == "walk":
+            from ._walk import place, walk
+            numbers = all(word.replace("-", "").replace(".", "").isdigit() for word in options.to)
+            goals = [options.to] if numbers else [[name] for name in options.to]
+            return walk(options.capture, place(options.start), [place(goal) for goal in goals])
         if options.command == "view":
             return _view(parser, options)
         if options.command == "assets":

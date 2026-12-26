@@ -31,8 +31,9 @@ You build by writing a Python script that imports `buildex`, running it with `bu
 3. **Write the script in a file.** You decide shape, proportions, materials and details; the API only does bookkeeping. Put tunable sizes behind `argparse` so you can rerun with new values. For a build of several parts, plan it with `buildex.layout`, end the planning with `save_layout(plan)`, and show the player the plan with `--preview` before you build (see "Showing a plan").
 4. **Run it.** `buildex run house.py --origin X Y Z`. Read the output line: check that `box` (the bounds of changed cells) is where you meant, and that `replaced` (non-air blocks overwritten) is not unexpectedly large.
 5. **Look at it.** A successful run only means the blocks were written. It says nothing about whether the build looks right. Capture and picture it (rules below) and look at every picture.
-6. **Refine.** To change the design, `buildex undo`, edit the script, run again. A small addition can be a second script on top. Capture under a new name and compare with the earlier pictures.
-7. **Report.** Tell the user what you built and where, and show the final pictures. `buildex tell "house done" --tp X Y Z` points the player at it.
+6. **Check it.** Pictures hide much of what is wrong. On the same capture run `buildex check NAME`, and `buildex walk NAME` for every place a player should get to (see "Checks").
+7. **Refine.** To change the design, `buildex undo`, edit the script, run again. A small addition can be a second script on top. Capture under a new name and compare with the earlier pictures.
+8. **Report.** Tell the user what you built and where, and show the final pictures. `buildex tell "house done" --tp X Y Z` points the player at it.
 
 ### Pictures
 
@@ -57,6 +58,21 @@ buildex picture house-v2 --views iso-ne,hall,yard
 buildex capture house-v2 --box 118 63 -32 130 75 -20
 buildex picture house-v1 house-v2 --views iso-ne,iso-sw,top
 ```
+
+### Checks
+
+They read a capture and change nothing. Decide yourself what to fix: a build may break a rule on purpose.
+
+```
+buildex check house-v2                                  # floating blocks, leaks, falling sand, half doors ...
+buildex walk house-v2 --from gate --to hall attic       # views, or one eye position X Y Z
+buildex slice house-v2 --y 65                           # one layer as text, a character for each block
+```
+
+- `check` prints each kind of finding with its count and positions, and exits 1 when there is any. Capture a block of ground and a margin around the build: a block at the edge of the capture counts as held.
+- `unconnected` findings are usually fixed by placing the blocks inside `with update():`. `unsupported` ones stay in the world until a neighbor changes and then pop off.
+- `walk` tells you what pictures do not: a door behind a table, a stair without headroom, a ladder that ends under the roof. Run it for each room and each floor. When a place is not reached it names the nearest places the way ends at and the block in the way there.
+- `slice` settles exact positions, such as which cell a door is in or whether two walls line up. For the look of a floor use `picture --cut`.
 
 ## Writing scripts
 
@@ -182,5 +198,5 @@ Each entry says what the file holds that you cannot get from `--help`, a docstri
 | [reference/catalog.md](reference/catalog.md) | when choosing blocks by name, tag, property or color | `catalog.get` and `catalog.query`, the shape of an entry, and how color search scores. |
 | [reference/schematics.md](reference/schematics.md) | when saving, loading or placing `.schem` files | `schematics.load`/`save` in scripts, `buildex schematic` on the command line, and what data survives a file. |
 | [reference/worktrees.md](reference/worktrees.md) | before merging or when branches conflict | What counts as a conflict, the three ways to resolve one (yield, edit, sync), and how to read the conflict table. |
-| [reference/cli.md](reference/cli.md) | when a command's output or side effect is unclear | How to read the output of `run`, `log`, `undo`, `players` and others, and rules `--help` leaves out (what makes a checkpoint, name rules, region tags and visibility, annotation and `tell` limits, in-game commands), and how the simc server differs. |
+| [reference/cli.md](reference/cli.md) | when a command's output or side effect is unclear | How to read the output of `run`, `log`, `undo`, `check`, `walk`, `players` and others, and rules `--help` leaves out (what makes a checkpoint, name rules, region tags and visibility, annotation and `tell` limits, in-game commands), and how the simc server differs. |
 | [reference/errors.md](reference/errors.md) | when setup fails, or an error message does not say what to do | Setup errors and who fixes them, `world_changed`, the exception classes, and limits. Most errors name the bad value and the valid choices; act on the message first. |

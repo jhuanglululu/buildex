@@ -137,7 +137,7 @@ const fn strip(xs: &'static [f64], zs: &'static [f64]) -> VoxelShape {
     VoxelShape::from_static(xs, &[0.0, 1.0], zs, &[1])
 }
 
-/// How a state takes part in lighting, as captures list it.
+/// How a state takes part in lighting, and the boxes players collide with, as captures list it.
 ///
 /// simc has no shade brightness, emissive rendering or dynamic shapes, so the blocks that differ
 /// from the rule are named here, from the 26.3 sources (`getShadeBrightness`, `Blocks.java`).
@@ -192,5 +192,10 @@ pub fn light(state: BlockState) -> Value {
         json!(name == "magma_block" || active),
     );
     light.insert("dynamic_shape".into(), json!(dynamic));
+    let collision = state.collision_shape().boxes().map(|part| {
+        let (low, high) = (part.min(), part.max());
+        json!([low.x, low.y, low.z, high.x, high.y, high.z])
+    });
+    light.insert("collision".into(), collision.collect());
     Value::Object(light)
 }
