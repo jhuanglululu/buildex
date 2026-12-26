@@ -5,6 +5,8 @@ description = "Python scripting API and command line for building in a Minecraft
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "numpy>=2.3",
+    "pyfastnoiselite>=0.0.7",
     "websockets>=15",
 ]
 

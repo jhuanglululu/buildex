@@ -169,6 +169,7 @@ Each entry says what the file holds that you cannot get from `--help`, a docstri
 | --- | --- | --- |
 | [reference/scripting.md](reference/scripting.md) | before the first script | Signatures and rules of `place_block`, `Block`, `Box`, `Volume`, the contexts (`offset`, `region`, `mask`, `batch`, `mirror`, `symmetry`, `repeat`), `fill`, `directions`, `update`, the record helpers, `regions`, `save_region` and `save_layout`. |
 | [reference/layout.md](reference/layout.md) | when planning a build of several parts | How `buildex.layout` sizes and positions a tree of parts, the `require` relations, and how to read boxes, shells and gaps from the solved plan. |
+| [reference/terrain.md](reference/terrain.md) | when building land or any large shape computed cell by cell | `place_array` and `get_array` for whole boxes as numpy arrays, `noise` (value, perlin, simplex, voronoi, fBm), and a worked island. |
 | [reference/data-blocks.md](reference/data-blocks.md) | when placing a banner, head, shelf, chiseled bookshelf or sign | The constructor arguments of `Banner`, `Head`, `Shelf`, `Bookshelf`, `Sign` and what each reads back. |
 | [reference/catalog.md](reference/catalog.md) | when choosing blocks by name, tag, property or color | `catalog.get` and `catalog.query`, the shape of an entry, and how color search scores. |
 | [reference/schematics.md](reference/schematics.md) | when saving, loading or placing `.schem` files | `schematics.load`/`save` in scripts, `buildex schematic` on the command line, and what data survives a file. |

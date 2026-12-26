@@ -26,7 +26,7 @@ Most Buildex errors name the bad value and the valid choices (`oak_stairs has no
 | `checkpoint_not_found` | The checkpoint is undone, older than the newest 200 of its branch, or on another branch. Check `buildex log --worktree NAME`. |
 | `No world is connected. Run this script with buildex run` | The script was started with `python` directly. Scripts work only under `buildex run`. |
 | `ValueError: Block y outside world height` | The position shown is in script coordinates. Clamp with `world_height()`. |
-| `TypeError` about coordinates | Coordinates must be `int`. Convert floats and numpy integers with `int()`. |
+| `TypeError` about coordinates | Coordinates must be integers. Convert floats with `int()` or `round()`. |
 | `KeyError: ... was copied, so it has N solved nodes` | A layout part inside a row's `item`, or added in two places, has several solved nodes. Look it up under a node that holds one copy: `plan[bays].children[2][window]` or `plan["bay2/window"]`. |
 | `LayoutError` | The message lists every problem with sizes or moves that would fit. `.problems` is the list. Change the description and solve again; nothing is rounded for you. |
 

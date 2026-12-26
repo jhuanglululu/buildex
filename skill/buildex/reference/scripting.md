@@ -6,16 +6,17 @@ The names every script uses. Docstrings carry the same rules: `help(buildex.Box)
 from buildex import (get_block, get_blocks, place_block, place_blocks, fill, world_height,
                      Block, Box, Volume, offset, region, mask, batch,
                      mirror, symmetry, repeat, update, shifted, rotated, mirrored,
-                     catalog, directions, regions, schematics, layout, save_region, save_layout)
+                     place_array, get_array,
+                     catalog, directions, regions, schematics, layout, noise, save_region, save_layout)
 ```
 
-Other files: [layout.md](layout.md), [data-blocks.md](data-blocks.md) (`Banner`, `Head`, `Shelf`, `Bookshelf`, `Sign`), [catalog.md](catalog.md), [schematics.md](schematics.md), [errors.md](errors.md).
+Other files: [layout.md](layout.md), [terrain.md](terrain.md) (`place_array`, `get_array`, `noise`), [data-blocks.md](data-blocks.md) (`Banner`, `Head`, `Shelf`, `Bookshelf`, `Sign`), [catalog.md](catalog.md), [schematics.md](schematics.md), [errors.md](errors.md).
 
 ## How a script runs
 
 - Coordinates are integers relative to `--origin`. Any integer type works, numpy's too; floats raise `TypeError`.
 - Placements are staged in memory and sent as one checkpoint when the script ends without an exception. Nothing appears in the world while the script runs.
-- The script runs as `__main__` inside the `buildex` process: `argparse` works, modules next to the script can be imported, and only packages installed in the `buildex` environment are available (by default the standard library).
+- The script runs as `__main__` inside the `buildex` process: `argparse` works, modules next to the script can be imported, and only packages installed in the `buildex` environment are available (numpy and the standard library).
 - The working directory is the shell's, not the script's.
 - Reads go to the branch the run is on. On a worktree, cells it changed read as its blocks and other cells as live `main`.
 - The commit checks every cell the script read. If one changed since, nothing is committed (`error world_changed`); run the script again.
@@ -228,4 +229,4 @@ Pure functions over lists of records. They return new records, moving positions 
 
 ## Limits
 
-2,000,000 unique placed positions and 2,000,000 unique read positions per run.
+2,000,000 unique placed positions and 2,000,000 unique read positions per run. `place_array` does not count cells that hold their block already, and `get_array` has no limit.
