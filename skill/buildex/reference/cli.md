@@ -142,3 +142,12 @@ For the player, not for the CLI:
 
 - `/worktree view NAME` shows a worktree in place of the world, to that player only, without changing the world. `/worktree leave` ends it and returns them to where they started. It needs the permission `buildex.worktree.view` (operators by default) and the PacketEvents plugin.
 - `/region put NAME [#tag ...] [color]` stores the player's WorldEdit selection as a region. `/region show` and `/region hide` take a name, `#tag` or `all` and act for that player only. `/region list [#tag] [page]`, `/region here` (the regions they stand in), `/region tag NAME [+tag] [-tag]` and `/region remove NAME` do the rest. It needs `buildex.region` (operators by default). When another plugin owns `/region`, it is `/buildex:region`.
+
+## The simc server
+
+An experimental server that takes every command in this skill. `buildex connect` shows it by a plugin version ending in `-simc`. What differs from the Paper plugin:
+
+- There is one world, named `world`: flat grass with its surface block at y -61, so a build stands on y -60. It goes from -256 to 255 in x and z. A run that writes outside fails with `outside_world` and commits nothing; reads outside give air.
+- Nothing moves or grows by itself: water does not flow, sand does not fall. There are no mobs or other entities, so captures and pictures show only blocks and players.
+- The player edits with built-in `//set`, `//replace`, `//stack`, `//copy` and `//paste`. An edit is first shown to that player alone and becomes real with `//apply`. You cannot see an edit that is not applied. As on Paper, these edits are not in `buildex log`.
+- `/region put` takes the box between `//pos1` and `//pos2`. No in-game command needs a permission, and `/worktree list` and `/region tp NAME` exist too.

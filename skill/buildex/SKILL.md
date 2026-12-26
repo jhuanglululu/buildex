@@ -5,7 +5,7 @@ description: Build in a Minecraft world with Buildex. Use this skill whenever th
 
 # Buildex
 
-You build by writing a Python script that imports `buildex`, running it with `buildex run`, and looking at pictures rendered from a capture of the world. A Paper plugin on the server holds the world, the edit history, worktrees, regions and annotations; the `buildex` command talks to it.
+You build by writing a Python script that imports `buildex`, running it with `buildex run`, and looking at pictures rendered from a capture of the world. A Paper plugin on the server holds the world, the edit history, worktrees, regions and annotations; the `buildex` command talks to it. The owner may run the simc server instead, a small flat world with the same commands; `buildex connect` then prints a plugin version ending in `-simc`, and its few differences are at the end of [reference/cli.md](reference/cli.md).
 
 ## The command
 
@@ -171,5 +171,5 @@ Each entry says what the file holds that you cannot get from `--help`, a docstri
 | [reference/catalog.md](reference/catalog.md) | when choosing blocks by name, tag, property or color | `catalog.get` and `catalog.query`, the shape of an entry, and how color search scores. |
 | [reference/schematics.md](reference/schematics.md) | when saving, loading or placing `.schem` files | `schematics.load`/`save` in scripts, `buildex schematic` on the command line, and what data survives a file. |
 | [reference/worktrees.md](reference/worktrees.md) | before merging or when branches conflict | What counts as a conflict, the three ways to resolve one (yield, edit, sync), and how to read the conflict table. |
-| [reference/cli.md](reference/cli.md) | when a command's output or side effect is unclear | How to read the output of `run`, `log`, `undo`, `players` and others, and rules `--help` leaves out (what makes a checkpoint, name rules, region tags and visibility, annotation and `tell` limits, in-game commands). |
+| [reference/cli.md](reference/cli.md) | when a command's output or side effect is unclear | How to read the output of `run`, `log`, `undo`, `players` and others, and rules `--help` leaves out (what makes a checkpoint, name rules, region tags and visibility, annotation and `tell` limits, in-game commands), and how the simc server differs. |
 | [reference/errors.md](reference/errors.md) | when setup fails, or an error message does not say what to do | Setup errors and who fixes them, `world_changed`, the exception classes, and limits. Most errors name the bad value and the valid choices; act on the message first. |
