@@ -1,10 +1,16 @@
 //! A Minecraft server for Buildex, on simc. It speaks the protocol of the Buildex Paper plugin.
 
 pub mod block;
+pub mod chat;
+pub mod commands;
 pub mod data;
+pub mod drawing;
+pub mod edit;
 pub mod error;
 pub mod facts;
+pub mod game;
 pub mod history;
+pub mod player;
 pub mod protocol;
 pub mod regions;
 pub mod saving;

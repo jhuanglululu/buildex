@@ -1,0 +1,176 @@
+//! The lines the server writes to players: `[Buildex]`, a mark, and a few words. What needs more
+//! words is in the hover.
+
+use simc::proto::{ClickEvent, Text, TextColor};
+use simc::text;
+
+use crate::error::Error;
+use crate::protocol::Teleport;
+use crate::regions::Region;
+use crate::world::WORLD;
+
+/// Regions on one page of a list.
+pub const PAGE: usize = 8;
+/// Characters of a name in a line; the hover has all of it.
+const SHOWN: usize = 23;
+
+fn prefix() -> Text {
+    text!("<gold>[Buildex] </gold>")
+}
+
+pub fn done(line: impl Into<Text>) -> Text {
+    let line = line.into();
+    text!("{}<green>✔ </green><gray>{line}", prefix())
+}
+
+pub fn notice(line: impl Into<Text>) -> Text {
+    let line = line.into();
+    text!("{}<#ff8800>! </#ff8800><gray>{line}", prefix())
+}
+
+pub fn failed(line: impl Into<Text>) -> Text {
+    let line = line.into();
+    text!("{}<red>✖ {line}", prefix())
+}
+
+/// The code of an error as words, with the message in the hover.
+pub fn refused(error: &Error) -> Text {
+    let mut words = error.code.replace('_', " ");
+    words[..1].make_ascii_uppercase();
+    failed(Text::from(words).on_hover(text!("<gray>{}", error.message)))
+}
+
+pub fn button(label: &str, hint: &str, command: String) -> Text {
+    text!("<gold>[{label}]</gold>")
+        .on_hover(text!("<gray>{hint}"))
+        .on_click(ClickEvent::run_command(command))
+}
+
+pub fn told(line: &str, teleport: Option<Teleport>) -> Text {
+    let line = text!("{}<gray>{line}", prefix());
+    let Some(Teleport {
+        eye: [x, y, z],
+        yaw,
+        pitch,
+    }) = teleport
+    else {
+        return line;
+    };
+    let mut command = format!("/buildex:tp {x} {y} {z}");
+    if yaw.is_some() || pitch.is_some() {
+        // `~` keeps the player's own.
+        let angle = |angle: Option<f32>| angle.map_or("~".to_owned(), |angle| angle.to_string());
+        command += &format!(" {} {}", angle(yaw), angle(pitch));
+    }
+    let hint = format!("Eyes at {x:.2}, {y:.2}, {z:.2}");
+    text!("{line} {}", button("tp", &hint, command))
+}
+
+pub fn leave() -> Text {
+    button("leave", "Back to main", "/worktree leave".to_owned())
+}
+
+pub fn asks(line: &str) -> Text {
+    let apply = button("apply", "Make the edit", "//apply".to_owned());
+    let cancel = button("cancel", "Forget the edit", "//cancel".to_owned());
+    notice(text!("{line} {apply} {cancel}"))
+}
+
+fn shortened(name: &str) -> String {
+    if name.chars().count() <= SHOWN {
+        return name.to_owned();
+    }
+    let start: String = name.chars().take(SHOWN - 1).collect();
+    start + "…"
+}
+
+/// A name that shows the region in its hover.
+pub fn region(region: &Region) -> Text {
+    let [x1, y1, z1, x2, y2, z2] = region.bounds;
+    let mut lines = vec![
+        text!("<gray>Region <aqua>{}", region.name),
+        text!("<gray>min <white>{x1}, {y1}, {z1}"),
+        text!("<gray>max <white>{x2}, {y2}, {z2}"),
+        text!(
+            "<gray>size <white>{}×{}×{}",
+            x2 - x1 + 1,
+            y2 - y1 + 1,
+            z2 - z1 + 1
+        ),
+    ];
+    let tags = region.all_tags();
+    if !tags.is_empty() {
+        lines.push(text!("<aqua>#{}", tags.join(" #")));
+    }
+    if !region.description.is_empty() {
+        lines.push(text!("<gray>{}", region.description));
+    }
+    let hover = (lines.into_iter()).reduce(|all, line| text!("{all}<newline>{line}"));
+    text!("<aqua>{}", shortened(&region.name)).on_hover(hover.expect("it has a name"))
+}
+
+/// One page of a list that `command` shows, each region with whether its player sees it.
+pub fn page(head: Text, command: &str, regions: &[(Region, bool)], page: usize) -> Text {
+    let pages = regions.len().div_ceil(PAGE);
+    let mut lines = text!(
+        "{}<gray>{head} (<white>{}</white>)",
+        prefix(),
+        regions.len()
+    );
+    for (each, visible) in regions.iter().skip((page - 1) * PAGE).take(PAGE) {
+        let color = TextColor::hex(crate::drawing::rgb(each.shown_color()));
+        let (word, hint) = if *visible {
+            ("hide", "Hide it for you")
+        } else {
+            ("show", "Show it to you")
+        };
+        let rule = button(word, hint, format!("/region {word} {}", each.name));
+        let go = button(
+            "tp",
+            "Go to its center, or above",
+            format!("/region tp {}", each.name),
+        );
+        let name = region(each);
+        lines = text!("{lines}<newline>  <{color}>■ </{color}>{name} {rule} {go}");
+    }
+    if pages > 1 {
+        let to = |label: &str, to: usize| {
+            if (1..=pages).contains(&to) && to != page {
+                button(
+                    label,
+                    &format!("Page {to}"),
+                    format!("/region {command} {to}"),
+                )
+            } else {
+                text!("<dark_gray>[{label}]")
+            }
+        };
+        let (first, before) = (to("<<", 1), to("<", page.wrapping_sub(1)));
+        let (after, last) = (to(">", page + 1), to(">>", pages));
+        lines =
+            text!("{lines}<newline>{first} {before} <gray>({page}/{pages})</gray> {after} {last}");
+    }
+    lines
+}
+
+pub fn worktrees(names: &[(String, usize)]) -> Text {
+    if names.is_empty() {
+        return notice(text!("No worktrees in <aqua>{WORLD}"));
+    }
+    let mut lines = text!(
+        "{}<gray>Worktrees (<white>{}</white>)",
+        prefix(),
+        names.len()
+    );
+    for (name, size) in names {
+        let view = button(
+            "view",
+            "See it here, read-only",
+            format!("/worktree view {name}"),
+        );
+        let cells = crate::error::count(*size, "changed cell", "changed cells");
+        let name = text!("<aqua>{name}").on_hover(text!("<gray>{cells}"));
+        lines = text!("{lines}<newline>  {name} {view}");
+    }
+    lines
+}

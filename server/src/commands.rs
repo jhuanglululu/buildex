@@ -1,0 +1,379 @@
+//! What players can type.
+
+use std::sync::Arc;
+
+use simc::commands::arguments::Coordinates;
+use simc::commands::arguments::{
+    block, block_pos, greedy_string, integer, suggest, suggest_into, word,
+};
+use simc::commands::{
+    ArgKey, CommandContext, CommandDispatcher, CommandError, Suggestions, SuggestionsBuilder,
+};
+use simc::data::{Direction, Rotation, Vec3};
+use simc::proto::Registries;
+
+use crate::block::Block;
+use crate::data::DYES;
+use crate::edit::{Command as Edit, Mask};
+use crate::protocol::{Site, Teleport};
+use crate::regions::Target;
+
+/// What a command reads while it is typed.
+#[derive(Clone)]
+pub struct Source {
+    pub at: Vec3,
+    pub rotation: Rotation,
+    pub names: Arc<Names>,
+}
+
+/// The names to suggest.
+pub struct Names {
+    worktrees: Vec<String>,
+    regions: Vec<String>,
+    /// Without the last changes, which can only be shown and hidden.
+    stored: Vec<String>,
+    /// All tags with a `#`.
+    tags: Vec<String>,
+    /// Those that a player can set, with a `#`.
+    manual: Vec<String>,
+}
+
+impl Names {
+    pub fn new(site: &Site) -> Names {
+        let regions = site.regions.list(&site.world);
+        let stored = regions.iter().filter(|region| !region.is_last_change());
+        let hashed = |tags: Vec<String>| {
+            let mut tags: Vec<String> = tags.into_iter().map(|tag| format!("#{tag}")).collect();
+            tags.sort();
+            tags.dedup();
+            tags
+        };
+        Names {
+            worktrees: site.world.worktrees.keys().cloned().collect(),
+            stored: stored.map(|region| region.name.clone()).collect(),
+            tags: hashed(
+                regions
+                    .iter()
+                    .flat_map(|region| region.all_tags())
+                    .collect(),
+            ),
+            manual: hashed(
+                regions
+                    .iter()
+                    .flat_map(|region| region.tags.clone())
+                    .collect(),
+            ),
+            regions: regions.into_iter().map(|region| region.name).collect(),
+        }
+    }
+}
+
+#[derive(Clone)]
+pub enum Command {
+    Edit(Edit),
+    View(String),
+    Leave,
+    Worktrees,
+    Region(Region),
+    /// Go into the region of this name.
+    Enter(String),
+    Teleport(Teleport),
+}
+
+#[derive(Clone)]
+pub enum Region {
+    Put {
+        name: String,
+        tags: Vec<String>,
+        color: Option<String>,
+    },
+    List {
+        tag: Option<String>,
+        page: usize,
+    },
+    Here {
+        page: usize,
+    },
+    Rule {
+        show: bool,
+        target: Target,
+    },
+    Tag {
+        name: String,
+        add: Vec<String>,
+        remove: Vec<String>,
+    },
+    Remove(Target),
+}
+
+pub type Dispatcher = CommandDispatcher<Source, Command>;
+type Context = CommandContext<Source>;
+type Ran = Result<Command, CommandError>;
+
+const POSITION: ArgKey<Coordinates> = ArgKey::new("position");
+const BLOCK: ArgKey<Block> = ArgKey::new("block");
+const FROM: ArgKey<Block> = ArgKey::new("from");
+const COUNT: ArgKey<i32> = ArgKey::new("count");
+const DIRECTION: ArgKey<String> = ArgKey::new("direction");
+const NAME: ArgKey<String> = ArgKey::new("name");
+const REST: ArgKey<String> = ArgKey::new("rest");
+const PAGE: ArgKey<i32> = ArgKey::new("page");
+const DIRECTIONS: [&str; 6] = ["north", "east", "south", "west", "up", "down"];
+
+fn wrong<T>(message: String) -> Result<T, CommandError> {
+    Err(CommandError::custom(message))
+}
+
+/// Suggests for the last word of a text of several.
+fn last_word<I>(builder: SuggestionsBuilder, words: I) -> Suggestions
+where
+    I: IntoIterator,
+    I::Item: AsRef<str>,
+{
+    let before = builder.remaining().rfind(' ').map_or(0, |at| at + 1);
+    // Positions are UTF-16 units.
+    let before = builder.remaining()[..before].encode_utf16().count();
+    let mut builder = builder.create_offset(builder.start() + before);
+    suggest_into(words, &mut builder);
+    builder.build()
+}
+
+fn target(text: &str) -> Target {
+    match text.strip_prefix('#') {
+        Some(tag) => Target::Tag(tag.to_owned()),
+        None if text == "all" => Target::All,
+        None => Target::Name(text.to_owned()),
+    }
+}
+
+fn put(context: &Context) -> Ran {
+    let (mut tags, mut color) = (Vec::new(), None);
+    for word in context.try_get(REST).unwrap_or_default().split_whitespace() {
+        if let Some(tag) = word.strip_prefix('#') {
+            tags.push(tag.to_owned());
+        } else if color.is_none() && DYES.contains(&word) {
+            color = Some(word.to_owned());
+        } else {
+            return wrong(format!("Give #tags and one color, not {word}"));
+        }
+    }
+    let name = context.get(NAME);
+    Ok(Command::Region(Region::Put { name, tags, color }))
+}
+
+fn tag(context: &Context) -> Ran {
+    let (mut add, mut remove) = (Vec::new(), Vec::new());
+    for word in context.get(REST).split_whitespace() {
+        if let Some(tag) = word.strip_prefix('+') {
+            add.push(tag.to_owned());
+        } else if let Some(tag) = word.strip_prefix('-') {
+            remove.push(tag.to_owned());
+        } else {
+            return wrong(format!("Give +tag or -tag, not {word}"));
+        }
+    }
+    let name = context.get(NAME);
+    Ok(Command::Region(Region::Tag { name, add, remove }))
+}
+
+fn list(context: &Context) -> Ran {
+    let text = context.try_get(REST).unwrap_or_default();
+    let mut words = text.split_whitespace().peekable();
+    let tag = words
+        .next_if(|word| word.starts_with('#'))
+        .map(|tag| tag[1..].to_owned());
+    let page = words.next().map_or(Ok(1), str::parse);
+    match (page, words.next()) {
+        (Ok(page), None) if page > 0 => Ok(Command::Region(Region::List { tag, page })),
+        _ => wrong(format!("Give one #tag and a page, not {text}")),
+    }
+}
+
+fn teleport(context: &Context) -> Ran {
+    let text = context.get(REST);
+    let numbers: Vec<Option<f64>> = text
+        .split_whitespace()
+        .map(|word| word.parse().ok())
+        .collect();
+    let (eye, angles) = match numbers[..] {
+        [Some(x), Some(y), Some(z)] => ([x, y, z], [None; 2]),
+        [Some(x), Some(y), Some(z), yaw, pitch] => ([x, y, z], [yaw, pitch]),
+        _ => return wrong("Give x y z and maybe a yaw and a pitch".to_owned()),
+    };
+    if !eye.iter().all(|value| value.abs() < 3e7) {
+        return wrong("That is too far away".to_owned());
+    }
+    let [yaw, pitch] = angles.map(|angle| angle.filter(|angle| angle.is_finite()));
+    Ok(Command::Teleport(Teleport {
+        eye,
+        yaw: yaw.map(|yaw| yaw as f32),
+        pitch: pitch.map(|pitch| pitch.clamp(-90.0, 90.0) as f32),
+    }))
+}
+
+pub fn dispatcher(registries: &Arc<Registries>) -> Dispatcher {
+    let mut commands = Dispatcher::new();
+    edits(&mut commands, registries);
+    let c = &commands;
+
+    let view = c
+        .argument(NAME, word())
+        .suggests(|context, builder| suggest(&context.source().names.worktrees, builder))
+        .executes(|context| Ok(Command::View(context.get(NAME))));
+    let worktree = c
+        .literal("worktree")
+        .then(c.literal("view").then(view))
+        .then(c.literal("leave").executes(|_| Ok(Command::Leave)))
+        .then(c.literal("list").executes(|_| Ok(Command::Worktrees)));
+
+    let stored = || {
+        c.argument(NAME, word())
+            .suggests(|context, builder| suggest(&context.source().names.stored, builder))
+    };
+    let options = c
+        .argument(REST, greedy_string())
+        .suggests(|context, builder| {
+            let tags = context.source().names.manual.iter().map(String::as_str);
+            last_word(builder, tags.chain(DYES))
+        })
+        .executes(put);
+    let filter = c
+        .argument(REST, greedy_string())
+        .suggests(|context, builder| last_word(builder, &context.source().names.tags))
+        .executes(list);
+    let changes = c
+        .argument(REST, greedy_string())
+        .suggests(|context, builder| {
+            let tags = &context.source().names.manual;
+            let signed = |sign: char| tags.iter().map(move |tag| format!("{sign}{}", &tag[1..]));
+            last_word(builder, signed('+').chain(signed('-')))
+        })
+        .executes(tag);
+    let rule = |name: &'static str, show: bool| {
+        let target = c
+            .argument(REST, greedy_string())
+            .suggests(|context, builder| {
+                let names = &context.source().names;
+                let all = std::iter::once("all");
+                let named = names.regions.iter().chain(&names.tags).map(String::as_str);
+                last_word(builder, all.chain(named))
+            })
+            .executes(move |context| {
+                let target = target(context.get(REST).trim());
+                Ok(Command::Region(Region::Rule { show, target }))
+            });
+        c.literal(name).then(target)
+    };
+    let here = |page: usize| Ok(Command::Region(Region::Here { page }));
+    let here_page = c
+        .argument(PAGE, integer(1, i32::MAX))
+        .executes(move |context| here(context.get(PAGE) as usize));
+    let removed = c
+        .argument(REST, greedy_string())
+        .suggests(|context, builder| {
+            let names = &context.source().names;
+            last_word(builder, names.stored.iter().chain(&names.tags))
+        })
+        .executes(|context| {
+            let target = target(context.get(REST).trim());
+            Ok(Command::Region(Region::Remove(target)))
+        });
+    let region = c
+        .literal("region")
+        .then(c.literal("put").then(stored().executes(put).then(options)))
+        .then(c.literal("list").executes(list).then(filter))
+        .then(rule("show", true))
+        .then(rule("hide", false))
+        .then(c.literal("tag").then(stored().then(changes)))
+        .then(c.literal("here").executes(move |_| here(1)).then(here_page))
+        .then(c.literal("remove").then(removed))
+        .then(
+            c.literal("tp")
+                .then(stored().executes(|context| Ok(Command::Enter(context.get(NAME))))),
+        );
+    let to = c
+        .literal("buildex:tp")
+        .then(c.argument(REST, greedy_string()).executes(teleport));
+
+    commands.register(worktree);
+    commands.register(region);
+    commands.register(to);
+    commands
+}
+
+/// The commands typed with two slashes: the client takes one off.
+fn edits(commands: &mut Dispatcher, registries: &Arc<Registries>) {
+    let c = &*commands;
+    let corner = |name: &'static str, second: bool| {
+        let run = move |context: &Context| {
+            let Source { at, rotation, .. } = *context.source();
+            let position = context.try_get(POSITION);
+            let at = position.map(|position| position.block_pos(at, rotation));
+            Ok(Command::Edit(Edit::Corner { second, at }))
+        };
+        c.literal(name)
+            .executes(run)
+            .then(c.argument(POSITION, block_pos()).executes(run))
+    };
+    let to_block = || c.argument(BLOCK, block::<Block>(registries.clone()));
+    let set = to_block().executes(|context| Ok(Command::Edit(Edit::Set(context.get(BLOCK)))));
+    let replace = c
+        .argument(FROM, block::<Block>(registries.clone()))
+        .then(to_block().executes(|context| {
+            let from = context.get(FROM);
+            let named = context.nodes()[1]
+                .range()
+                .get(context.input())
+                .contains('[');
+            let mask = if named {
+                Mask::State(from)
+            } else {
+                Mask::Kind(from.state.block())
+            };
+            Ok(Command::Edit(Edit::Replace(mask, context.get(BLOCK))))
+        }));
+    let stack = |context: &Context| {
+        let direction = match context.try_get(DIRECTION) {
+            None => None,
+            Some(name) => match Direction::from_name(&name) {
+                None => return wrong(format!("No direction {name}")),
+                found => found,
+            },
+        };
+        let count = context.try_get(COUNT).unwrap_or(1);
+        Ok(Command::Edit(Edit::Stack { count, direction }))
+    };
+    let direction = c
+        .argument(DIRECTION, word())
+        .suggests(|_, builder| suggest(DIRECTIONS, builder))
+        .executes(stack);
+    let count = c
+        .argument(COUNT, integer(1, 1000))
+        .executes(stack)
+        .then(direction);
+    let mut all = vec![
+        corner("/pos1", false),
+        corner("/pos2", true),
+        c.literal("/set").then(set),
+        c.literal("/replace").then(replace),
+        c.literal("/stack").executes(stack).then(count),
+    ];
+    let simple = [
+        ("/copy", Edit::Copy),
+        ("/paste", Edit::Paste),
+        ("/undo", Edit::Undo),
+        ("/redo", Edit::Redo),
+        ("/preview", Edit::TogglePreview),
+        ("/apply", Edit::Apply),
+        ("/cancel", Edit::Cancel),
+    ];
+    for (name, edit) in simple {
+        all.push(
+            c.literal(name)
+                .executes(move |_| Ok(Command::Edit(edit.clone()))),
+        );
+    }
+    for command in all {
+        commands.register(command);
+    }
+}
