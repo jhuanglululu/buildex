@@ -44,11 +44,21 @@ final class WorktreeWorld implements WorldAccess {
         this.worktree = worktree;
     }
 
-    @Override public String name() { return main.name(); }
-    @Override public int minY() { return main.minY(); }
-    @Override public int maxY() { return main.maxY(); }
+    @Override
+    public String name() {
+        return main.name();
+    }
+    @Override
+    public int minY() {
+        return main.minY();
+    }
+    @Override
+    public int maxY() {
+        return main.maxY();
+    }
 
-    @Override public List<SectionContent> readSections(List<SectionPos> at) {
+    @Override
+    public List<SectionContent> readSections(List<SectionPos> at) {
         return apply(at, main.readSections(at));
     }
 
@@ -57,11 +67,13 @@ final class WorktreeWorld implements WorldAccess {
      * keeps none of the mobs, which stand where {@code main}'s blocks let them, and none whose
      * cells (bounding box and what holds it up) the worktree changed.
      */
-    @Override public Captured capture(List<SectionPos> at, int[] box) {
+    @Override
+    public Captured capture(List<SectionPos> at, int[] box) {
         Captured captured = main.capture(at, box);
         List<CapturedEntity> entities = new ArrayList<>();
         for (CapturedEntity entity : captured.entities()) {
-            if (!entity.mob() && !changed(entity.cells())) entities.add(entity);
+            if (!entity.mob() && !changed(entity.cells()))
+                entities.add(entity);
         }
         return new Captured(apply(at, captured.sections()), entities);
     }
@@ -74,21 +86,31 @@ final class WorktreeWorld implements WorldAccess {
         Overlay overlay = worktree.overlay();
         if (cells.volume() > CELLS_LOOKED_UP) {
             // An entity with a very large box, such as a display; its cells are too many to look up one by one.
-            return overlay.entries().stream().anyMatch(entry -> cells.contains(entry.x(), entry.y(), entry.z()));
+            return overlay
+                .entries()
+                .stream()
+                .anyMatch(entry -> cells.contains(entry.x(), entry.y(), entry.z()));
         }
         for (int x = cells.x1(); x <= cells.x2(); x++) {
             for (int y = cells.y1(); y <= cells.y2(); y++) {
                 for (int z = cells.z1(); z <= cells.z2(); z++) {
-                    if (overlay.get(x, y, z) != null) return true;
+                    if (overlay.get(x, y, z) != null)
+                        return true;
                 }
             }
         }
         return false;
     }
 
-    @Override public StateLight light(String state) { return main.light(state); }
+    @Override
+    public StateLight light(String state) {
+        return main.light(state);
+    }
 
-    @Override public List<JsonObject> shown(List<Block> blocks) { return main.shown(blocks); }
+    @Override
+    public List<JsonObject> shown(List<Block> blocks) {
+        return main.shown(blocks);
+    }
 
     /**
      * {@code sections} with the overlay over them. An entry's cell shows the data {@code main}
@@ -99,26 +121,38 @@ final class WorktreeWorld implements WorldAccess {
         List<Map<Integer, Entry>> entries = new ArrayList<>(at.size());
         List<Block> blocks = new ArrayList<>();
         for (SectionPos position : at) {
-            Map<Integer, Entry> section = worktree.overlay().section(position.x(), position.y(), position.z());
+            Map<Integer, Entry> section =
+                worktree.overlay().section(position.x(), position.y(), position.z());
             entries.add(section);
-            for (Entry entry : section.values()) blocks.add(entry.block());
+            for (Entry entry : section.values())
+                blocks.add(entry.block());
         }
-        Iterator<JsonObject> shown = blocks.isEmpty() ? Collections.emptyIterator() : main.shown(blocks).iterator();
+        Iterator<JsonObject> shown =
+            blocks.isEmpty() ? Collections.emptyIterator() : main.shown(blocks).iterator();
         List<SectionContent> result = new ArrayList<>(sections.size());
-        for (int i = 0; i < at.size(); i++) result.add(apply(sections.get(i), entries.get(i), shown));
+        for (int i = 0; i < at.size(); i++)
+            result.add(apply(sections.get(i), entries.get(i), shown));
         return result;
     }
 
     /** {@code section} with {@code entries} over it, taking each entry's data from {@code shown} in turn. */
-    private static SectionContent apply(SectionContent section, Map<Integer, Entry> entries, Iterator<JsonObject> shown) {
-        if (entries.isEmpty()) return section;
+    private static SectionContent apply(
+        SectionContent section,
+        Map<Integer, Entry> entries,
+        Iterator<JsonObject> shown
+    ) {
+        if (entries.isEmpty())
+            return section;
         List<String> states = new ArrayList<>(section.states());
         Map<String, Integer> index = new HashMap<>();
-        for (int i = 0; i < states.size(); i++) index.putIfAbsent(states.get(i), i);
+        for (int i = 0; i < states.size(); i++)
+            index.putIfAbsent(states.get(i), i);
         int[] cells = new int[SectionContent.CELLS];
-        for (int i = 0; i < cells.length; i++) cells[i] = section.cell(i);
+        for (int i = 0; i < cells.length; i++)
+            cells[i] = section.cell(i);
         int[] biomes = new int[SectionContent.QUARTS];
-        for (int i = 0; i < biomes.length; i++) biomes[i] = section.biome(i);
+        for (int i = 0; i < biomes.length; i++)
+            biomes[i] = section.biome(i);
         TreeMap<Integer, JsonElement> data = new TreeMap<>(section.data());
         for (Map.Entry<Integer, Entry> each : entries.entrySet()) {
             Block block = each.getValue().block();
@@ -128,25 +162,34 @@ final class WorktreeWorld implements WorldAccess {
             });
             data.remove(each.getKey());
             JsonObject value = shown.next();
-            if (value != null) data.put(each.getKey(), value);
+            if (value != null)
+                data.put(each.getKey(), value);
         }
         return new SectionContent(states, cells, section.biomeNames(), biomes, data);
     }
 
-    @Override public Prepared prepare(Write write) { return main.prepare(write); }
+    @Override
+    public Prepared prepare(Write write) {
+        return main.prepare(write);
+    }
 
     /**
      * Checks {@code reads} against what the worktree shows, then sets an entry for every cell
      * whose block differs from what it shows. A new entry's base is the block {@code main} holds.
      * When any entry changes, the worktree is no longer merged.
      */
-    @Override public List<Change> write(Write write) {
+    @Override
+    public List<Change> write(Write write) {
         Prepared prepared = main.prepare(write);
         CellList cells = write.cells(), reads = write.reads();
         Overlay overlay = worktree.overlay();
         Map<Long, Block> fromMain = mainBlocks(List.of(cells, reads));
         for (int i = 0; i < reads.size(); i++) {
-            if (!shown(overlay, fromMain, reads.x(i), reads.y(i), reads.z(i)).state().equals(prepared.states().get(reads.state(i)))) {
+            if (
+                !shown(overlay, fromMain, reads.x(i), reads.y(i), reads.z(i))
+                    .state()
+                    .equals(prepared.states().get(reads.state(i)))
+            ) {
                 throw WriteErrors.worldChanged(reads.position(i));
             }
         }
@@ -157,13 +200,15 @@ final class WorktreeWorld implements WorldAccess {
             Entry old = overlay.get(x, y, z);
             Block shown = old != null ? old.block() : fromMain.get(key(x, y, z));
             Block next = prepared.cells().get(i);
-            if (MainBlocks.matches(shown, next)) continue;
+            if (MainBlocks.matches(shown, next))
+                continue;
             Entry entry = new Entry(next, old != null ? old.base() : shown);
             edits.add(new Overlay.Edit(x, y, z, entry));
             changes.add(new Change(x, y, z, shown.state(), next.state(), side(old), side(entry)));
         }
         // Cleared before the overlay changes, so a failure afterwards can leave it cleared but never wrongly set.
-        if (!edits.isEmpty()) worktree.changed();
+        if (!edits.isEmpty())
+            worktree.changed();
         overlay.apply(edits);
         return changes;
     }
@@ -173,7 +218,8 @@ final class WorktreeWorld implements WorldAccess {
      * redo writes an overlay, so every cell still holds what its checkpoint left. Every result is
      * {@code RESTORED}, with the side it replaced.
      */
-    @Override public List<Restore.Result> restore(List<Restore.Move> moves, boolean keep) {
+    @Override
+    public List<Restore.Result> restore(List<Restore.Move> moves, boolean keep) {
         Overlay overlay = worktree.overlay();
         List<Overlay.Edit> edits = new ArrayList<>(moves.size());
         List<Restore.Result> results = new ArrayList<>(moves.size());
@@ -197,7 +243,8 @@ final class WorktreeWorld implements WorldAccess {
         MainBlocks wanted = new MainBlocks();
         for (CellList list : lists) {
             for (int i = 0; i < list.size(); i++) {
-                if (overlay.get(list.x(i), list.y(i), list.z(i)) == null) wanted.add(list.x(i), list.y(i), list.z(i));
+                if (overlay.get(list.x(i), list.y(i), list.z(i)) == null)
+                    wanted.add(list.x(i), list.y(i), list.z(i));
             }
         }
         return wanted.read(main);
@@ -222,14 +269,23 @@ final class WorktreeWorld implements WorldAccess {
 
     /** The entry a change side holds, or null for none. */
     static Entry entry(byte[] side) {
-        if (side == null) throw new ProtocolError("history_damaged", "A worktree checkpoint has no overlay data; it cannot be undone.");
+        if (side == null)
+            throw new ProtocolError(
+                "history_damaged",
+                "A worktree checkpoint has no overlay data; it cannot be undone."
+            );
         try {
             DataInputStream in = new DataInputStream(new ByteArrayInputStream(side));
             return in.readByte() == 0 ? null : Entry.read(in);
         } catch (IOException damaged) {
-            throw new ProtocolError("history_damaged", "A worktree checkpoint's overlay data cannot be read; it cannot be undone.");
+            throw new ProtocolError(
+                "history_damaged",
+                "A worktree checkpoint's overlay data cannot be read; it cannot be undone."
+            );
         }
     }
 
-    private static long key(int x, int y, int z) { return MainBlocks.key(x, y, z); }
+    private static long key(int x, int y, int z) {
+        return MainBlocks.key(x, y, z);
+    }
 }

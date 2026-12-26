@@ -55,7 +55,9 @@ final class OverlayFiles {
         this.journal = folder.resolve("overlay.log");
     }
 
-    Path folder() { return folder; }
+    Path folder() {
+        return folder;
+    }
 
     /**
      * The saved overlay as edits to apply in order to an empty one. Throws when the snapshot is
@@ -66,26 +68,53 @@ final class OverlayFiles {
         if (Files.exists(snapshot)) {
             byte[] bytes = Files.readAllBytes(snapshot);
             snapshotSize = bytes.length;
-            if (bytes.length < 44 || !Arrays.equals(Arrays.copyOf(bytes, 4), SNAPSHOT_MAGIC)
-                    || !Arrays.equals(sha256(bytes, 0, bytes.length - 32), Arrays.copyOfRange(bytes, bytes.length - 32, bytes.length))) {
+            if (
+                bytes.length < 44
+                || !Arrays.equals(Arrays.copyOf(bytes, 4), SNAPSHOT_MAGIC)
+                || !Arrays.equals(
+                    sha256(bytes, 0, bytes.length - 32),
+                    Arrays.copyOfRange(bytes, bytes.length - 32, bytes.length)
+                )
+            ) {
                 throw new IOException("the overlay snapshot " + snapshot + " is damaged");
             }
-            InflaterInputStream body = new InflaterInputStream(new ByteArrayInputStream(bytes, 12, bytes.length - 44), new Inflater(), 1 << 16);
+            InflaterInputStream body = new InflaterInputStream(
+                new ByteArrayInputStream(bytes, 12, bytes.length - 44),
+                new Inflater(),
+                1 << 16
+            );
             try (DataInputStream in = new DataInputStream(new BufferedInputStream(body, 1 << 16))) {
                 int count = in.readInt();
-                for (int i = 0; i < count; i++) edits.add(new Overlay.Edit(in.readInt(), in.readInt(), in.readInt(), Entry.read(in)));
+                for (int i = 0; i < count; i++)
+                    edits.add(new Overlay.Edit(
+                        in.readInt(),
+                        in.readInt(),
+                        in.readInt(),
+                        Entry.read(in)
+                    ));
             }
         }
         Files.deleteIfExists(folder.resolve("overlay.bxo.tmp"));
-        if (!Files.exists(journal)) return edits;
+        if (!Files.exists(journal))
+            return edits;
         byte[] bytes = Files.readAllBytes(journal);
         long good = JOURNAL_MAGIC.length;
-        if (bytes.length >= JOURNAL_MAGIC.length && Arrays.equals(Arrays.copyOf(bytes, 4), JOURNAL_MAGIC)) {
+        if (
+            bytes.length >= JOURNAL_MAGIC.length
+            && Arrays.equals(Arrays.copyOf(bytes, 4), JOURNAL_MAGIC)
+        ) {
             int at = JOURNAL_MAGIC.length;
             while (bytes.length - at >= 4) {
                 int length = ByteBuffer.wrap(bytes, at, 4).getInt();
-                if (length < 4 || (long) at + 4 + length + 32 > bytes.length) break;
-                if (!Arrays.equals(sha256(bytes, at + 4, length), Arrays.copyOfRange(bytes, at + 4 + length, at + 4 + length + 32))) break;
+                if (length < 4 || (long) at + 4 + length + 32 > bytes.length)
+                    break;
+                if (
+                    !Arrays.equals(
+                        sha256(bytes, at + 4, length),
+                        Arrays.copyOfRange(bytes, at + 4 + length, at + 4 + length + 32)
+                    )
+                )
+                    break;
                 edits.addAll(decode(bytes, at + 4, length));
                 at += 4 + length + 32;
                 good = at;
@@ -94,7 +123,10 @@ final class OverlayFiles {
         if (good != bytes.length) {
             // A record cut short by a crash, or a journal created but never written.
             try (FileChannel channel = FileChannel.open(journal, StandardOpenOption.WRITE)) {
-                if (bytes.length < JOURNAL_MAGIC.length || !Arrays.equals(Arrays.copyOf(bytes, 4), JOURNAL_MAGIC)) {
+                if (
+                    bytes.length < JOURNAL_MAGIC.length
+                    || !Arrays.equals(Arrays.copyOf(bytes, 4), JOURNAL_MAGIC)
+                ) {
                     channel.truncate(0);
                     channel.write(ByteBuffer.wrap(JOURNAL_MAGIC), 0);
                 } else {
@@ -107,7 +139,11 @@ final class OverlayFiles {
         return edits;
     }
 
-    private static List<Overlay.Edit> decode(byte[] bytes, int from, int length) throws IOException {
+    private static List<Overlay.Edit> decode(
+        byte[] bytes,
+        int from,
+        int length
+    ) throws IOException {
         DataInputStream in = new DataInputStream(new ByteArrayInputStream(bytes, from, length));
         int count = in.readInt();
         List<Overlay.Edit> edits = new ArrayList<>(count);
@@ -136,7 +172,10 @@ final class OverlayFiles {
         }
         byte[] bytes = payload.toByteArray();
         Files.createDirectories(folder);
-        try (FileChannel channel = FileChannel.open(journal, StandardOpenOption.CREATE, StandardOpenOption.WRITE)) {
+        try (
+            FileChannel channel =
+                FileChannel.open(journal, StandardOpenOption.CREATE, StandardOpenOption.WRITE)
+        ) {
             long size = channel.size();
             if (size < JOURNAL_MAGIC.length) {
                 channel.truncate(0);
@@ -150,19 +189,28 @@ final class OverlayFiles {
             ByteBuffer record = ByteBuffer.allocate(4 + bytes.length + 32);
             record.putInt(bytes.length).put(bytes).put(sha256(bytes, 0, bytes.length)).flip();
             long at = size;
-            while (record.hasRemaining()) at += channel.write(record, at);
+            while (record.hasRemaining())
+                at += channel.write(record, at);
             channel.force(true);
             journalSize = at;
         }
         DiskHistory.syncFolder(folder);
     }
 
-    boolean wantsCompaction() { return journalSize > Math.max(MIN_COMPACTION, snapshotSize); }
+    boolean wantsCompaction() {
+        return journalSize > Math.max(MIN_COMPACTION, snapshotSize);
+    }
 
     /** Writes {@code entries} as the new snapshot, then empties the journal. */
     void compact(List<Overlay.Located> entries) throws IOException {
         ByteArrayOutputStream body = new ByteArrayOutputStream();
-        try (DataOutputStream out = new DataOutputStream(new DeflaterOutputStream(body, new Deflater(Deflater.BEST_SPEED), 1 << 16))) {
+        try (
+            DataOutputStream out = new DataOutputStream(new DeflaterOutputStream(
+                body,
+                new Deflater(Deflater.BEST_SPEED),
+                1 << 16
+            ))
+        ) {
             out.writeInt(entries.size());
             for (Overlay.Located entry : entries) {
                 out.writeInt(entry.x());
@@ -181,7 +229,10 @@ final class OverlayFiles {
         bytes = file.toByteArray();
         DiskHistory.writeAtomically(snapshot, bytes);
         snapshotSize = bytes.length;
-        try (FileChannel channel = FileChannel.open(journal, StandardOpenOption.CREATE, StandardOpenOption.WRITE)) {
+        try (
+            FileChannel channel =
+                FileChannel.open(journal, StandardOpenOption.CREATE, StandardOpenOption.WRITE)
+        ) {
             channel.truncate(0);
             channel.write(ByteBuffer.wrap(JOURNAL_MAGIC), 0);
             channel.force(true);

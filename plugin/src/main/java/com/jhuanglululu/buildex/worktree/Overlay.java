@@ -29,23 +29,28 @@ public final class Overlay {
     private final Map<String, String> names = new HashMap<>();
     private int size;
     /** Told every applied change, in order, while the overlay is locked; it must return quickly. */
-    private volatile Consumer<List<Edit>> applied = edits -> { };
+    private volatile Consumer<List<Edit>> applied = edits -> {};
 
     /** {@code files} is null for an overlay kept only in memory. */
     Overlay(OverlayFiles files, List<Edit> saved, BiConsumer<String, Throwable> warn) {
         this.files = files;
         this.warn = warn;
-        for (Edit edit : saved) put(edit);
+        for (Edit edit : saved)
+            put(edit);
     }
 
     static long sectionKey(int sx, int sy, int sz) {
         return ((long) (sx + (1 << 21)) << 31) | ((long) (sz + (1 << 21)) << 9) | (sy + 256L);
     }
 
-    private static int cellIndex(int x, int y, int z) { return (y & 15) << 8 | (z & 15) << 4 | (x & 15); }
+    private static int cellIndex(int x, int y, int z) {
+        return (y & 15) << 8 | (z & 15) << 4 | (x & 15);
+    }
 
     /** {@code listener} is told the edits of every later {@link #apply}, after they are applied. */
-    void onApply(Consumer<List<Edit>> listener) { applied = listener; }
+    void onApply(Consumer<List<Edit>> listener) {
+        applied = listener;
+    }
 
     public synchronized Entry get(int x, int y, int z) {
         Map<Integer, Entry> section = sections.get(sectionKey(x >> 4, y >> 4, z >> 4));
@@ -58,15 +63,29 @@ public final class Overlay {
         return section == null ? Map.of() : new HashMap<>(section);
     }
 
-    public synchronized int size() { return size; }
+    public synchronized int size() {
+        return size;
+    }
 
     /** The box around every entry, or null when there are none. */
     public synchronized List<Integer> box() {
-        if (size == 0) return null;
-        int[] box = {Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE};
+        if (size == 0)
+            return null;
+        int[] box = {
+            Integer.MAX_VALUE,
+            Integer.MAX_VALUE,
+            Integer.MAX_VALUE,
+            Integer.MIN_VALUE,
+            Integer.MIN_VALUE,
+            Integer.MIN_VALUE,
+        };
         each((x, y, z, entry) -> {
-            box[0] = Math.min(box[0], x); box[1] = Math.min(box[1], y); box[2] = Math.min(box[2], z);
-            box[3] = Math.max(box[3], x); box[4] = Math.max(box[4], y); box[5] = Math.max(box[5], z);
+            box[0] = Math.min(box[0], x);
+            box[1] = Math.min(box[1], y);
+            box[2] = Math.min(box[2], z);
+            box[3] = Math.max(box[3], x);
+            box[4] = Math.max(box[4], y);
+            box[5] = Math.max(box[5], z);
         });
         return List.of(box[0], box[1], box[2], box[3], box[4], box[5]);
     }
@@ -78,15 +97,24 @@ public final class Overlay {
         return all;
     }
 
-    private interface Visitor { void visit(int x, int y, int z, Entry entry); }
+    private interface Visitor {
+        void visit(int x, int y, int z, Entry entry);
+    }
 
     private void each(Visitor visitor) {
         for (Map.Entry<Long, Map<Integer, Entry>> section : sections.entrySet()) {
             long key = section.getKey();
-            int sx = (int) (key >>> 31) - (1 << 21), sz = (int) ((key >>> 9) & ((1 << 22) - 1)) - (1 << 21), sy = (int) (key & 511) - 256;
+            int sx = (int) (key >>> 31) - (1 << 21),
+                sz = (int) ((key >>> 9) & ((1 << 22) - 1)) - (1 << 21),
+                sy = (int) (key & 511) - 256;
             for (Map.Entry<Integer, Entry> cell : section.getValue().entrySet()) {
                 int index = cell.getKey();
-                visitor.visit(sx * 16 + (index & 15), sy * 16 + (index >> 8), sz * 16 + ((index >> 4) & 15), cell.getValue());
+                visitor.visit(
+                    sx * 16 + (index & 15),
+                    sy * 16 + (index >> 8),
+                    sz * 16 + ((index >> 4) & 15),
+                    cell.getValue()
+                );
             }
         }
     }
@@ -96,16 +124,21 @@ public final class Overlay {
      * and the error says so.
      */
     public synchronized void apply(List<Edit> edits) {
-        if (edits.isEmpty()) return;
+        if (edits.isEmpty())
+            return;
         if (files != null) {
             try {
                 files.append(edits);
             } catch (IOException failure) {
                 warn.accept("Could not save a worktree change to " + files.folder(), failure);
-                throw new ProtocolError("write_failed", "The worktree's change could not be saved; nothing was changed. See the server log.");
+                throw new ProtocolError(
+                    "write_failed",
+                    "The worktree's change could not be saved; nothing was changed. See the server log."
+                );
             }
         }
-        for (Edit edit : edits) put(edit);
+        for (Edit edit : edits)
+            put(edit);
         applied.accept(List.copyOf(edits));
         if (files != null && files.wantsCompaction()) {
             try {
@@ -124,15 +157,21 @@ public final class Overlay {
             Map<Integer, Entry> section = sections.get(key);
             if (section != null && section.remove(index) != null) {
                 size--;
-                if (section.isEmpty()) sections.remove(key);
+                if (section.isEmpty())
+                    sections.remove(key);
             }
             return;
         }
         Entry entry = edit.entry();
-        Entry shared = new Entry(new Block(name(entry.block().state()), entry.block().data()),
-                new Block(name(entry.base().state()), entry.base().data()));
-        if (sections.computeIfAbsent(key, k -> new HashMap<>()).put(index, shared) == null) size++;
+        Entry shared = new Entry(
+            new Block(name(entry.block().state()), entry.block().data()),
+            new Block(name(entry.base().state()), entry.base().data())
+        );
+        if (sections.computeIfAbsent(key, k -> new HashMap<>()).put(index, shared) == null)
+            size++;
     }
 
-    private String name(String state) { return names.computeIfAbsent(state, s -> s); }
+    private String name(String state) {
+        return names.computeIfAbsent(state, s -> s);
+    }
 }

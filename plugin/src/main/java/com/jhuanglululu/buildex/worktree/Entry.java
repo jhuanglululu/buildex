@@ -41,9 +41,11 @@ public record Entry(Block block, Block base) {
 
     private static JsonObject data(DataInputStream in) throws IOException {
         int length = in.readInt();
-        if (length < 0) return null;
+        if (length < 0)
+            return null;
         byte[] bytes = in.readNBytes(length);
-        if (bytes.length != length) throw new IOException("truncated data");
+        if (bytes.length != length)
+            throw new IOException("truncated data");
         return JsonParser.parseString(new String(bytes, StandardCharsets.UTF_8)).getAsJsonObject();
     }
 }
