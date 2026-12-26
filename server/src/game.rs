@@ -11,7 +11,7 @@ use simc::commands::StringReader;
 use simc::data::{Aabb, EntityId};
 use simc::entity::{EntityIds, EntityTracker, show_avatars};
 use simc::prelude::*;
-use simc::proto::{DUPLICATE_LOGIN, NetworkTags, Text};
+use simc::proto::{DUPLICATE_LOGIN, GameProfile, NetworkTags, Text};
 use simc::sync::{ChunkChange, change_packets};
 use simc::tokio::Logins;
 use simc::world::{BlockBounds, ChangeLog, Patch};
@@ -38,11 +38,25 @@ pub struct Game {
     pub setting: Setting,
     pub commands: Dispatcher,
     pub writer: Writer,
+    guests: Guests,
     ids: EntityIds,
     tracker: EntityTracker<Uuid>,
     drawing: Drawing,
     /// Whether something to save changed since the last save.
     unsaved: bool,
+}
+
+/// Who may join: names or UUIDs, or anybody when there are none. Whoever joins can change everything.
+pub struct Guests(pub Vec<String>);
+
+impl Guests {
+    fn allow(&self, profile: &GameProfile) -> bool {
+        let id = profile.id.to_string();
+        let is_player = |guest: &String| {
+            guest.eq_ignore_ascii_case(&profile.name) || guest.eq_ignore_ascii_case(&id)
+        };
+        self.0.is_empty() || self.0.iter().any(is_player)
+    }
 }
 
 /// Everybody who plays.
@@ -144,6 +158,7 @@ impl Game {
         setting: Setting,
         commands: Dispatcher,
         writer: Writer,
+        guests: Guests,
     ) -> Game {
         Game {
             site,
@@ -154,6 +169,7 @@ impl Game {
             setting,
             commands,
             writer,
+            guests,
             ids: EntityIds::new(),
             tracker: EntityTracker::new(),
             drawing: Drawing::default(),
@@ -215,8 +231,14 @@ impl Game {
         for failure in update.failures {
             eprintln!("A login failed: {failure}");
         }
-        for joined in update.joined {
+        for mut joined in update.joined {
             let id = joined.profile.id;
+            if !self.guests.allow(&joined.profile) {
+                println!("{} ({id}) is not allowed to join", joined.profile.name);
+                // The connection ends either way.
+                let _ = (joined.conn).disconnect("You are not on this server's list.");
+                continue;
+            }
             let joined =
                 Player::join(joined, self.ids.next(), &self.setting).and_then(|mut player| {
                     let source = typed(&player, Arc::new(Names::new(&self.site)));

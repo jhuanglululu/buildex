@@ -16,7 +16,8 @@ buildex connect --url ws://127.0.0.1:25570/buildex --world world
 | Argument | |
 |---|---|
 | `--port PORT` | Port for players, 25565 by default. |
-| `--public` | Let other computers join. Without it only this one can. |
+| `--public` | Let other computers join. Without it only this one can. Needs `--allow`. |
+| `--allow PLAYER` | Let only this player join, by name or UUID. Give it once for each. Whoever joins can change everything. |
 | `--offline` | Don't check players with Mojang. Only without `--public`. |
 | `--protocol-port PORT` | Port for the CLI, 25570 by default, as the plugin's. |
 | `--data FOLDER` | Where the world is, `run` by default. |

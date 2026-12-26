@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use buildex_server::commands::dispatcher;
-use buildex_server::game::Game;
+use buildex_server::game::{Game, Guests};
 use buildex_server::player::Setting;
 use buildex_server::protocol::Site;
 use buildex_server::regions::Annotations;
@@ -24,6 +24,8 @@ struct Arguments {
     online_mode: bool,
     /// Whether other computers can join.
     public: bool,
+    /// Who may join. Everybody when nobody is named.
+    guests: Vec<String>,
     port: u16,
     protocol_port: u16,
     data: PathBuf,
@@ -34,6 +36,7 @@ impl Arguments {
         let mut arguments = Arguments {
             online_mode: true,
             public: false,
+            guests: Vec::new(),
             port: 25565,
             protocol_port: 25570,
             data: "run".into(),
@@ -48,6 +51,7 @@ impl Arguments {
             match word.as_str() {
                 "--offline" => arguments.online_mode = false,
                 "--public" => arguments.public = true,
+                "--allow" => arguments.guests.push(value()?),
                 "--port" => arguments.port = port(value()?)?,
                 "--protocol-port" => arguments.protocol_port = port(value()?)?,
                 "--data" => arguments.data = value()?.into(),
@@ -57,6 +61,10 @@ impl Arguments {
         if arguments.public && !arguments.online_mode {
             // Players who aren't checked can call themselves anything.
             return Err("--public and --offline don't go together".into());
+        }
+        if arguments.public && arguments.guests.is_empty() {
+            // Whoever joins can change the whole world.
+            return Err("--public needs an --allow PLAYER for each player who may join".into());
         }
         Ok(arguments)
     }
@@ -101,7 +109,14 @@ fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
     println!("Players: {}", logins.server().local_addr());
     println!("Buildex: ws://{protocol}/buildex");
 
-    let mut game = Game::new(site, rules, setting, commands, Writer::new(saves));
+    let mut game = Game::new(
+        site,
+        rules,
+        setting,
+        commands,
+        Writer::new(saves),
+        Guests(arguments.guests),
+    );
     game.run(&mut logins, &tags, &calls, || shutdown.requested());
 
     let Game {
