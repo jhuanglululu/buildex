@@ -381,7 +381,11 @@ public final class RegionCommand {
                     own == null
                         ? null
                         : new RegionMessages.Buttons(own.shows(region), audience -> {
-                            if (audience instanceof Player clicker)
+                            // The line outlives the permission it was sent with.
+                            if (
+                                audience instanceof Player clicker
+                                && clicker.hasPermission(PERMISSION)
+                            )
                                 teleporter.teleportInto(clicker, worldName, region.box());
                         })
                 );

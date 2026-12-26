@@ -36,8 +36,8 @@ public interface Players {
 
     /**
      * Adds a rule to show or hide each of {@code targets}, in that order, to the region rules of
-     * every player in {@code world}, spectators and vanished ones too, and returns their names
-     * in name order.
+     * every player in {@code world}, spectators and vanished ones too, and returns the names of
+     * those {@link #players} lists, in name order.
      */
     List<String> rule(String world, boolean show, List<RegionTarget> targets) throws ProtocolError;
 }

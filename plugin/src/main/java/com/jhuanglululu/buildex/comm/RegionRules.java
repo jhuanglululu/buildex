@@ -2,6 +2,7 @@ package com.jhuanglululu.buildex.comm;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -29,25 +30,24 @@ public final class RegionRules {
 
     /** These rules and a new last one, which replaces the earlier rule for the same target; one for all replaces every rule. */
     public RegionRules with(boolean show, RegionTarget target) {
-        List<Rule> next = new ArrayList<>();
-        if (target.kind() != RegionTarget.Kind.ALL) {
-            for (Rule rule : rules)
-                if (!rule.target().equals(target))
-                    next.add(rule);
-        }
-        next.add(new Rule(show, target));
-        return new RegionRules(List.copyOf(next.subList(
-            Math.max(0, next.size() - MAX),
-            next.size()
-        )));
+        return with(show, List.of(target));
     }
 
     /** As {@link #with(boolean, RegionTarget)} for each target in turn. */
     public RegionRules with(boolean show, List<RegionTarget> targets) {
-        RegionRules next = this;
-        for (RegionTarget target : targets)
-            next = next.with(show, target);
-        return next;
+        Map<RegionTarget, Rule> next = new LinkedHashMap<>();
+        for (Rule rule : rules)
+            next.put(rule.target(), rule);
+        for (RegionTarget target : targets) {
+            if (target.kind() == RegionTarget.Kind.ALL)
+                next.clear();
+            // Removed first, so that the new rule goes last.
+            next.remove(target);
+            next.put(target, new Rule(show, target));
+        }
+        return new RegionRules(
+            next.values().stream().skip(Math.max(0, next.size() - MAX)).toList()
+        );
     }
 
     /** Whether the player sees {@code region}. */

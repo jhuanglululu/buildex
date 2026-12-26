@@ -200,6 +200,18 @@ final class CommunicationOps {
                 "params." + (names ? "names" : "tags") + " must be a list of at least one string."
             );
         }
+        if (values.size() > Regions.MAX_PER_WORLD) {
+            throw new ProtocolError(
+                "limit_exceeded",
+                "params."
+                    + (names ? "names" : "tags")
+                    + " has "
+                    + values.size()
+                    + " entries; give at most "
+                    + Regions.MAX_PER_WORLD
+                    + "."
+            );
+        }
         return values.stream().map(names ? RegionTarget::name : RegionTarget::tag).toList();
     }
 

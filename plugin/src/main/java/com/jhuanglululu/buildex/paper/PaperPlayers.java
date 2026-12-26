@@ -151,7 +151,8 @@ public final class PaperPlayers implements Players {
             List<String> names = new ArrayList<>();
             for (Player player : world(worldName).getPlayers()) {
                 rules.set(player, rules.of(player).with(show, targets));
-                names.add(player.getName());
+                if (!RenderEntityData.hidden(player))
+                    names.add(player.getName());
             }
             names.sort(String.CASE_INSENSITIVE_ORDER);
             return names;
