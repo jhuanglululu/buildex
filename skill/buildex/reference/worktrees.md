@@ -40,5 +40,6 @@ To combine two worktrees, check `conflicts A B`, make one yield to the other whe
 `buildex worktree merge NAME` writes the worktree to `main` as one checkpoint of kind `merge`: `main cp-8  merged roof-a  placed 8`. With any conflict against `main` it writes nothing, lists the conflicts and exits 1.
 
 - Undoing the merge checkpoint on `main` un-merges it.
+- To change something after a merge, use a new worktree. A merged worktree keeps the bases from before the merge, so when it changes a merged cell again, the next merge reports a conflict with its own earlier blocks.
 - A merged worktree is kept, and `worktree list` shows `merged at main cp-N` until that merge is undone or the worktree gets a new checkpoint.
 - `buildex worktree remove NAME...` deletes worktrees and their history. `--merged` picks every worktree that is merged or has no cells. A worktree with cells that is not merged needs `--force`. If any target is unknown or needs `--force`, nothing is removed.

@@ -40,6 +40,7 @@ You build by writing a Python script that imports `buildex`, running it with `bu
 - Capture a tight box: the build, one block of ground below, a little margin. Views are fitted to the capture box including its air, so a loose box makes the build small.
 - Take several views: `iso-ne,iso-sw` show all four sides between them, `top` shows the plan, and `north`/`south`/`east`/`west` are level views named for the side the camera stands on. For interiors use `--eye X Y Z --look-at X Y Z`.
 - To see what the player sees, pass their eye, yaw and pitch from `buildex players`: `--eye X Y Z --yaw DEG --pitch DEG`. The capture box must hold both the player and what they look at.
+- A pose is always written to `<capture>-pose.png`. For several poses of one capture give each its own folder, `--out .buildex/pictures/hall`, or each replaces the one before. Keep the numbers of a pose you will use again, so that pictures before and after a change can be compared.
 - `--time night` (or `sunrise`, `day`, `noon`, `sunset`, `midnight`, or ticks 0 to 23999) lights the picture for that time; use it to check lamps and windows after dark.
 - `--show` chooses what is drawn. Players are left out unless you ask for them with `--show default,player`; `--show default,-particles` leaves out particles, `--show default,-mobs` mobs, `--show default,-labels` name labels, `--show blocks,sky` everything but the blocks and sky. `buildex picture --list` prints every id and set.
 - Pictures are named `<capture>-<view>.png` and overwritten, so compare before and after with two capture names and the same views:
@@ -145,7 +146,7 @@ buildex region put house-site --box 120 64 -30 128 70 -22 --color yellow --ttl 1
 buildex annotate put question --at 124 72 -26 --text "house here?" --color yellow
 ```
 
-- `buildex tell TEXT [--player NAME] [--tp X Y Z]` sends one chat line of at most 45 characters. `--tp` adds a `[tp]` button that puts the player's eyes at that position.
+- `buildex tell TEXT [--player NAME] [--tp X Y Z]` sends one chat line of at most 45 characters. `--tp` adds a `[tp]` button that puts the player's eyes at that position. Add `--yaw` and `--pitch`, and use the same numbers for `picture --eye`, to send the player to the place a picture was taken from. In the air they need to be flying.
 
 ## What the tools cannot do
 

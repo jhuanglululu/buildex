@@ -55,6 +55,7 @@ place_blocks(shifted(records, 10, 0, 0))
 | `.record(x, y, z)` | The record dict. |
 
 - Stairs `facing` is the direction the stair rises toward: its full-height back is on that side.
+- `Block("light", level=15)` is an invisible block that gives light (0 to 15). Use it to brighten a cave or an overhang where a lamp would look out of place.
 - `update()` does not set door `hinge`; give the two doors of a double door opposite hinges.
 - Chests, barrels, pots and other block entities read as plain blocks and are placed empty. Only the five kinds in [data-blocks.md](data-blocks.md) keep their data when read and placed again.
 
