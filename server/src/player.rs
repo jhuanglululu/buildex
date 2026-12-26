@@ -201,6 +201,8 @@ impl Player {
     ) -> Result<bool, ConnError> {
         self.avatar.mirror(&input);
         match input {
+            // Players may go anywhere, at any speed.
+            Input::Moved(moved) => self.avatar.entity.body.follow(&moved),
             Input::Dig(dig) => return self.dig(&dig, main, setting),
             Input::Place(placement) => return self.click(&placement, main, setting, bodies),
             Input::Use(used) => self.put_on(used.hand)?,
