@@ -20,46 +20,87 @@ public final class FakePlayers implements Players {
     private final TreeMap<String, Seen> players = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
     private final List<Line> told = new ArrayList<>();
 
-    public FakePlayers(FakeBackend backend) { this.backend = backend; }
+    public FakePlayers(FakeBackend backend) {
+        this.backend = backend;
+    }
 
     /** Puts a standing player with eyes at {@code (x, y, z)} into the world, replacing one of the same name. */
-    public synchronized Seen put(String name, double x, double y, double z, float yaw, float pitch) {
-        Seen seen = new Seen(name, List.of(x, y, z), yaw, pitch,
-                List.of(x, new Teleport(x, y, z, null, null).feetY(Teleport.STANDING_EYE_HEIGHT), z), null);
+    public synchronized Seen put(
+        String name,
+        double x,
+        double y,
+        double z,
+        float yaw,
+        float pitch
+    ) {
+        Seen seen = new Seen(
+            name,
+            List.of(x, y, z),
+            yaw,
+            pitch,
+            List.of(x, new Teleport(x, y, z, null, null).feetY(Teleport.STANDING_EYE_HEIGHT), z),
+            null
+        );
         players.put(name, seen);
         return seen;
     }
 
     /** Whether a player of that name was there. */
-    public synchronized boolean remove(String name) { return players.remove(name) != null; }
+    public synchronized boolean remove(String name) {
+        return players.remove(name) != null;
+    }
 
-    public synchronized List<Line> told() { return List.copyOf(told); }
+    public synchronized List<Line> told() {
+        return List.copyOf(told);
+    }
 
-    @Override public synchronized List<Seen> players(String world) {
+    @Override
+    public synchronized List<Seen> players(String world) {
         List<Seen> all = new ArrayList<>(world(world) ? players.values() : List.of());
         all.sort(Comparator.comparing(Seen::name, String.CASE_INSENSITIVE_ORDER));
         return all;
     }
 
-    @Override public synchronized Told tell(String world, String text, String player, Teleport teleport) {
-        List<String> to = players(world).stream().map(Seen::name).filter(name -> player == null || name.equalsIgnoreCase(player)).toList();
+    @Override
+    public synchronized Told tell(String world, String text, String player, Teleport teleport) {
+        List<String> to = players(world).stream()
+            .map(Seen::name)
+            .filter(name -> player == null || name.equalsIgnoreCase(player))
+            .toList();
         if (to.isEmpty()) {
-            if (player != null) throw new ProtocolError("player_not_found", "No player named " + player + " is in world " + world + ".");
+            if (player != null)
+                throw new ProtocolError(
+                    "player_not_found",
+                    "No player named " + player + " is in world " + world + "."
+                );
             throw new ProtocolError("no_players", "No players are in world " + world + ".");
         }
         boolean blocked = teleport != null && blocked(teleport);
         Line line = new Line(to, text, teleport != null && !blocked);
         told.add(line);
-        System.out.println("tell " + to + ": " + text + (line.button() ? " [tp]" : "") + (blocked ? " (teleport blocked)" : ""));
+        System.out.println(
+            "tell "
+                + to
+                + ": "
+                + text
+                + (line.button() ? " [tp]" : "")
+                + (blocked ? " (teleport blocked)" : "")
+        );
         return new Told(to, blocked);
     }
 
-    private boolean world(String name) { return backend.world.name().equals(name); }
+    private boolean world(String name) {
+        return backend.world.name().equals(name);
+    }
 
     private boolean blocked(Teleport teleport) {
         FakeWorld world = backend.world;
-        if (!teleport.insideHeight(Teleport.STANDING_EYE_HEIGHT, world.minY(), world.maxY())) return true;
-        int x = teleport.blockX(), y = teleport.feetBlockY(Teleport.STANDING_EYE_HEIGHT), z = teleport.blockZ();
-        return !world.stateAt(x, y, z).equals("minecraft:air") || !world.stateAt(x, y + 1, z).equals("minecraft:air");
+        if (!teleport.insideHeight(Teleport.STANDING_EYE_HEIGHT, world.minY(), world.maxY()))
+            return true;
+        int x = teleport.blockX(),
+            y = teleport.feetBlockY(Teleport.STANDING_EYE_HEIGHT),
+            z = teleport.blockZ();
+        return !world.stateAt(x, y, z).equals("minecraft:air")
+            || !world.stateAt(x, y + 1, z).equals("minecraft:air");
     }
 }

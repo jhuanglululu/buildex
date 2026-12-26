@@ -5,7 +5,6 @@ import com.jhuanglululu.buildex.comm.Communication;
 import com.jhuanglululu.buildex.comm.RegionCommand;
 import com.jhuanglululu.buildex.comm.Regions;
 import com.jhuanglululu.buildex.history.DiskHistory;
-import com.jhuanglululu.buildex.worktree.Worktrees;
 import com.jhuanglululu.buildex.message.LifecycleMessages;
 import com.jhuanglululu.buildex.paper.AnnotationDrawing;
 import com.jhuanglululu.buildex.paper.PaperBackend;
@@ -16,6 +15,7 @@ import com.jhuanglululu.buildex.transport.BridgeConfig;
 import com.jhuanglululu.buildex.transport.BridgeSocket;
 import com.jhuanglululu.buildex.transport.BridgeTls;
 import com.jhuanglululu.buildex.view.ViewFeature;
+import com.jhuanglululu.buildex.worktree.Worktrees;
 import java.io.File;
 import java.io.IOException;
 import java.net.InetAddress;
@@ -56,7 +56,11 @@ public final class BuildexPlugin extends JavaPlugin {
         Object configuredKeep = getConfig().get("history.checkpoints-per-branch");
         int keep = configuredKeep instanceof Integer value ? value : 0;
         if (keep < 1 || keep > MAX_CHECKPOINTS) {
-            LifecycleMessages.invalidCheckpointCount(getComponentLogger(), configuredKeep, MAX_CHECKPOINTS);
+            LifecycleMessages.invalidCheckpointCount(
+                getComponentLogger(),
+                configuredKeep,
+                MAX_CHECKPOINTS
+            );
             getServer().getPluginManager().disablePlugin(this);
             return;
         }
@@ -70,27 +74,44 @@ public final class BuildexPlugin extends JavaPlugin {
             }
         }
         boolean fawe = getServer().getPluginManager().isPluginEnabled("FastAsyncWorldEdit");
-        PaperBackend worlds = new PaperBackend(this, fawe,
-                (what, failure) -> LifecycleMessages.unexpected(getComponentLogger(), what, failure),
-                failure -> LifecycleMessages.blockListUnavailable(getComponentLogger(), failure));
-        BiConsumer<String, Throwable> historyProblem = (problem, cause) -> LifecycleMessages.historyProblem(getComponentLogger(), problem, cause);
-        DiskHistory history = new DiskHistory(getDataFolder().toPath().resolve("history"), keep, historyProblem);
-        Worktrees worktrees = new Worktrees(getDataFolder().toPath().resolve("worktrees"), history, historyProblem);
+        PaperBackend worlds = new PaperBackend(
+            this,
+            fawe,
+            (what, failure) -> LifecycleMessages.unexpected(getComponentLogger(), what, failure),
+            failure -> LifecycleMessages.blockListUnavailable(getComponentLogger(), failure)
+        );
+        BiConsumer<String, Throwable> historyProblem = (problem, cause) -> LifecycleMessages
+            .historyProblem(getComponentLogger(), problem, cause);
+        DiskHistory history =
+            new DiskHistory(getDataFolder().toPath().resolve("history"), keep, historyProblem);
+        Worktrees worktrees =
+            new Worktrees(getDataFolder().toPath().resolve("worktrees"), history, historyProblem);
         Regions regions = new Regions(getDataFolder().toPath().resolve("regions"), historyProblem);
         Annotations marks = new Annotations(Instant::now);
         Communication communication = new Communication(regions, marks, new PaperPlayers(this));
-        ProtocolServer started = new ProtocolServer(worlds, new InetSocketAddress(bind, port), remote, history, worktrees,
-                communication, Instant::now, new ProtocolServer.Log() {
-                    @Override public void refused(InetAddress peer, BridgeAuth.Verdict verdict) {
-                        LifecycleMessages.refused(getComponentLogger(), peer, verdict);
-                    }
-                    @Override public void connectionError(Exception failure) {
-                        LifecycleMessages.connectionError(getComponentLogger(), failure);
-                    }
-                    @Override public void unexpected(String what, Throwable failure) {
-                        LifecycleMessages.unexpected(getComponentLogger(), what, failure);
-                    }
-                });
+        ProtocolServer started = new ProtocolServer(
+            worlds,
+            new InetSocketAddress(bind, port),
+            remote,
+            history,
+            worktrees,
+            communication,
+            Instant::now,
+            new ProtocolServer.Log() {
+                @Override
+                public void refused(InetAddress peer, BridgeAuth.Verdict verdict) {
+                    LifecycleMessages.refused(getComponentLogger(), peer, verdict);
+                }
+                @Override
+                public void connectionError(Exception failure) {
+                    LifecycleMessages.connectionError(getComponentLogger(), failure);
+                }
+                @Override
+                public void unexpected(String what, Throwable failure) {
+                    LifecycleMessages.unexpected(getComponentLogger(), what, failure);
+                }
+            }
+        );
         try {
             started.start();
         } catch (IOException exception) {
@@ -105,14 +126,27 @@ public final class BuildexPlugin extends JavaPlugin {
         server = started;
         annotations = marks;
         drawing = new AnnotationDrawing(this, marks);
-        RegionCommand.register(this, regions, fawe, (what, failure) -> LifecycleMessages.unexpected(getComponentLogger(), what, failure));
-        if (remote == null) LifecycleMessages.ready(getComponentLogger(), port);
-        else LifecycleMessages.readyRemote(getComponentLogger(), bind, port);
-        if (!fawe) LifecycleMessages.commitsNeedFawe(getComponentLogger());
+        RegionCommand.register(this, regions, fawe, (what, failure) -> LifecycleMessages.unexpected(
+            getComponentLogger(),
+            what,
+            failure
+        ));
+        if (remote == null)
+            LifecycleMessages.ready(getComponentLogger(), port);
+        else
+            LifecycleMessages.readyRemote(getComponentLogger(), bind, port);
+        if (!fawe)
+            LifecycleMessages.commitsNeedFawe(getComponentLogger());
         boolean packetEvents = getServer().getPluginManager().isPluginEnabled("packetevents");
-        viewing = ViewFeature.enable(this, worktrees, fawe, packetEvents,
-                (what, failure) -> LifecycleMessages.unexpected(getComponentLogger(), what, failure));
-        if (!packetEvents) LifecycleMessages.viewingNeedsPacketEvents(getComponentLogger());
+        viewing = ViewFeature.enable(
+            this,
+            worktrees,
+            fawe,
+            packetEvents,
+            (what, failure) -> LifecycleMessages.unexpected(getComponentLogger(), what, failure)
+        );
+        if (!packetEvents)
+            LifecycleMessages.viewingNeedsPacketEvents(getComponentLogger());
     }
 
     /** The token (generated into config.yml when blank) and the TLS files, or null after logging why not. */
@@ -128,7 +162,8 @@ public final class BuildexPlugin extends JavaPlugin {
             LifecycleMessages.remoteNotStarted(getComponentLogger(), failure);
             return null;
         }
-        if (token.generated()) LifecycleMessages.tokenGenerated(getComponentLogger(), configFile.toPath());
+        if (token.generated())
+            LifecycleMessages.tokenGenerated(getComponentLogger(), configFile.toPath());
         Path folder = getDataFolder().toPath().resolve("tls");
         BridgeTls.Material tls;
         try {
@@ -137,7 +172,8 @@ public final class BuildexPlugin extends JavaPlugin {
             LifecycleMessages.remoteNotStarted(getComponentLogger(), failure);
             return null;
         }
-        if (tls.generated()) LifecycleMessages.certificateGenerated(getComponentLogger(), folder);
+        if (tls.generated())
+            LifecycleMessages.certificateGenerated(getComponentLogger(), folder);
         LifecycleMessages.certificateFingerprint(getComponentLogger(), tls.fingerprint());
         return new BridgeSocket.Remote(tls.context(), new BridgeAuth(token.value()));
     }

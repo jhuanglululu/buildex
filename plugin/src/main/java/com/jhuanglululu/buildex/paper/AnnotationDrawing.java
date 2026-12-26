@@ -42,7 +42,11 @@ public final class AnnotationDrawing implements AutoCloseable {
     private static final int PARTICLE_BUDGET = 4096, MAX_STEPS = 96;
 
     /** {@code displays} parallels {@code parts}; an element is null until its chunk has loaded. */
-    private record Drawn(Annotation annotation, List<AnnotationParts.Part> parts, List<Display> displays) {}
+    private record Drawn(
+        Annotation annotation,
+        List<AnnotationParts.Part> parts,
+        List<Display> displays
+    ) {}
 
     private final JavaPlugin plugin;
     private final Annotations annotations;
@@ -57,30 +61,48 @@ public final class AnnotationDrawing implements AutoCloseable {
 
     private void draw() {
         Map<String, List<Annotation>> wanted = annotations.all();
-        int lines = wanted.values().stream().mapToInt(each -> (int) each.stream().filter(a -> a.kind().equals(Annotation.LINE)).count()).sum();
+        int lines = wanted.values().stream()
+            .mapToInt(
+                each -> (int) each.stream().filter(a -> a.kind().equals(Annotation.LINE)).count()
+            )
+            .sum();
         int steps = Math.max(1, Math.min(MAX_STEPS, PARTICLE_BUDGET / Math.max(1, lines) - 1));
-        for (Iterator<Map.Entry<String, Map<String, Drawn>>> worlds = drawn.entrySet().iterator(); worlds.hasNext(); ) {
+        for (
+            Iterator<Map.Entry<String, Map<String, Drawn>>> worlds = drawn.entrySet().iterator();
+            worlds.hasNext();
+        ) {
             Map.Entry<String, Map<String, Drawn>> world = worlds.next();
             List<Annotation> kept = wanted.getOrDefault(world.getKey(), List.of());
             world.getValue().entrySet().removeIf(entry -> {
-                boolean gone = kept.stream().noneMatch(annotation -> annotation.id().equals(entry.getKey())
-                        && annotation.drawnAs(entry.getValue().annotation()));
-                if (gone) despawn(entry.getValue());
+                boolean gone = kept.stream().noneMatch(
+                    annotation -> annotation.id().equals(entry.getKey())
+                        && annotation.drawnAs(entry.getValue().annotation())
+                );
+                if (gone)
+                    despawn(entry.getValue());
                 return gone;
             });
-            if (world.getValue().isEmpty()) worlds.remove();
+            if (world.getValue().isEmpty())
+                worlds.remove();
         }
         for (Map.Entry<String, List<Annotation>> each : wanted.entrySet()) {
             World world = plugin.getServer().getWorld(each.getKey());
-            if (world == null) continue;
-            Map<String, Drawn> ofWorld = drawn.computeIfAbsent(each.getKey(), key -> new HashMap<>());
+            if (world == null)
+                continue;
+            Map<String, Drawn> ofWorld =
+                drawn.computeIfAbsent(each.getKey(), key -> new HashMap<>());
             for (Annotation annotation : each.getValue()) {
                 Drawn current = ofWorld.computeIfAbsent(annotation.id(), id -> {
                     List<AnnotationParts.Part> parts = AnnotationParts.of(annotation);
-                    return new Drawn(annotation, parts, new ArrayList<>(Collections.nCopies(parts.size(), null)));
+                    return new Drawn(
+                        annotation,
+                        parts,
+                        new ArrayList<>(Collections.nCopies(parts.size(), null))
+                    );
                 });
                 spawnMissing(world, current);
-                if (annotation.kind().equals(Annotation.LINE)) line(world, annotation, steps);
+                if (annotation.kind().equals(Annotation.LINE))
+                    line(world, annotation, steps);
             }
         }
     }
@@ -89,10 +111,22 @@ public final class AnnotationDrawing implements AutoCloseable {
     private void spawnMissing(World world, Drawn drawn) {
         for (int slot = 0; slot < drawn.displays().size(); slot++) {
             Display current = drawn.displays().get(slot);
-            if (current != null && current.isValid()) continue;
+            if (current != null && current.isValid())
+                continue;
             AnnotationParts.Part part = drawn.parts().get(slot);
-            if (!world.isChunkLoaded((int) Math.floor(part.x()) >> 4, (int) Math.floor(part.z()) >> 4)) continue;
-            drawn.displays().set(slot, part.axis() < 0 ? label(world, part, drawn.annotation()) : bar(world, part, drawn.annotation()));
+            if (
+                !world.isChunkLoaded(
+                    (int) Math.floor(part.x()) >> 4,
+                    (int) Math.floor(part.z()) >> 4
+                )
+            )
+                continue;
+            drawn.displays().set(
+                slot,
+                part.axis() < 0
+                    ? label(world, part, drawn.annotation())
+                    : bar(world, part, drawn.annotation())
+            );
         }
     }
 
@@ -110,44 +144,79 @@ public final class AnnotationDrawing implements AutoCloseable {
         scale.setComponent(part.axis(), part.length());
         Vector3f translation = new Vector3f(-AnnotationParts.EDGE / 2);
         translation.setComponent(part.axis(), part.start());
-        Material concrete = Material.valueOf(annotation.color().toUpperCase(Locale.ROOT) + "_CONCRETE");
-        return world.spawn(new Location(world, part.x(), part.y(), part.z()), BlockDisplay.class, entity -> {
-            entity.setPersistent(false);
-            entity.addScoreboardTag(TAG);
-            entity.setBlock(concrete.createBlockData());
-            entity.setTransformation(new Transformation(translation, new AxisAngle4f(), scale, new AxisAngle4f()));
-            entity.setBrightness(new Display.Brightness(15, 15));
-            // The client hides displays past 64 blocks times this factor; the tracking range still applies.
-            entity.setViewRange(16f);
-            entity.setGlowing(true);
-            entity.setGlowColorOverride(dye(annotation).getColor());
-        });
+        Material concrete =
+            Material.valueOf(annotation.color().toUpperCase(Locale.ROOT) + "_CONCRETE");
+        return world
+            .spawn(
+                new Location(world, part.x(), part.y(), part.z()),
+                BlockDisplay.class,
+                entity -> {
+                    entity.setPersistent(false);
+                    entity.addScoreboardTag(TAG);
+                    entity.setBlock(concrete.createBlockData());
+                    entity.setTransformation(new Transformation(
+                        translation,
+                        new AxisAngle4f(),
+                        scale,
+                        new AxisAngle4f()
+                    ));
+                    entity.setBrightness(new Display.Brightness(15, 15));
+                    // The client hides displays past 64 blocks times this factor; the tracking range still applies.
+                    entity.setViewRange(16f);
+                    entity.setGlowing(true);
+                    entity.setGlowColorOverride(dye(annotation).getColor());
+                }
+            );
     }
 
-    private static TextDisplay label(World world, AnnotationParts.Part part, Annotation annotation) {
+    private static TextDisplay label(
+        World world,
+        AnnotationParts.Part part,
+        Annotation annotation
+    ) {
         Color color = dye(annotation).getColor();
-        return world.spawn(new Location(world, part.x(), part.y(), part.z()), TextDisplay.class, entity -> {
-            entity.setPersistent(false);
-            entity.addScoreboardTag(TAG);
-            entity.setBillboard(Display.Billboard.CENTER);
-            entity.setSeeThrough(true);
-            entity.text(Component.text(annotation.text(), TextColor.color(color.asRGB())));
-        });
+        return world.spawn(
+            new Location(world, part.x(), part.y(), part.z()),
+            TextDisplay.class,
+            entity -> {
+                entity.setPersistent(false);
+                entity.addScoreboardTag(TAG);
+                entity.setBillboard(Display.Billboard.CENTER);
+                entity.setSeeThrough(true);
+                entity.text(Component.text(annotation.text(), TextColor.color(color.asRGB())));
+            }
+        );
     }
 
     private static void line(World world, Annotation annotation, int stepLimit) {
         List<Double> a = annotation.from(), b = annotation.to();
         double dx = b.get(0) - a.get(0), dy = b.get(1) - a.get(1), dz = b.get(2) - a.get(2);
-        int steps = Math.max(1, (int) Math.min(stepLimit, Math.ceil(Math.sqrt(dx * dx + dy * dy + dz * dz) * 3)));
+        int steps = Math.max(
+            1,
+            (int) Math.min(stepLimit, Math.ceil(Math.sqrt(dx * dx + dy * dy + dz * dz) * 3))
+        );
         Particle.DustOptions dust = new Particle.DustOptions(dye(annotation).getColor(), 1.2f);
         for (int i = 0; i <= steps; i++) {
             double t = (double) i / steps;
-            world.spawnParticle(Particle.DUST, a.get(0) + dx * t, a.get(1) + dy * t, a.get(2) + dz * t, 1, 0, 0, 0, 0, dust, true);
+            world.spawnParticle(
+                Particle.DUST,
+                a.get(0) + dx * t,
+                a.get(1) + dy * t,
+                a.get(2) + dz * t,
+                1,
+                0,
+                0,
+                0,
+                0,
+                dust,
+                true
+            );
         }
     }
 
     /** Stops drawing and removes every display; the annotations themselves are forgotten by the caller. */
-    @Override public void close() {
+    @Override
+    public void close() {
         task.cancel();
         drawn.values().forEach(ofWorld -> ofWorld.values().forEach(AnnotationDrawing::despawn));
         drawn.clear();

@@ -16,10 +16,13 @@ import org.junit.jupiter.api.io.TempDir;
 
 /** Regions on disk: what a restart reads back, and which names are allowed. */
 class RegionsOnDiskTest {
-    @TempDir Path root;
+    @TempDir
+    Path root;
     private final List<String> warnings = new ArrayList<>();
 
-    private Regions open() { return new Regions(root, (problem, cause) -> warnings.add(problem)); }
+    private Regions open() {
+        return new Regions(root, (problem, cause) -> warnings.add(problem));
+    }
 
     @Test
     void regionsSurviveAReopenPerWorldWithReplacementsAndRemovals() {
@@ -32,10 +35,21 @@ class RegionsOnDiskTest {
         regions.remove("world", "old");
 
         Regions reopened = open();
-        assertEquals(List.of(new Regions.Region("gate", List.of(20, 64, 0, 24, 70, 2), ""),
-                new Regions.Region("tower", List.of(1, 64, 1, 8, 80, 8), "smaller")), reopened.list("world"));
-        assertEquals(List.of(new Regions.Region("gate", List.of(-5, 30, -5, 5, 40, 5), "")), reopened.list("world_nether"));
-        assertEquals("region_not_found", assertThrows(ProtocolError.class, () -> reopened.remove("world", "old")).code());
+        assertEquals(
+            List.of(
+                new Regions.Region("gate", List.of(20, 64, 0, 24, 70, 2), ""),
+                new Regions.Region("tower", List.of(1, 64, 1, 8, 80, 8), "smaller")
+            ),
+            reopened.list("world")
+        );
+        assertEquals(
+            List.of(new Regions.Region("gate", List.of(-5, 30, -5, 5, 40, 5), "")),
+            reopened.list("world_nether")
+        );
+        assertEquals(
+            "region_not_found",
+            assertThrows(ProtocolError.class, () -> reopened.remove("world", "old")).code()
+        );
         assertTrue(warnings.isEmpty(), warnings.toString());
     }
 
@@ -43,7 +57,11 @@ class RegionsOnDiskTest {
     void anUnreadableFileIsSetAsideAndTheWorldStartsEmpty() throws Exception {
         Path file = root.resolve("world").resolve("regions.json");
         Files.createDirectories(file.getParent());
-        Files.writeString(file, "{\"regions\": [{\"name\": \"Bad Name\", \"box\": [0, 0, 0, 1, 1, 1]}]}", StandardCharsets.UTF_8);
+        Files.writeString(
+            file,
+            "{\"regions\": [{\"name\": \"Bad Name\", \"box\": [0, 0, 0, 1, 1, 1]}]}",
+            StandardCharsets.UTF_8
+        );
 
         Regions regions = open();
         assertEquals(List.of(), regions.list("world"));
@@ -62,8 +80,16 @@ class RegionsOnDiskTest {
         }
         for (String bad : List.of("", "-a", "_a", "North", "a b", "a.b", "a".repeat(33), "é")) {
             assertFalse(Regions.validName(bad), bad);
-            assertEquals("invalid_region_name",
-                    assertThrows(ProtocolError.class, () -> open().put("world", bad, new int[] {0, 0, 0, 0, 0, 0}, null)).code());
+            assertEquals(
+                "invalid_region_name",
+                assertThrows(ProtocolError.class, () -> open().put(
+                    "world",
+                    bad,
+                    new int[] {0, 0, 0, 0, 0, 0},
+                    null
+                ))
+                .code()
+            );
         }
     }
 }

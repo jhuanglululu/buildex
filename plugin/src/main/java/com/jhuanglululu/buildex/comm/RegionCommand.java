@@ -33,7 +33,12 @@ public final class RegionCommand {
     private final boolean fawe;
     private final BiConsumer<String, Throwable> unexpected;
 
-    private RegionCommand(JavaPlugin plugin, Regions regions, boolean fawe, BiConsumer<String, Throwable> unexpected) {
+    private RegionCommand(
+        JavaPlugin plugin,
+        Regions regions,
+        boolean fawe,
+        BiConsumer<String, Throwable> unexpected
+    ) {
         this.plugin = plugin;
         this.regions = regions;
         this.fawe = fawe;
@@ -41,29 +46,58 @@ public final class RegionCommand {
     }
 
     /** Registers the command; {@code fawe} is whether FastAsyncWorldEdit is enabled, which {@code put} needs. */
-    public static void register(JavaPlugin plugin, Regions regions, boolean fawe, BiConsumer<String, Throwable> unexpected) {
+    public static void register(
+        JavaPlugin plugin,
+        Regions regions,
+        boolean fawe,
+        BiConsumer<String, Throwable> unexpected
+    ) {
         RegionCommand command = new RegionCommand(plugin, regions, fawe, unexpected);
-        plugin.getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, event ->
-                event.registrar().register(command.build(), "Name boxes of this world for Buildex"));
+        plugin.getLifecycleManager().registerEventHandler(
+            LifecycleEvents.COMMANDS,
+            event -> event
+                .registrar()
+                .register(command.build(), "Name boxes of this world for Buildex")
+        );
     }
 
     private LiteralCommandNode<CommandSourceStack> build() {
         return Commands.literal("region")
-                .requires(source -> source.getSender().hasPermission(PERMISSION))
-                .then(Commands.literal("put")
-                        .then(Commands.argument("name", StringArgumentType.word())
-                                .executes(context -> run(context, () -> put(context, StringArgumentType.getString(context, "name"))))))
-                .then(Commands.literal("list")
-                        .executes(context -> run(context, () -> list(context.getSource().getSender(), world(context), 1)))
-                        .then(Commands.argument("page", IntegerArgumentType.integer(1))
-                                .executes(context -> run(context, () -> list(context.getSource().getSender(), world(context),
-                                        IntegerArgumentType.getInteger(context, "page"))))))
-                .then(Commands.literal("remove")
-                        .then(Commands.argument("name", StringArgumentType.word())
-                                .suggests(this::names)
-                                .executes(context -> run(context, () -> remove(context.getSource().getSender(), world(context),
-                                        StringArgumentType.getString(context, "name"))))))
-                .build();
+            .requires(source -> source.getSender().hasPermission(PERMISSION))
+            .then(
+                Commands.literal("put").then(
+                    Commands.argument("name", StringArgumentType.word()).executes(context -> run(
+                        context,
+                        () -> put(context, StringArgumentType.getString(context, "name"))
+                    ))
+                )
+            )
+            .then(
+                Commands.literal("list")
+                    .executes(context -> run(context, () -> list(
+                        context.getSource().getSender(),
+                        world(context),
+                        1
+                    )))
+                    .then(
+                        Commands.argument("page", IntegerArgumentType.integer(1))
+                            .executes(context -> run(context, () -> list(
+                                context.getSource().getSender(),
+                                world(context),
+                                IntegerArgumentType.getInteger(context, "page")
+                            )))
+                    )
+            )
+            .then(Commands.literal("remove").then(
+                Commands.argument("name", StringArgumentType.word())
+                    .suggests(this::names)
+                    .executes(context -> run(context, () -> remove(
+                        context.getSource().getSender(),
+                        world(context),
+                        StringArgumentType.getString(context, "name")
+                    )))
+            ))
+            .build();
     }
 
     /** Checks the permission again, in case the command was reached without the tree's check. */
@@ -129,8 +163,14 @@ public final class RegionCommand {
                 sender.sendMessage(RegionMessages.noPage(page, pages));
                 return;
             }
-            List<RegionMessages.Shown> shown = all.subList((page - 1) * RegionMessages.PAGE_SIZE,
-                    Math.min(all.size(), page * RegionMessages.PAGE_SIZE)).stream().map(RegionCommand::shown).toList();
+            List<RegionMessages.Shown> shown = all
+                .subList(
+                    (page - 1) * RegionMessages.PAGE_SIZE,
+                    Math.min(all.size(), page * RegionMessages.PAGE_SIZE)
+                )
+                .stream()
+                .map(RegionCommand::shown)
+                .toList();
             sender.sendMessage(RegionMessages.page(worldName, shown, page, pages, all.size()));
         });
     }
@@ -162,11 +202,16 @@ public final class RegionCommand {
     }
 
     /** The names of the sender's world's regions, read off the server thread. */
-    private CompletableFuture<Suggestions> names(CommandContext<CommandSourceStack> context, SuggestionsBuilder builder) {
+    private CompletableFuture<Suggestions> names(
+        CommandContext<CommandSourceStack> context,
+        SuggestionsBuilder builder
+    ) {
         String world = world(context).getName();
         String typed = builder.getRemaining();
         return CompletableFuture.supplyAsync(() -> {
-            for (Regions.Region region : regions.list(world)) if (region.name().startsWith(typed)) builder.suggest(region.name());
+            for (Regions.Region region : regions.list(world))
+                if (region.name().startsWith(typed))
+                    builder.suggest(region.name());
             return builder.build();
         });
     }

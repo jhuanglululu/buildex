@@ -45,13 +45,20 @@ public final class Regions {
     /** Throws {@code invalid_region_name} unless {@code name} can name a region. */
     public static void checkName(String name) {
         if (name == null || !NAME.matcher(name).matches()) {
-            throw new ProtocolError("invalid_region_name", "Region name \"" + name + "\" is not valid; use 1 to 32 of a-z, 0-9, _"
-                    + " and -, starting with a letter or digit.");
+            throw new ProtocolError(
+                "invalid_region_name",
+                "Region name \""
+                    + name
+                    + "\" is not valid; use 1 to 32 of a-z, 0-9, _"
+                    + " and -, starting with a letter or digit."
+            );
         }
     }
 
     /** Whether {@code name} can name a region. */
-    public static boolean validName(String name) { return name != null && NAME.matcher(name).matches(); }
+    public static boolean validName(String name) {
+        return name != null && NAME.matcher(name).matches();
+    }
 
     /**
      * Stores the region, replacing one of the same name. {@code box} is lower corner first;
@@ -60,11 +67,19 @@ public final class Regions {
     public synchronized Region put(String world, String name, int[] box, String description) {
         checkName(name);
         String text = description == null ? "" : description;
-        if (text.codePointCount(0, text.length()) > MAX_DESCRIPTION || text.codePoints().anyMatch(Character::isISOControl)) {
-            throw new ProtocolError("invalid_params", "params.description must be at most " + MAX_DESCRIPTION
-                    + " characters without control characters.");
+        if (
+            text.codePointCount(0, text.length()) > MAX_DESCRIPTION
+            || text.codePoints().anyMatch(Character::isISOControl)
+        ) {
+            throw new ProtocolError(
+                "invalid_params",
+                "params.description must be at most "
+                    + MAX_DESCRIPTION
+                    + " characters without control characters."
+            );
         }
-        Region region = new Region(name, List.of(box[0], box[1], box[2], box[3], box[4], box[5]), text);
+        Region region =
+            new Region(name, List.of(box[0], box[1], box[2], box[3], box[4], box[5]), text);
         Map<String, Region> next = new TreeMap<>(of(world));
         next.put(name, region);
         save(world, next);
@@ -72,35 +87,57 @@ public final class Regions {
     }
 
     /** The region, or null. */
-    public synchronized Region get(String world, String name) { return of(world).get(name); }
+    public synchronized Region get(String world, String name) {
+        return of(world).get(name);
+    }
 
     /** The world's regions, by name. */
-    public synchronized List<Region> list(String world) { return new ArrayList<>(of(world).values()); }
+    public synchronized List<Region> list(String world) {
+        return new ArrayList<>(of(world).values());
+    }
 
     /** Throws {@code region_not_found} when there is no such region. */
     public synchronized void remove(String world, String name) {
         Map<String, Region> next = new TreeMap<>(of(world));
         if (next.remove(name) == null) {
-            throw new ProtocolError("region_not_found", "Region \"" + name + "\" not found in world " + world
-                    + ProtocolError.existing("regions", List.copyOf(next.keySet())));
+            throw new ProtocolError(
+                "region_not_found",
+                "Region \""
+                    + name
+                    + "\" not found in world "
+                    + world
+                    + ProtocolError.existing("regions", List.copyOf(next.keySet()))
+            );
         }
         save(world, next);
     }
 
-    private Path file(String world) { return root.resolve(DiskHistory.folderName(world)).resolve("regions.json"); }
+    private Path file(String world) {
+        return root.resolve(DiskHistory.folderName(world)).resolve("regions.json");
+    }
 
     /** Saves {@code regions} and then keeps them; a failed save changes nothing. */
     private void save(String world, Map<String, Region> regions) {
         if (root != null) {
             JsonArray items = new JsonArray();
-            for (Region region : regions.values()) items.add(Json.GSON.toJsonTree(region));
+            for (Region region : regions.values())
+                items.add(Json.GSON.toJsonTree(region));
             JsonObject file = new JsonObject();
             file.add("regions", items);
             try {
-                DiskHistory.writeAtomically(file(world), (Json.GSON.toJson(file) + "\n").getBytes(StandardCharsets.UTF_8));
+                DiskHistory.writeAtomically(
+                    file(world),
+                    (Json.GSON.toJson(file) + "\n").getBytes(StandardCharsets.UTF_8)
+                );
             } catch (IOException failure) {
-                warn.accept("Could not save the regions of world " + world + " to " + file(world), failure);
-                throw new ProtocolError("write_failed", "The regions could not be saved; nothing was changed. See the server log.");
+                warn.accept(
+                    "Could not save the regions of world " + world + " to " + file(world),
+                    failure
+                );
+                throw new ProtocolError(
+                    "write_failed",
+                    "The regions could not be saved; nothing was changed. See the server log."
+                );
             }
         }
         worlds.put(world, regions);
@@ -108,11 +145,14 @@ public final class Regions {
 
     private Map<String, Region> of(String world) {
         Map<String, Region> regions = worlds.get(world);
-        if (regions != null) return regions;
+        if (regions != null)
+            return regions;
         regions = new TreeMap<>();
         if (root != null && Files.exists(file(world))) {
             try {
-                JsonObject json = JsonParser.parseString(Files.readString(file(world), StandardCharsets.UTF_8)).getAsJsonObject();
+                JsonObject json = JsonParser
+                    .parseString(Files.readString(file(world), StandardCharsets.UTF_8))
+                    .getAsJsonObject();
                 for (JsonElement each : json.getAsJsonArray("regions")) {
                     Region region = read(each.getAsJsonObject());
                     regions.put(region.name(), region);
@@ -128,20 +168,33 @@ public final class Regions {
 
     private static Region read(JsonObject json) {
         String name = json.get("name").getAsString();
-        if (!validName(name)) throw new IllegalArgumentException("region name " + name);
+        if (!validName(name))
+            throw new IllegalArgumentException("region name " + name);
         JsonArray box = json.getAsJsonArray("box");
-        if (box.size() != 6) throw new IllegalArgumentException("box of " + name);
+        if (box.size() != 6)
+            throw new IllegalArgumentException("box of " + name);
         List<Integer> corners = new ArrayList<>(6);
-        for (JsonElement corner : box) corners.add(corner.getAsInt());
+        for (JsonElement corner : box)
+            corners.add(corner.getAsInt());
         JsonElement description = json.get("description");
-        return new Region(name, List.copyOf(corners), description == null || description.isJsonNull() ? "" : description.getAsString());
+        return new Region(
+            name,
+            List.copyOf(corners),
+            description == null || description.isJsonNull() ? "" : description.getAsString()
+        );
     }
 
     private void setAside(String world, Exception cause) {
         Path file = file(world), aside = file.resolveSibling("regions.json.damaged");
         try {
             Files.move(file, aside, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            warn.accept("The regions of world " + world + " could not be read; the file was moved to " + aside, cause);
+            warn.accept(
+                "The regions of world "
+                    + world
+                    + " could not be read; the file was moved to "
+                    + aside,
+                cause
+            );
         } catch (IOException failure) {
             warn.accept("The regions of world " + world + " could not be read from " + file, cause);
         }

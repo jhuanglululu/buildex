@@ -56,12 +56,16 @@ public final class Worktrees {
     }
 
     private static final Listener NOT_LISTENING = new Listener() {
-        @Override public void changed(Worktree worktree, List<Overlay.Edit> edits) { }
-        @Override public void removed(Worktree worktree) { }
+        @Override
+        public void changed(Worktree worktree, List<Overlay.Edit> edits) {}
+        @Override
+        public void removed(Worktree worktree) {}
     };
 
     /** Replaces the listener told of overlay changes and removals; null stops telling. */
-    public void listen(Listener listener) { this.listener = listener == null ? NOT_LISTENING : listener; }
+    public void listen(Listener listener) {
+        this.listener = listener == null ? NOT_LISTENING : listener;
+    }
 
     /** {@code root} is null to keep worktrees in memory only. */
     public Worktrees(Path root, History history, BiConsumer<String, Throwable> warn) {
@@ -73,35 +77,61 @@ public final class Worktrees {
     /** Throws {@code invalid_worktree_name} unless {@code name} can name a worktree. */
     public static void checkName(String name) {
         if (MAIN.equals(name)) {
-            throw new ProtocolError("invalid_worktree_name", "\"main\" is the world itself and cannot name a worktree; choose another name.");
+            throw new ProtocolError(
+                "invalid_worktree_name",
+                "\"main\" is the world itself and cannot name a worktree; choose another name."
+            );
         }
         if (name == null || !NAME.matcher(name).matches()) {
-            throw new ProtocolError("invalid_worktree_name", "Worktree name \"" + name + "\" is not valid; use 1 to 32 of a-z, 0-9, _"
-                    + " and -, starting with a letter or digit.");
+            throw new ProtocolError(
+                "invalid_worktree_name",
+                "Worktree name \""
+                    + name
+                    + "\" is not valid; use 1 to 32 of a-z, 0-9, _"
+                    + " and -, starting with a letter or digit."
+            );
         }
     }
 
     /** The worktree, or null. */
-    public synchronized Worktree get(String world, String name) { return of(world).get(name); }
+    public synchronized Worktree get(String world, String name) {
+        return of(world).get(name);
+    }
 
     /** The world's worktrees by name. */
-    public synchronized List<Worktree> list(String world) { return new ArrayList<>(of(world).values()); }
+    public synchronized List<Worktree> list(String world) {
+        return new ArrayList<>(of(world).values());
+    }
 
     public synchronized Worktree create(String world, String name) {
         checkName(name);
         Map<String, Worktree> worktrees = of(world);
         if (worktrees.containsKey(name)) {
-            throw new ProtocolError("worktree_exists", "Worktree \"" + name + "\" already exists in world " + world + "; choose another name.");
+            throw new ProtocolError(
+                "worktree_exists",
+                "Worktree \""
+                    + name
+                    + "\" already exists in world "
+                    + world
+                    + "; choose another name."
+            );
         }
         Worktree worktree;
         if (root == null) {
             history.delete(world, name);
-            worktree = new Worktree(world, name, new Overlay(null, List.of(), warn), null, null, null);
+            worktree =
+                new Worktree(world, name, new Overlay(null, List.of(), warn), null, null, null);
         } else {
             Path folder = worldFolder(world).resolve(name);
             if (Files.exists(folder.resolve("worktree.json"))) {
-                throw new ProtocolError("worktree_exists", "Worktree \"" + name + "\" exists in world " + world
-                        + " but its files cannot be read; see the server log, or choose another name.");
+                throw new ProtocolError(
+                    "worktree_exists",
+                    "Worktree \""
+                        + name
+                        + "\" exists in world "
+                        + world
+                        + " but its files cannot be read; see the server log, or choose another name."
+                );
             }
             // History left by a worktree of the same name whose removal did not finish.
             history.delete(world, name);
@@ -111,9 +141,19 @@ public final class Worktrees {
                 Worktree.saveRecord(folder.resolve("worktree.json"), name, null, null);
             } catch (IOException failure) {
                 warn.accept("Could not create the worktree folder " + folder, failure);
-                throw new ProtocolError("write_failed", "Worktree \"" + name + "\" could not be saved; see the server log.");
+                throw new ProtocolError(
+                    "write_failed",
+                    "Worktree \"" + name + "\" could not be saved; see the server log."
+                );
             }
-            worktree = new Worktree(world, name, new Overlay(new OverlayFiles(folder), List.of(), warn), folder.resolve("worktree.json"), null, null);
+            worktree = new Worktree(
+                world,
+                name,
+                new Overlay(new OverlayFiles(folder), List.of(), warn),
+                folder.resolve("worktree.json"),
+                null,
+                null
+            );
         }
         worktrees.put(name, wired(worktree));
         return worktree;
@@ -128,13 +168,15 @@ public final class Worktrees {
     public synchronized void remove(String world, String name) {
         Map<String, Worktree> worktrees = of(world);
         Worktree gone = worktrees.remove(name);
-        if (gone == null) return;
+        if (gone == null)
+            return;
         if (root == null) {
             history.delete(world, name);
             listener.removed(gone);
             return;
         }
-        Path folder = worldFolder(world).resolve(name), removed = worldFolder(world).resolve(name + ".removed");
+        Path folder = worldFolder(world).resolve(name),
+            removed = worldFolder(world).resolve(name + ".removed");
         try {
             DiskHistory.deleteTree(removed);
             Files.move(folder, removed, StandardCopyOption.ATOMIC_MOVE);
@@ -142,7 +184,10 @@ public final class Worktrees {
         } catch (IOException failure) {
             worktrees.put(name, gone);
             warn.accept("Could not remove the worktree folder " + folder, failure);
-            throw new ProtocolError("write_failed", "Worktree \"" + name + "\" could not be removed; see the server log.");
+            throw new ProtocolError(
+                "write_failed",
+                "Worktree \"" + name + "\" could not be removed; see the server log."
+            );
         }
         listener.removed(gone);
         finishRemoval(world, name, removed);
@@ -153,29 +198,42 @@ public final class Worktrees {
         try {
             DiskHistory.deleteTree(removed);
         } catch (IOException failure) {
-            warn.accept("Could not delete " + removed + "; it is deleted again at the next start", failure);
+            warn.accept(
+                "Could not delete " + removed + "; it is deleted again at the next start",
+                failure
+            );
         }
     }
 
-    private Path worldFolder(String world) { return root.resolve(DiskHistory.folderName(world)); }
+    private Path worldFolder(String world) {
+        return root.resolve(DiskHistory.folderName(world));
+    }
 
     /** The world's worktrees, sorted by name, read from disk the first time. */
     private Map<String, Worktree> of(String world) {
         Map<String, Worktree> worktrees = worlds.get(world);
-        if (worktrees != null) return worktrees;
+        if (worktrees != null)
+            return worktrees;
         worktrees = new TreeMap<>();
         worlds.put(world, worktrees);
-        if (root == null || !Files.isDirectory(worldFolder(world))) return worktrees;
+        if (root == null || !Files.isDirectory(worldFolder(world)))
+            return worktrees;
         try (DirectoryStream<Path> folders = Files.newDirectoryStream(worldFolder(world))) {
             for (Path folder : folders) {
                 String name = folder.getFileName().toString();
-                if (!Files.isDirectory(folder)) continue;
+                if (!Files.isDirectory(folder))
+                    continue;
                 if (name.endsWith(".removed")) {
-                    finishRemoval(world, name.substring(0, name.length() - ".removed".length()), folder);
+                    finishRemoval(
+                        world,
+                        name.substring(0, name.length() - ".removed".length()),
+                        folder
+                    );
                     continue;
                 }
                 Worktree worktree = load(world, folder);
-                if (worktree != null) worktrees.put(name, worktree);
+                if (worktree != null)
+                    worktrees.put(name, worktree);
             }
         } catch (IOException failure) {
             warn.accept("Could not read the worktree folder " + worldFolder(world), failure);
@@ -198,21 +256,47 @@ public final class Worktrees {
             return null;
         }
         try {
-            JsonObject json = JsonParser.parseString(Files.readString(record, StandardCharsets.UTF_8)).getAsJsonObject();
-            if (!name.equals(json.get("name").getAsString()) || !NAME.matcher(name).matches()) throw new IOException("the name does not match");
+            JsonObject json = JsonParser
+                .parseString(Files.readString(record, StandardCharsets.UTF_8))
+                .getAsJsonObject();
+            if (!name.equals(json.get("name").getAsString()) || !NAME.matcher(name).matches())
+                throw new IOException("the name does not match");
             JsonElement merged = json.get("merged_at");
             mergedAt = merged == null || merged.isJsonNull() ? null : merged.getAsString();
             JsonElement undone = json.get("undone_merge");
             undoneMerge = undone == null || undone.isJsonNull() ? null : undone.getAsString();
         } catch (IOException | RuntimeException damaged) {
-            warn.accept("Worktree \"" + name + "\" of world " + world + " cannot be read and is left out; its files are in " + folder, damaged);
+            warn.accept(
+                "Worktree \""
+                    + name
+                    + "\" of world "
+                    + world
+                    + " cannot be read and is left out; its files are in "
+                    + folder,
+                damaged
+            );
             return null;
         }
         OverlayFiles files = new OverlayFiles(folder);
         try {
-            return wired(new Worktree(world, name, new Overlay(files, files.load(), warn), record, mergedAt, undoneMerge));
+            return wired(new Worktree(
+                world,
+                name,
+                new Overlay(files, files.load(), warn),
+                record,
+                mergedAt,
+                undoneMerge
+            ));
         } catch (IOException | RuntimeException damaged) {
-            warn.accept("Worktree \"" + name + "\" of world " + world + " cannot be read and is left out; its files are in " + folder, damaged);
+            warn.accept(
+                "Worktree \""
+                    + name
+                    + "\" of world "
+                    + world
+                    + " cannot be read and is left out; its files are in "
+                    + folder,
+                damaged
+            );
             return null;
         }
     }

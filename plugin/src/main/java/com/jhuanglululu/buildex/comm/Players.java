@@ -9,7 +9,14 @@ public interface Players {
     record Target(List<Integer> at, String face, String state) {}
 
     /** {@code eye} and {@code feet} are {@code [x, y, z]}; {@code target} is null when no block is in reach. */
-    record Seen(String name, List<Double> eye, float yaw, float pitch, List<Double> feet, Target target) {}
+    record Seen(
+        String name,
+        List<Double> eye,
+        float yaw,
+        float pitch,
+        List<Double> feet,
+        Target target
+    ) {}
 
     /** {@code blocked} when a teleport was asked for and its target was blocked, so the line has no button. */
     record Told(List<String> delivered, boolean blocked) {}

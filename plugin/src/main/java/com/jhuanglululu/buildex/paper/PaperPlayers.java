@@ -29,17 +29,27 @@ public final class PaperPlayers implements Players {
     static final double TARGET_DISTANCE = 128;
     private final JavaPlugin plugin;
 
-    public PaperPlayers(JavaPlugin plugin) { this.plugin = plugin; }
+    public PaperPlayers(JavaPlugin plugin) {
+        this.plugin = plugin;
+    }
 
-    @Override public List<Seen> players(String worldName) {
+    @Override
+    public List<Seen> players(String worldName) {
         return onServerThread(() -> {
             World world = world(worldName);
             List<Seen> seen = new ArrayList<>();
             for (Player player : world.getPlayers()) {
-                if (RenderEntityData.hidden(player)) continue;
+                if (RenderEntityData.hidden(player))
+                    continue;
                 Location eye = player.getEyeLocation(), feet = player.getLocation();
-                seen.add(new Seen(player.getName(), List.of(eye.getX(), eye.getY(), eye.getZ()), eye.getYaw(), eye.getPitch(),
-                        List.of(feet.getX(), feet.getY(), feet.getZ()), target(player)));
+                seen.add(new Seen(
+                    player.getName(),
+                    List.of(eye.getX(), eye.getY(), eye.getZ()),
+                    eye.getYaw(),
+                    eye.getPitch(),
+                    List.of(feet.getX(), feet.getY(), feet.getZ()),
+                    target(player)
+                ));
             }
             seen.sort(Comparator.comparing(Seen::name, String.CASE_INSENSITIVE_ORDER));
             return seen;
@@ -57,40 +67,74 @@ public final class PaperPlayers implements Players {
         Location eye = player.getEyeLocation();
         Vector direction = eye.getDirection();
         Target[] found = new Target[1];
-        BlockRay.walk(eye.getX(), eye.getY(), eye.getZ(), direction.getX(), direction.getY(), direction.getZ(), TARGET_DISTANCE,
-                (x, y, z) -> {
-                    // Above or below the world: go on only while the ray heads back into it.
-                    if (y < world.getMinHeight()) return direction.getY() > 0;
-                    if (y >= world.getMaxHeight()) return direction.getY() < 0;
-                    if (!world.isChunkLoaded(x >> 4, z >> 4)) return false;
-                    Block block = world.getBlockAt(x, y, z);
-                    if (block.getType().isAir()) return true;
-                    RayTraceResult hit = block.rayTrace(eye, direction, TARGET_DISTANCE, FluidCollisionMode.NEVER);
-                    if (hit == null || hit.getHitBlockFace() == null) return true;
-                    found[0] = new Target(List.of(x, y, z), hit.getHitBlockFace().name().toLowerCase(Locale.ROOT),
-                            block.getBlockData().getAsString());
+        BlockRay.walk(
+            eye.getX(),
+            eye.getY(),
+            eye.getZ(),
+            direction.getX(),
+            direction.getY(),
+            direction.getZ(),
+            TARGET_DISTANCE,
+            (x, y, z) -> {
+                // Above or below the world: go on only while the ray heads back into it.
+                if (y < world.getMinHeight())
+                    return direction.getY() > 0;
+                if (y >= world.getMaxHeight())
+                    return direction.getY() < 0;
+                if (!world.isChunkLoaded(x >> 4, z >> 4))
                     return false;
-                });
+                Block block = world.getBlockAt(x, y, z);
+                if (block.getType().isAir())
+                    return true;
+                RayTraceResult hit =
+                    block.rayTrace(eye, direction, TARGET_DISTANCE, FluidCollisionMode.NEVER);
+                if (hit == null || hit.getHitBlockFace() == null)
+                    return true;
+                found[0] = new Target(
+                    List.of(x, y, z),
+                    hit.getHitBlockFace().name().toLowerCase(Locale.ROOT),
+                    block.getBlockData().getAsString()
+                );
+                return false;
+            }
+        );
         return found[0];
     }
 
-    @Override public Told tell(String worldName, String text, String player, Teleport teleport) {
+    @Override
+    public Told tell(String worldName, String text, String player, Teleport teleport) {
         return onServerThread(() -> {
             World world = world(worldName);
-            List<Player> recipients = world.getPlayers().stream()
-                    .filter(each -> player == null || each.getName().equalsIgnoreCase(player)).toList();
+            List<Player> recipients = world
+                .getPlayers()
+                .stream()
+                .filter(each -> player == null || each.getName().equalsIgnoreCase(player))
+                .toList();
             if (recipients.isEmpty()) {
                 if (player != null) {
-                    throw new ProtocolError("player_not_found", "No player named " + player + " is in world " + worldName + ".");
+                    throw new ProtocolError(
+                        "player_not_found",
+                        "No player named " + player + " is in world " + worldName + "."
+                    );
                 }
                 throw new ProtocolError("no_players", "No players are in world " + worldName + ".");
             }
-            boolean blocked = teleport != null && blocked(world, teleport, Teleport.STANDING_EYE_HEIGHT);
-            Component line = teleport == null || blocked ? TellMessages.tell(text)
-                    : TellMessages.tell(text, teleport.x(), teleport.y(), teleport.z(), teleport.yaw(), teleport.pitch(),
-                            audience -> {
-                                if (audience instanceof Player clicker) teleport(clicker, worldName, teleport);
-                            });
+            boolean blocked =
+                teleport != null && blocked(world, teleport, Teleport.STANDING_EYE_HEIGHT);
+            Component line = teleport == null || blocked
+                ? TellMessages.tell(text)
+                : TellMessages.tell(
+                    text,
+                    teleport.x(),
+                    teleport.y(),
+                    teleport.z(),
+                    teleport.yaw(),
+                    teleport.pitch(),
+                    audience -> {
+                        if (audience instanceof Player clicker)
+                            teleport(clicker, worldName, teleport);
+                    }
+                );
             recipients.forEach(each -> each.sendMessage(line));
             return new Told(recipients.stream().map(Player::getName).toList(), blocked);
         });
@@ -110,38 +154,65 @@ public final class PaperPlayers implements Players {
             return;
         }
         Location here = clicker.getLocation();
-        var _ = clicker.teleportAsync(new Location(world, teleport.x(), teleport.feetY(eyeHeight), teleport.z(),
-                        teleport.yaw() == null ? here.getYaw() : teleport.yaw(), teleport.pitch() == null ? here.getPitch() : teleport.pitch()))
-                .whenComplete((moved, failure) -> {
-                    if (failure != null || !Boolean.TRUE.equals(moved)) clicker.sendMessage(TellMessages.teleportFailed());
-                });
+        var _ = clicker
+            .teleportAsync(new Location(
+                world,
+                teleport.x(),
+                teleport.feetY(eyeHeight),
+                teleport.z(),
+                teleport.yaw() == null ? here.getYaw() : teleport.yaw(),
+                teleport.pitch() == null ? here.getPitch() : teleport.pitch()
+            ))
+            .whenComplete((moved, failure) -> {
+                if (failure != null || !Boolean.TRUE.equals(moved))
+                    clicker.sendMessage(TellMessages.teleportFailed());
+            });
     }
 
     /** The feet and head blocks must be inside the world height and passable. Runs on the server thread. */
     static boolean blocked(World world, Teleport teleport, double eyeHeight) {
-        if (!teleport.insideHeight(eyeHeight, world.getMinHeight(), world.getMaxHeight() - 1)) return true;
+        if (!teleport.insideHeight(eyeHeight, world.getMinHeight(), world.getMaxHeight() - 1))
+            return true;
         int x = teleport.blockX(), y = teleport.feetBlockY(eyeHeight), z = teleport.blockZ();
-        return !world.getBlockAt(x, y, z).isPassable() || !world.getBlockAt(x, y + 1, z).isPassable();
+        return !world.getBlockAt(x, y, z).isPassable()
+            || !world.getBlockAt(x, y + 1, z).isPassable();
     }
 
     private World world(String name) {
         World world = plugin.getServer().getWorld(name);
-        if (world == null) throw new ProtocolError("world_not_found", "World \"" + name + "\" is no longer loaded on the server; try again once it is loaded.");
+        if (world == null)
+            throw new ProtocolError(
+                "world_not_found",
+                "World \""
+                    + name
+                    + "\" is no longer loaded on the server; try again once it is loaded."
+            );
         return world;
     }
 
     /** {@code work}'s result, run on the server thread within 15 s. */
     private <T> T onServerThread(Callable<T> work) {
         try {
-            return plugin.getServer().getScheduler().callSyncMethod(plugin, work).get(15, TimeUnit.SECONDS);
+            return plugin
+                .getServer()
+                .getScheduler()
+                .callSyncMethod(plugin, work)
+                .get(15, TimeUnit.SECONDS);
         } catch (ExecutionException e) {
-            if (e.getCause() instanceof ProtocolError error) throw error;
+            if (e.getCause() instanceof ProtocolError error)
+                throw error;
             throw new IllegalStateException("A task on the server thread failed", e.getCause());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new ProtocolError("server_stopping", "The server is stopping; reconnect when it is back.");
+            throw new ProtocolError(
+                "server_stopping",
+                "The server is stopping; reconnect when it is back."
+            );
         } catch (TimeoutException e) {
-            throw new ProtocolError("timeout", "The server thread did not answer within 15 s; retry.");
+            throw new ProtocolError(
+                "timeout",
+                "The server thread did not answer within 15 s; retry."
+            );
         }
     }
 }
