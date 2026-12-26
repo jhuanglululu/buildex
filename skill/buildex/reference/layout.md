@@ -149,7 +149,7 @@ Solving uses boxes only. Volumes come in on the result: `shell`, `volume` and `g
 
 ```python
 """A two-room L-shaped cottage planned with layout and built from the plan."""
-from buildex import Block, Volume, layout, place_blocks, region
+from buildex import Volume, fill, layout, region
 
 house = layout.Part("house", axis="z", dx=14, dy=5, group=True)   # an L: its box has an empty corner
 hall = house.add("hall", dz=6, pad={"sides": 1, "down": 1})
@@ -162,10 +162,6 @@ front.add_space()
 door = front.add("door", dx=2, dy=2, align={"y": 1})
 front.add_space()
 entrance = front.solve(on=plan[hall].box.face("north"))
-
-
-def fill(positions, block):
-    place_blocks(Block(block).record(*p) for p in positions)
 
 
 with region(plan[house].volume):                      # the L, not its bounding box

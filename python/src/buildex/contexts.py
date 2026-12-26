@@ -7,11 +7,17 @@ from ._region import Box, Volume
 
 
 @contextmanager
-def offset(x, y, z):
+def offset(x, y, z, turns=0):
     """Shift the frame for every read, placement, Volume and mask created inside. Offsets stack.
 
+    With turns, the frame is also turned by quarter turns, clockwise seen from above, about its
+    new (0, 0, 0): with turns=1 its north is the outer east. Positions and block states turn
+    together, and a block read inside is as it looks from there.
+
     A Volume keeps the frame it was created in after the offset exits or another is entered."""
-    _core._offsets.append((_core.check_int(x, "x"), _core.check_int(y, "y"), _core.check_int(z, "z")))
+    now = _core.frame()
+    turns = _core.check_int(turns, "turns")
+    _core._offsets.append((*_core.to_world(x, y, z), (now[3] + turns) % 4))
     try:
         yield
     finally:
@@ -119,9 +125,13 @@ def mirror(axis="x", at=0):
     if axis not in ("x", "z"):
         raise ValueError("axis must be 'x' or 'z'")
     doubled = _plane(at, "at")
+    # The plane in the world: a quarter turn swaps the axes.
+    frame = _core.frame()
+    x2, z2 = _core.turned(*((doubled, 0) if axis == "x" else (0, doubled)), frame[3])
+    if frame[3] % 2:
+        axis = "z" if axis == "x" else "x"
     index = 0 if axis == "x" else 2
-    frame = _core.frame_offset()
-    world2 = doubled + 2 * frame[index]
+    world2 = (x2 if axis == "x" else z2) + 2 * frame[index]
 
     def transform(pos, block):
         p = list(pos)
@@ -137,7 +147,8 @@ def symmetry(turns=4, around=(0, 0)):
     cx2, cz2 = _plane(around[0], "around x"), _plane(around[-1], "around z")
     if (cx2 % 2) != (cz2 % 2):
         raise ValueError("around coordinates must both be integers or both halves")
-    frame = _core.frame_offset()
+    frame = _core.frame()
+    cx2, cz2 = _core.turned(cx2, cz2, frame[3])
     cx2 += 2 * frame[0]
     cz2 += 2 * frame[2]
     step = 4 // turns
@@ -159,7 +170,8 @@ def repeat(count, dx, dy, dz):
     count = _core.check_int(count, "count")
     if count < 1:
         raise ValueError("count must be at least 1")
-    step = (_core.check_int(dx, "dx"), _core.check_int(dy, "dy"), _core.check_int(dz, "dz"))
+    dx, dz = _core.turned(_core.check_int(dx, "dx"), _core.check_int(dz, "dz"), _core.frame()[3])
+    step = (dx, _core.check_int(dy, "dy"), dz)
 
     def transform(pos, block):
         return (((pos[0] + k * step[0], pos[1] + k * step[1], pos[2] + k * step[2]), block)

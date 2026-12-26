@@ -3,17 +3,17 @@
 The names every script uses. Docstrings carry the same rules: `help(buildex.Box)` works in the `buildex` environment.
 
 ```python
-from buildex import (get_block, get_blocks, place_block, place_blocks, world_height,
+from buildex import (get_block, get_blocks, place_block, place_blocks, fill, world_height,
                      Block, Box, Volume, offset, region, mask, batch,
                      mirror, symmetry, repeat, update, shifted, rotated, mirrored,
-                     catalog, regions, schematics, layout, save_region, save_layout)
+                     catalog, directions, regions, schematics, layout, save_region, save_layout)
 ```
 
 Other files: [layout.md](layout.md), [data-blocks.md](data-blocks.md) (`Banner`, `Head`, `Shelf`, `Bookshelf`, `Sign`), [catalog.md](catalog.md), [schematics.md](schematics.md), [errors.md](errors.md).
 
 ## How a script runs
 
-- Coordinates are integers relative to `--origin`. Floats and numpy integers raise `TypeError`; convert with `int()`.
+- Coordinates are integers relative to `--origin`. Any integer type works, numpy's too; floats raise `TypeError`.
 - Placements are staged in memory and sent as one checkpoint when the script ends without an exception. Nothing appears in the world while the script runs.
 - The script runs as `__main__` inside the `buildex` process: `argparse` works, modules next to the script can be imported, and only packages installed in the `buildex` environment are available (by default the standard library).
 - The working directory is the shell's, not the script's.
@@ -30,6 +30,7 @@ A record is a dict `{"x": int, "y": int, "z": int, "state": str}`, with a `"data
 | `get_blocks(positions) -> list[dict]` | Records for an iterable of `(x, y, z)`, in input order. Fetches in bulk; use it for many reads. |
 | `place_block(x, y, z, block) -> int` | Stages a `Block` or state string. Returns the number of positions placed, counting copies from copy contexts; 0 when a region or mask skipped it. The last placement at a position wins. |
 | `place_blocks(records) -> int` | Stages an iterable of records. |
+| `fill(where, block) -> int` | Stages one block at every position of a `Volume`, or of an iterable of positions or records. A `Volume` is filled where it was made, whatever offsets are active. |
 | `world_height() -> (low, high)` | The lowest and highest y of the world, inclusive, in the current frame. A position outside it raises `ValueError`; clamp with this to read down to the world floor. |
 
 ```python
@@ -53,9 +54,11 @@ place_blocks(shifted(records, 10, 0, 0))
 | `.rotated(turns)` | Directional properties rotated by 90° clockwise steps seen from above. |
 | `.mirrored(axis)` | Directional properties mirrored across the plane perpendicular to `"x"` or `"z"`. |
 | `.record(x, y, z)` | The record dict. |
+| `.whole(x, y, z)` | The records of every part of a door, a bed or a tall plant, as a list. The position is the lower half, or the foot of the bed; `facing` leads to its head. For any other block, its one record. |
 
 - Stairs `facing` is the direction the stair rises toward: its full-height back is on that side.
 - `Block("light", level=15)` is an invisible block that gives light (0 to 15). Use it to brighten a cave or an overhang where a lamp would look out of place.
+- A door, bed or tall plant takes two blocks. `place_blocks(Block("oak_door", facing="south").whole(x, y, z))` places both; `place_block` places the one half it is given.
 - `update()` does not set door `hinge`; give the two doors of a double door opposite hinges.
 - Chests, barrels, pots and other block entities read as plain blocks and are placed empty. Only the five kinds in [data-blocks.md](data-blocks.md) keep their data when read and placed again.
 
@@ -98,12 +101,12 @@ room = Box(0, 0, 0, 8, 4, 6)
 door = Box(4, 1, 6, 4, 2, 6)
 
 shell = room - room.expanded(-1)                 # walls, floor and ceiling
-place_blocks(Block("stone_bricks").record(*p) for p in shell - door)
+fill(shell - door, "stone_bricks")
 left, right = (room.face("south") - door.expanded(0, 9, 0)).boxes   # the wall either side of the door
 
 footprint = room | Box(9, 0, 2, 14, 4, 6)        # an L
 with region(footprint):                          # placements outside the L raise RegionError
-    place_blocks(Block("oak_planks").record(*p) for p in footprint.layer(0))
+    fill(footprint.layer(0), "oak_planks")
 ```
 
 - `a | b`, `a & b`, `a - b`, `a ^ b`, or `.union(*others)`, `.intersection(*others)`, `.difference(*others)`.
@@ -115,11 +118,28 @@ with region(footprint):                          # placements outside the L rais
 - Also on any volume: `len`, `.contains`, `.overlaps`, `.positions()`, `.blocks()`, `.shifted`, `.rotated`, `.mirrored`, `.expanded`, `.layer(y)`, `.layers()`.
 - Only a `Box` has `min`, `max`, `size`, `center`, `face`, `faces`, `walls`, `floor`, `ceiling`, `column`, `anchor`, `bounding`. On a plain `Volume` go through `.bounds` or `.boxes`.
 
+## directions
+
+`directions` answers for the six side names used everywhere (`north`, `east`, `south`, `west`, `up`, `down`):
+
+- `directions.opposite("north")` is `"south"`; `directions.left("north")` is `"west"` and `directions.right("north")` is `"east"`, as for someone who faces north. `up` and `down` have no left or right.
+- `directions.step("north", 2)` is `(0, 0, -2)`.
+
 ## Contexts: offset, region, mask, batch
 
 All are used with `with` and nest.
 
-- `offset(x, y, z)`: shifts the frame for every read, placement, box creation and mask inside. Nested offsets add up.
+- `offset(x, y, z, turns=0)`: shifts the frame for every read, placement, box creation and mask inside. Nested offsets add up. `turns` also turns the frame, by quarter turns clockwise seen from above, about its new `(0, 0, 0)`: inside `turns=1`, north is the outer east. Positions and block states turn together, so write a piece once, facing north, and place it facing any side:
+
+  ```python
+  def chair():                      # faces north
+      place_block(0, 0, 0, Block("oak_stairs", facing="south"))
+      place_block(-1, 0, 0, Block("oak_wall_sign", facing="west"))
+
+  for turns, (x, z) in enumerate([(5, 7), (3, 5), (5, 3), (7, 5)]):
+      with offset(x, 1, z, turns=turns):
+          chair()
+  ```
 
   ```python
   for x in (2, 6, 10):

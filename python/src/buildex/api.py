@@ -2,6 +2,7 @@
 from itertools import islice
 
 from . import _core
+from ._region import Volume
 from .blocks import Block
 
 _PREFETCH = 65_536
@@ -10,7 +11,7 @@ _PREFETCH = 65_536
 def get_block(x, y, z):
     """Return the Block at a local position; reads see staged placements except inside a batch."""
     state, data = _core.read_world(_core.to_world(x, y, z))
-    return Block.parse(state, data, validate=False)
+    return _core.turned_block(Block.parse(state, data, validate=False), -_core.frame()[3])
 
 
 def get_blocks(positions):
@@ -34,13 +35,13 @@ def get_blocks(positions):
 def world_height():
     """(lowest y, highest y) of the world, inclusive, in the current frame."""
     _core.require_connection()
-    oy = _core.frame_offset()[1]
+    oy = _core.frame()[1]
     return _core.MIN_Y - oy, _core.MAX_Y - 1 - oy
 
 
 def place_block(x, y, z, block):
     """Stage a block at a local position. Returns the number of positions placed, counting copies."""
-    block = Block.parse(block)
+    block = _core.turned_block(Block.parse(block), _core.frame()[3])
     return _core.stage(_core.expand(_core.to_world(x, y, z), block))
 
 
@@ -49,5 +50,21 @@ def place_blocks(blocks):
     def candidates():
         for record in blocks:
             block = Block.parse(record["state"], record.get("data"))
+            block = _core.turned_block(block, _core.frame()[3])
             yield from _core.expand(_core.to_world(record["x"], record["y"], record["z"]), block)
     return _core.stage(candidates())
+
+
+def fill(where, block):
+    """Stage one block at every position of a Volume, or of an iterable of (x, y, z) or records.
+    Returns the number of positions placed.
+
+    A Volume names world positions, so it is filled where it was made, whatever offsets are
+    active; the block is turned with the active frame, as in place_block."""
+    block = _core.turned_block(Block.parse(block), _core.frame()[3])
+    if isinstance(where, Volume):
+        positions = where._world_positions()
+    else:
+        positions = (_core.to_world(p["x"], p["y"], p["z"]) if isinstance(p, dict)
+                     else _core.to_world(*p) for p in where)
+    return _core.stage(candidate for pos in positions for candidate in _core.expand(pos, block))

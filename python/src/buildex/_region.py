@@ -181,18 +181,31 @@ class Volume:
         for part in parts:
             if not isinstance(part, Volume):
                 raise TypeError(f"Volume takes Volumes, got {type(part).__name__}")
-        frame = parts[0]._frame if parts else _core.frame_offset()
+        frame = parts[0]._frame if parts else _core.frame()
         return _make(_combine([p._in(frame) for p in parts], any), frame)
 
     # Frames ---------------------------------------------------------------------------------
 
     def _in(self, frame):
         """This volume's parts in another frame."""
-        return _moved(self._parts, tuple(ours - theirs for ours, theirs in zip(self._frame, frame)))
+        if self._frame == frame:
+            return self._parts
+        if self._frame[3] == 0 == frame[3]:
+            return _moved(self._parts, tuple(a - b for a, b in zip(self._frame[:3], frame)))
+        parts = []
+        for corners in self._parts:
+            a, b = (_core.into_frame(_core.from_frame(p, self._frame), frame) for p in corners)
+            parts.append((tuple(map(min, a, b)), tuple(map(max, a, b))))
+        # The same volume is cut into other boxes once it is turned.
+        return tuple(parts) if len(parts) == 1 else _combine([parts], any)
 
     def _world(self):
         """The parts in world coordinates."""
-        return _moved(self._parts, self._frame)
+        return self._in((0, 0, 0, 0))
+
+    def _world_positions(self):
+        """Every position in world coordinates, in the order of positions()."""
+        return (_core.from_frame(p, self._frame) for p in self.positions())
 
     def _check(self, others, what):
         for other in others:
@@ -296,13 +309,11 @@ class Volume:
     def blocks(self):
         """Records of every position, read in this volume's frame, with its coordinates."""
         from .api import get_blocks
-        delta = tuple(ours - now for ours, now in zip(self._frame, _core.frame_offset()))
-        records = get_blocks((x + delta[0], y + delta[1], z + delta[2])
-                             for x, y, z in self.positions())
-        if any(delta):
-            for record, (x, y, z) in zip(records, self.positions()):
-                record.update(x=x, y=y, z=z)
-        return records
+        _core._offsets.append(self._frame)
+        try:
+            return get_blocks(self.positions())
+        finally:
+            _core._offsets.pop()
 
     def shifted(self, dx, dy, dz):
         delta = (_core.check_int(dx, "dx"), _core.check_int(dy, "dy"), _core.check_int(dz, "dz"))
@@ -406,12 +417,11 @@ class Box(Volume):
         a = tuple(_core.check_int(n, name) for n, name in ((x1, "x1"), (y1, "y1"), (z1, "z1")))
         b = tuple(_core.check_int(n, name) for n, name in ((x2, "x2"), (y2, "y2"), (z2, "z2")))
         return cls._of(tuple(min(p, q) for p, q in zip(a, b)),
-                       tuple(max(p, q) for p, q in zip(a, b)), _core.frame_offset())
+                       tuple(max(p, q) for p, q in zip(a, b)), _core.frame())
 
     @classmethod
     def _of(cls, lo, hi, frame):
-        """A Box from normalized corners in a frame. The frame is the world position of the
-        box's (0, 0, 0)."""
+        """A Box from normalized corners in a frame (see _core._offsets)."""
         box = object.__new__(cls)
         box.min, box.max, box._frame = lo, hi, frame
         return box

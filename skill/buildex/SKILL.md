@@ -57,7 +57,7 @@ Read [reference/scripting.md](reference/scripting.md) before writing your first 
 ```python
 """A walled room with a doorway and a stair ledge on the north wall. Usage: room.py [--width N]"""
 import argparse
-from buildex import Box, Block, place_blocks, place_block, region, update
+from buildex import Box, Block, fill, place_block, region, update
 
 args = argparse.ArgumentParser()
 args.add_argument("--width", type=int, default=5)
@@ -65,9 +65,9 @@ w = args.parse_args().width
 
 room = Box(0, 0, 0, w - 1, 3, w - 1)
 with region(room.expanded(0, 2, 0)):          # refuse placements outside the plan
-    place_blocks(Block("cobblestone").record(*p) for p in room.floor())
+    fill(room.floor(), "cobblestone")
     for wall in room.walls():
-        place_blocks(Block("oak_planks").record(*p) for p in wall)
+        fill(wall, "oak_planks")
     x, y, z = room.anchor("south-center")
     place_block(x, 1, z, "air")
     place_block(x, 2, z, "air")
@@ -84,6 +84,7 @@ $ buildex run room.py --origin 120 64 -30 -- --width 7
 - Arguments after `--` are the script's `sys.argv[1:]`. The script's folder is on `sys.path`, so helpers can live in modules next to it.
 - `Block(...)` validates against the server's block list and fills default properties; a mistake raises `BlockError` naming the valid values.
 - Without `with update():`, blocks are placed exactly as written: fences do not connect and stairs do not form corners.
+- `offset(x, y, z, turns=1)` moves and turns everything placed inside it, so a piece of furniture is written once and placed facing any side.
 - `region(...)` keeps placements inside the planned box or volume; `mask(...)` avoids overwriting what should stay.
 - A `Volume` is any set of positions, built from boxes with `|`, `&`, `-`, `^`: `room - room.expanded(-1)` is the shell, `wall - door` the wall without its doorway.
 - For a build of several parts (floors, rooms, bays, a facade), plan the boxes with `buildex.layout` instead of computing coordinates by hand.
@@ -166,7 +167,7 @@ Each entry says what the file holds that you cannot get from `--help`, a docstri
 
 | File | Read it | It tells you |
 | --- | --- | --- |
-| [reference/scripting.md](reference/scripting.md) | before the first script | Signatures and rules of `place_block`, `Block`, `Box`, `Volume`, the contexts (`offset`, `region`, `mask`, `batch`, `mirror`, `symmetry`, `repeat`), `update`, the record helpers, `regions`, `save_region` and `save_layout`. |
+| [reference/scripting.md](reference/scripting.md) | before the first script | Signatures and rules of `place_block`, `Block`, `Box`, `Volume`, the contexts (`offset`, `region`, `mask`, `batch`, `mirror`, `symmetry`, `repeat`), `fill`, `directions`, `update`, the record helpers, `regions`, `save_region` and `save_layout`. |
 | [reference/layout.md](reference/layout.md) | when planning a build of several parts | How `buildex.layout` sizes and positions a tree of parts, the `require` relations, and how to read boxes, shells and gaps from the solved plan. |
 | [reference/data-blocks.md](reference/data-blocks.md) | when placing a banner, head, shelf, chiseled bookshelf or sign | The constructor arguments of `Banner`, `Head`, `Shelf`, `Bookshelf`, `Sign` and what each reads back. |
 | [reference/catalog.md](reference/catalog.md) | when choosing blocks by name, tag, property or color | `catalog.get` and `catalog.query`, the shape of an entry, and how color search scores. |

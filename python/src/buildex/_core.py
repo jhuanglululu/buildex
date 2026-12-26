@@ -1,6 +1,8 @@
 """Run state: the connection and world, frames, staging levels, copy contexts, section reads."""
+import operator
 from array import array
 from collections import OrderedDict
+from functools import lru_cache
 
 from .errors import BuildexError, LimitError, RegionError, MaskError
 
@@ -30,7 +32,9 @@ saved_regions = {}
 regions_off = False
 _branch = "main"
 
-# Frames: a stack of offsets added on top of the world origin.
+# Frames: a stack of the frames inside the run's own, the active one last. A frame is
+# (x, y, z, turns): the world position of its (0, 0, 0), and by how many quarter turns, clockwise
+# seen from above, its directions are turned against the world's.
 _offsets = []
 # Staging: levels[0] is committed staging visible to reads; further levels are open batches.
 _levels = [OrderedDict()]
@@ -78,6 +82,7 @@ def start(client, branch, origin, world, blocks, banner_patterns=None):
     _updates.clear()
     _deferred.clear()
     _rewritten.clear()
+    _turned_plain.cache_clear()
     saved_regions.clear()
     skipped_mask = skipped_region = 0
     from . import _update
@@ -104,26 +109,63 @@ def require_connection():
 
 
 def check_int(n, what):
-    if type(n) is not int:
-        raise TypeError(f"{what} must be an integer, got {type(n).__name__}")
-    return n
+    """n as an int, from any integer type (numpy's too); TypeError for anything else."""
+    if type(n) is int:
+        return n
+    if not isinstance(n, bool) and type(n).__name__ != "bool_":
+        try:
+            return operator.index(n)
+        except TypeError:
+            pass
+    raise TypeError(f"{what} must be an integer, got {type(n).__name__}")
 
 
-def frame_offset():
-    x = y = z = 0
-    for dx, dy, dz in _offsets:
-        x, y, z = x + dx, y + dy, z + dz
-    return ORIGIN[0] + x, ORIGIN[1] + y, ORIGIN[2] + z
+def frame():
+    """The active frame, (x, y, z, turns)."""
+    return _offsets[-1] if _offsets else (*ORIGIN, 0)
+
+
+def turned(x, z, turns):
+    """(x, z) after quarter turns about (0, 0), clockwise seen from above: (1, 0) becomes (0, 1)."""
+    for _ in range(turns % 4):
+        x, z = -z, x
+    return x, z
+
+
+def from_frame(pos, frame):
+    """The world position of a position in a frame."""
+    ox, oy, oz, turns = frame
+    x, z = turned(pos[0], pos[2], turns) if turns else (pos[0], pos[2])
+    return x + ox, pos[1] + oy, z + oz
+
+
+def into_frame(pos, frame):
+    """A world position as a position in a frame."""
+    ox, oy, oz, turns = frame
+    x, y, z = pos[0] - ox, pos[1] - oy, pos[2] - oz
+    if turns:
+        x, z = turned(x, z, -turns)
+    return x, y, z
 
 
 def to_world(x, y, z):
-    ox, oy, oz = frame_offset()
-    return (check_int(x, "x") + ox, check_int(y, "y") + oy, check_int(z, "z") + oz)
+    return from_frame((check_int(x, "x"), check_int(y, "y"), check_int(z, "z")), frame())
 
 
 def to_local(pos):
-    ox, oy, oz = frame_offset()
-    return (pos[0] - ox, pos[1] - oy, pos[2] - oz)
+    return into_frame(pos, frame())
+
+
+@lru_cache(maxsize=4096)
+def _turned_plain(block, turns):
+    return block.rotated(turns)
+
+
+def turned_block(block, turns):
+    """block.rotated(turns), remembered for blocks without data."""
+    if not turns % 4:
+        return block
+    return block.rotated(turns) if block.data is not None else _turned_plain(block, turns % 4)
 
 
 def check_world(pos):
@@ -202,12 +244,16 @@ def _described(boxes):
     """A region's world boxes for an error message, in the current frame."""
     if not boxes:
         return "an empty region"
+
+    def local(lo, hi):
+        a, b = to_local(lo), to_local(hi)
+        return f"{tuple(map(min, a, b))}-{tuple(map(max, a, b))}"
     if len(boxes) == 1:
         (lo, hi), = boxes
-        return f"region {to_local(lo)}-{to_local(hi)}"
+        return f"region {local(lo, hi)}"
     lo = tuple(min(b[0][a] for b in boxes) for a in range(3))
     hi = tuple(max(b[1][a] for b in boxes) for a in range(3))
-    return f"region of {len(boxes)} boxes within {to_local(lo)}-{to_local(hi)}"
+    return f"region of {len(boxes)} boxes within {local(lo, hi)}"
 
 
 def _rejection(pos, produced_by, regions, masks, raising):
@@ -225,7 +271,7 @@ def _rejection(pos, produced_by, regions, masks, raising):
             return "region"
     for predicate, violation in masks:
         state, data = read_world(pos)
-        current = Block.parse(state, data, validate=False)
+        current = turned_block(Block.parse(state, data, validate=False), -frame()[3])
         lx, ly, lz = to_local(pos)
         if not predicate(lx, ly, lz, current):
             if raising and violation == "error":

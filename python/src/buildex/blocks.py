@@ -2,7 +2,7 @@
 factories."""
 import unicodedata
 
-from . import _core
+from . import _core, directions
 from .errors import BlockError
 
 _FACINGS = ["north", "east", "south", "west"]
@@ -71,7 +71,7 @@ def _canonical_props(entry, props):
 
 
 def _value_text(value):
-    if isinstance(value, bool):
+    if isinstance(value, bool) or type(value).__name__ == "bool_":     # numpy's is no bool
         return "true" if value else "false"
     return str(value)
 
@@ -190,6 +190,22 @@ class Block(str):
             cell["data"] = self.data
         return cell
 
+    def whole(self, x, y, z):
+        """Records of every part of a block that takes two positions, as a list: both halves of a
+        door or a tall plant from the lower one at (x, y, z), or a bed from its foot there to its
+        head toward facing. For any other block, its one record.
+
+        The parts are known from the block's properties, so outside `buildex run` name them:
+        Block("oak_door", half="lower", facing="south")."""
+        if self._props.get("half") in ("lower", "upper"):
+            return [self.set(half="lower").record(x, y, z),
+                    self.set(half="upper").record(x, y + 1, z)]
+        if self._props.get("part") in ("head", "foot"):
+            dx, _, dz = directions.step(self._props["facing"])
+            return [self.set(part="foot").record(x, y, z),
+                    self.set(part="head").record(x + dx, y, z + dz)]
+        return [self.record(x, y, z)]
+
     def rotated(self, turns):
         """Rotate directional properties by 90-degree clockwise steps around the vertical axis."""
         turns = _core.check_int(turns, "turns") % 4
@@ -205,6 +221,9 @@ class Block(str):
         props = dict(self._props)
         if "facing" in props:
             props["facing"] = _MIRROR_FACING[axis].get(props["facing"], props["facing"])
+        if "orientation" in props:
+            props["orientation"] = "_".join(_MIRROR_FACING[axis].get(side, side)
+                                            for side in props["orientation"].split("_"))
         if "rotation" in props:
             r = int(props["rotation"])
             props["rotation"] = str((16 - r) % 16 if axis == "x" else (8 - r) % 16)
@@ -263,6 +282,9 @@ def _rotate_once(props):
         props["rotation"] = str((int(props["rotation"]) + 4) % 16)
     if "shape" in props and props["shape"] in _RAIL_ROTATE:
         props["shape"] = _RAIL_ROTATE[props["shape"]]
+    if "orientation" in props:
+        props["orientation"] = "_".join(directions.right(side) if side in _FACINGS else side
+                                        for side in props["orientation"].split("_"))
     if all(side in props for side in _SIDE_PROPS):
         n, e, s, w = (props[side] for side in _SIDE_PROPS)
         props["east"], props["south"], props["west"], props["north"] = n, e, s, w

@@ -211,7 +211,7 @@ class Part:
                 raise TypeError(f"solve(on=) takes a Box, got {type(on).__name__}")
             frame, at = on._frame, list(on.min)
         else:
-            frame, at = _core.frame_offset(), list(_point(at, "at"))
+            frame, at = _core.frame(), list(_point(at, "at"))
         errors = []
         root = _build(self, None, errors, frame)
         if on is not None:
