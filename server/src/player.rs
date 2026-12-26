@@ -38,6 +38,7 @@ const SPAWN: Vec3 = Vec3::new(0.5, -60.0, 0.5);
 /// A player below this height, which is under the lowest block there can be, is put back at the
 /// start.
 const LOWEST_Y: f64 = -80.0;
+/// The mode a player joins in.
 const GAME_MODE: GameMode = GameMode::Creative;
 const NOON: i64 = 6000;
 /// How far a player's view is followed to the block it is on.
@@ -214,6 +215,7 @@ impl Player {
             Input::Settings(settings) => self.info = settings.information,
             Input::Select(slot) => self.inventory.client_selected(slot),
             Input::SwapHands => self.inventory.swap_hands(),
+            Input::Drop { .. } if self.is_spectator() => self.ui.client_took_all(),
             Input::Drop { whole_stack } => {
                 // What is dropped is gone.
                 let _ = self.inventory.drop_held(whole_stack);
@@ -229,9 +231,12 @@ impl Player {
     fn read_inventory(&mut self, packet: &Serverbound, setting: &Setting) {
         // What is thrown out of the window is gone.
         let inventory = &mut self.inventory;
-        let _ = self
-            .ui
-            .creative_slot(packet, GAME_MODE, inventory, &setting.registries);
+        let _ = self.ui.creative_slot(
+            packet,
+            self.avatar.entity.game_mode(),
+            inventory,
+            &setting.registries,
+        );
         let name = &self.avatar.row.profile.name;
         let _ = self.ui.read_book(packet, name, &mut self.inventory);
     }
@@ -252,6 +257,23 @@ impl Player {
             | TeleportFlags::DELTA_Y
             | TeleportFlags::DELTA_Z;
         self.link.conn.send(&teleport)
+    }
+
+    pub fn is_spectator(&self) -> bool {
+        self.avatar.entity.game_mode() == GameMode::Spectator
+    }
+
+    /// Goes from creative to spectator mode, which flies through blocks and which the others don't
+    /// see, or back.
+    pub fn switch_mode(&mut self) -> Result<(), ConnError> {
+        let (mode, name) = if self.is_spectator() {
+            (GameMode::Creative, "Creative")
+        } else {
+            (GameMode::Spectator, "Spectator")
+        };
+        self.link.conn.send(&self.avatar.set_game_mode(mode))?;
+        (self.avatar.entity).set_hidden(mode == GameMode::Spectator);
+        self.say(chat::done(format!("{name} mode")))
     }
 
     /// Takes the player to stand with the eyes at a place, if there is room.
@@ -300,7 +322,7 @@ impl Player {
         session: &mut Session,
         setting: &mut Setting,
     ) -> Result<bool, ConnError> {
-        if dig.phase != DigPhase::Start || !self.reaches(dig.pos) {
+        if dig.phase != DigPhase::Start || self.is_spectator() || !self.reaches(dig.pos) {
             return Ok(false);
         }
         if self.holds_axe() {
@@ -383,7 +405,10 @@ impl Player {
 
     /// Puts on the armor in a hand. No other item does anything here without a block.
     fn put_on(&mut self, hand: Hand) -> Result<(), ConnError> {
-        let Some(equipped) = self.inventory.equip_from(hand, GAME_MODE) else {
+        let Some(equipped) = self
+            .inventory
+            .equip_from(hand, self.avatar.entity.game_mode())
+        else {
             self.ui.client_took_all();
             return Ok(());
         };
@@ -415,7 +440,7 @@ impl Player {
         let view = world.view(self.branch()).ok();
         let state = view.and_then(|view| Some(view.peek(position)?.state));
         if let Some(picked) = state.and_then(pick) {
-            self.inventory.pick(picked, GAME_MODE);
+            self.inventory.pick(picked, self.avatar.entity.game_mode());
         }
     }
 

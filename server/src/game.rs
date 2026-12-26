@@ -108,12 +108,14 @@ impl Players for Crowd {
     fn seen(&self, site: &Site) -> Vec<Value> {
         self.sorted()
             .into_iter()
+            .filter(|player| !player.is_spectator())
             .map(|player| player.seen(&site.world))
             .collect()
     }
 
     fn captured(&self, site: &Site, bounds: BlockBounds) -> Vec<Value> {
         let mut inside: Vec<(&Uuid, &Player)> = (self.players.iter())
+            .filter(|(_, player)| !player.is_spectator())
             .filter(|(_, player)| bounds.contains(player.position().block_pos()))
             .collect();
         inside.sort_by_key(|(id, _)| id.to_string());
@@ -300,6 +302,7 @@ impl Game {
         self.site.annotations.expire(now);
 
         let bodies: Vec<(EntityId, Aabb)> = (self.crowd.players.values())
+            .filter(|player| !player.is_spectator())
             .map(|player| {
                 let entity = &player.avatar.entity;
                 (
@@ -697,6 +700,7 @@ fn run(
             player.say(chat::memory(&parts))
         }
         Command::Fly(to) => player.fly(to),
+        Command::SwitchMode => player.switch_mode(),
         Command::View(name) => {
             let Some(worktree) = site.world.worktrees.get(&name) else {
                 return player.say(chat::failed(text!("No worktree <aqua>{name}")));

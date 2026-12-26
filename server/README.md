@@ -2,8 +2,8 @@
 
 A Minecraft 26.3 server made only for Buildex, on [simc](../../simc). It speaks the same protocol as
 the Paper plugin, so the `buildex` CLI works with it unchanged. It is an experiment beside the
-plugin: one flat world up to vanilla's world border, creative mode, nothing that moves or
-grows by itself.
+plugin: one flat world up to vanilla's world border, creative and spectator mode, nothing that moves
+or grows by itself.
 
 It needs the simc repository next to this one, at `../../simc`.
 
@@ -43,7 +43,8 @@ loses at most that much.
 | `//preview` | Show the clipboard where `//paste` would put it, wherever you go, or stop that. |
 | `//undo [COUNT]`, `//redo [COUNT]` | Your own edits on the branch you see, also after you left and came back. They are not in Buildex's log. |
 | `//scratch` | Start marking things: the second time, every block that any player changed on this branch in between is put back. |
-| `/tp X Y Z` | Go there, without a line in the chat. `/tp ^ ^ ^20` is 20 blocks ahead, and you keep your speed. |
+| `/tp X Y Z`, `/tp @s X Y Z` | Go there, without a line in the chat. `/tp ^ ^ ^20` is 20 blocks ahead, and you keep your speed. |
+| `/gm` | Switch between creative and spectator mode, which flies through blocks. The other players, captures and `buildex players` don't see a spectator. |
 | `/memory` | How much memory the server and its largest parts use. |
 
 Edits are made at once. The selection and the preview are display entities that only you see. A

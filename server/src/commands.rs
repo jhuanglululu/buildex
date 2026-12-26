@@ -80,6 +80,8 @@ pub enum Command {
     Teleport(Teleport),
     /// Go somewhere without a word.
     Fly(Vec3),
+    /// Go from creative to spectator mode, or back.
+    SwitchMode,
     /// Open a scratch, or close it.
     Scratch,
     Memory,
@@ -301,18 +303,23 @@ pub fn dispatcher(registries: &Arc<Registries>) -> Dispatcher {
         .literal("buildex:tp")
         .then(c.argument(REST, greedy_string()).executes(teleport));
 
-    let fly = c.argument(POSITION, vec3(true)).executes(|context| {
-        let Source { at, rotation, .. } = *context.source();
-        let to = context.get(POSITION).position(at, rotation);
-        if ![to.x, to.y, to.z].iter().all(|side| side.abs() < 3e7) {
-            return wrong("That is too far away".to_owned());
-        }
-        Ok(Command::Fly(to))
-    });
-    let fly = c.literal("tp").then(fly);
+    let fly = || {
+        c.argument(POSITION, vec3(true)).executes(|context| {
+            let Source { at, rotation, .. } = *context.source();
+            let to = context.get(POSITION).position(at, rotation);
+            if ![to.x, to.y, to.z].iter().all(|side| side.abs() < 3e7) {
+                return wrong("That is too far away".to_owned());
+            }
+            Ok(Command::Fly(to))
+        })
+    };
+    // A client reads real selectors only with an operator's permission level, so `@s` is a word.
+    let fly = (c.literal("tp").then(fly())).then(c.literal("@s").then(fly()));
+    let mode = c.literal("gm").executes(|_| Ok(Command::SwitchMode));
     let memory = c.literal("memory").executes(|_| Ok(Command::Memory));
 
     commands.register(fly);
+    commands.register(mode);
     commands.register(memory);
     commands.register(worktree);
     commands.register(region);
