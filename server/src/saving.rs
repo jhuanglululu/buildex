@@ -121,6 +121,10 @@ pub fn copy(world: &World, regions: &Regions, rules: &AllRules) -> Copy {
             format!("base-{name}"),
             snapshot_patch(&worktree.base, height),
         ));
+        files.push((
+            format!("original-{name}"),
+            snapshot_patch(&worktree.original, height),
+        ));
         let state = WorktreeState {
             merged_at: worktree.merged_at.clone(),
             undone_merge: worktree.undone_merge.clone(),
@@ -215,6 +219,11 @@ impl Saves {
             let mut worktree = Worktree::new(height);
             worktree.fill(layer);
             worktree.base = read_patch(&save.join(format!("base-{name}.simc")), &registries)?;
+            let original = save.join(format!("original-{name}.simc"));
+            // Saves from before merges moved bases have none.
+            if original.exists() {
+                worktree.original = read_patch(&original, &registries)?;
+            }
             worktree.history = self.history(saved.history, &registries)?;
             worktree.merged_at = saved.merged_at;
             worktree.undone_merge = saved.undone_merge;

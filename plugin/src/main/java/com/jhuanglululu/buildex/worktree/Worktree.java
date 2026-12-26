@@ -13,6 +13,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * One worktree of one world: its name, its overlay, and the {@code main} checkpoint that merged
@@ -128,6 +129,69 @@ public final class Worktree {
         }
         overlay.apply(edits);
         return changes;
+    }
+
+    /**
+     * {@code main} now holds the block of every entry, by a merge that wrote the cells in
+     * {@code written}: makes it their base, in one saved step.
+     */
+    public void rebaseMerged(List<Overlay.Located> entries, Set<Long> written) {
+        List<Overlay.Edit> edits = new ArrayList<>();
+        for (Overlay.Located each : entries) {
+            Entry entry = each.entry();
+            boolean wrote = written.contains(Conflicts.key(each.x(), each.y(), each.z()));
+            if (!wrote && entry.base().equals(entry.block()))
+                continue;
+            edits.add(new Overlay.Edit(
+                each.x(),
+                each.y(),
+                each.z(),
+                wrote
+                    ? entry.merged(entry.block())
+                    : new Entry(entry.block(), entry.block(), entry.original())
+            ));
+        }
+        overlay.apply(edits);
+    }
+
+    /** A merge of the worktree that made {@code changes} was undone on {@code main}: its bases go back too. */
+    public void rebaseUnmerged(List<Change> changes, WorldAccess main) {
+        rebase(changes, main, true);
+    }
+
+    /** A merge of the worktree that made {@code changes} was redone on {@code main}. */
+    public void rebaseRemerged(List<Change> changes, WorldAccess main) {
+        rebase(changes, main, false);
+    }
+
+    /**
+     * Moves the bases that are the block on one side of {@code changes} to the other side. A cell
+     * where {@code main} does not hold that side, because the undo or redo left a later change
+     * alone, keeps its base, so the later change is a conflict.
+     */
+    private void rebase(List<Change> changes, WorldAccess main, boolean undone) {
+        List<Overlay.Located> cells = new ArrayList<>();
+        List<String> expected = new ArrayList<>();
+        for (Change change : changes) {
+            Entry entry = overlay.get(change.x(), change.y(), change.z());
+            if (entry == null || (undone && entry.original() == null))
+                continue;
+            if (!entry.base().state().equals(undone ? change.after() : change.before()))
+                continue;
+            cells.add(new Overlay.Located(change.x(), change.y(), change.z(), entry));
+            expected.add(undone ? change.before() : change.after());
+        }
+        Map<Long, Block> onMain = Conflicts.mainBlocks(cells, main);
+        List<Overlay.Edit> edits = new ArrayList<>(cells.size());
+        for (int i = 0; i < cells.size(); i++) {
+            Overlay.Located cell = cells.get(i);
+            Block now = onMain.get(Conflicts.key(cell.x(), cell.y(), cell.z()));
+            if (!now.state().equals(expected.get(i)))
+                continue;
+            Entry entry = undone ? cell.entry().unmerged(now) : cell.entry().merged(now);
+            edits.add(new Overlay.Edit(cell.x(), cell.y(), cell.z(), entry));
+        }
+        overlay.apply(edits);
     }
 
     /**

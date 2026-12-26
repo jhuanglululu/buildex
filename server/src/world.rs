@@ -2,8 +2,9 @@
 //!
 //! `main` is a store. A worktree is a layer of its own over it: a store that is all holes, but for
 //! the cells the worktree changed. So a worktree shows what `main` holds now wherever it changed
-//! nothing itself. What `main` held under each of those cells when the worktree first wrote it is a
-//! patch, the base, and the cells where `main` moved on since are the changes that patch would make.
+//! nothing itself. What `main` held under each of those cells when the worktree first wrote it, or
+//! what the last merge left there, is a patch, the base, and the cells where `main` moved on since
+//! are the changes that patch would make.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -45,8 +46,11 @@ pub struct World {
 pub struct Worktree {
     /// The worktree's own cells, and holes.
     pub layer: Tracked<SparseStore<Block>>,
-    /// What `main` held at each of those cells when the worktree took it.
+    /// What `main` held at each of those cells when the worktree took it, or after the last merge.
     pub base: Patch<Block>,
+    /// What `main` held at the cells that a merge wrote, before the first one did. It counts only
+    /// where the worktree has a cell.
+    pub original: Patch<Block>,
     pub history: History,
     /// The checkpoint on `main` that merged the worktree as it is now.
     pub merged_at: Option<String>,
@@ -91,6 +95,7 @@ impl Worktree {
         Worktree {
             layer: Tracked::new(SparseStore::new(height)),
             base: Patch::new(),
+            original: Patch::new(),
             history: History::default(),
             merged_at: None,
             undone_merge: None,
@@ -185,6 +190,77 @@ impl Worktree {
                 undo: undo_base,
                 redo: base,
             },
+        }
+    }
+
+    /// Undoes or redoes an edit: `layer` and `base` are the cells to go back to, and `shown` the
+    /// blocks they show. Merges and syncs change bases, so a cell that stays keeps the base it has.
+    fn restore(
+        &mut self,
+        layer: &Patch<Block>,
+        base: &Patch<Block>,
+        shown: &Patch<Block>,
+    ) -> CellStep {
+        let mut new_layer = Patch::new();
+        let mut new_base = Patch::new();
+        let mut own = SectionReader::new(&self.layer);
+        for (pos, target) in cells(layer) {
+            let has_cell = own.peek(pos).is_some();
+            if let Some(block) = target {
+                new_layer.set(pos, block.clone());
+                if !has_cell && let Some(base) = base.get(pos) {
+                    new_base.set(pos, base.into_owned());
+                }
+                continue;
+            }
+            // Without a cell the worktree would show what a merge wrote to `main`. Until the next
+            // merge takes it back there, a cell shows the block from before the worktree's edit.
+            let original = self.original.get(pos).filter(|original| {
+                has_cell
+                    && shown.get(pos).as_ref() == Some(original)
+                    && self.base.get(pos).as_ref() != Some(original)
+            });
+            if let Some(original) = original {
+                new_layer.set(pos, original.into_owned());
+            } else {
+                new_layer.unset(pos);
+                new_base.unset(pos);
+            }
+        }
+        self.step(new_layer, new_base)
+    }
+
+    /// `main` holds every block of the worktree now, by a merge that `undo` takes back.
+    fn rebase_merged(&mut self, undo: &Patch<Block>) {
+        self.base = self.as_patch();
+        // Where an earlier merge wrote, the block from before that one stays.
+        self.original = undo.clone().then(std::mem::take(&mut self.original));
+    }
+
+    /// Moves the bases that are the block a merge found (`from`) to the one it wrote (`to`), or
+    /// back once it is undone. Where `main` doesn't hold `to`, because the undo or redo left a
+    /// later change alone, the base stays, so the later change is a conflict.
+    fn follow_main(&mut self, main: &Main, from: &Patch<Block>, to: &Patch<Block>, undone: bool) {
+        let mut layer = SectionReader::new(&self.layer);
+        let mut main = SectionReader::new(main);
+        for (pos, to) in to.blocks() {
+            let is_from = from
+                .get(pos)
+                .is_some_and(|from| self.base.get(pos) == Some(from));
+            if !is_from || layer.peek(pos).is_none() || main.peek(pos) != Some(to) {
+                continue;
+            }
+            let original = self.original.get(pos).map(|original| original.into_owned());
+            match original {
+                None if undone => continue,
+                None => {
+                    let from = from.get(pos).expect("the base is this block").into_owned();
+                    self.original.set(pos, from);
+                }
+                Some(original) if undone && original == *to => self.original.revert(pos),
+                Some(_) => {}
+            }
+            self.base.set(pos, to.clone());
         }
     }
 
@@ -383,7 +459,7 @@ impl World {
             if let Some(cells) = &mut edit.cells {
                 let worktree = self.worktree_mut(branch)?;
                 worktree.changed();
-                let found = worktree.step(cells.layer.undo.clone(), cells.base.undo.clone());
+                let found = worktree.restore(&cells.layer.undo, &cells.base.undo, &edit.shown.undo);
                 cells.layer.redo = found.layer.undo;
                 cells.base.redo = found.base.undo;
                 restored.cells = std::mem::take(&mut restored.cells).then(edit.shown.undo.clone());
@@ -394,6 +470,10 @@ impl World {
                     .sort(&self.main, &edit.shown.undo, expected, keep)
                     .written;
                 edit.found = self.main.apply_with_undo(write).undo;
+                if let Some(worktree) = merged_by(&mut self.worktrees, &record.checkpoint) {
+                    let shown = &record.edit.shown;
+                    worktree.follow_main(&self.main, &shown.redo, &shown.undo, true);
+                }
             }
             restored.checkpoints.push(record.checkpoint.id.clone());
             let checkpoint = record.checkpoint.clone();
@@ -415,7 +495,7 @@ impl World {
             if let Some(cells) = &mut edit.cells {
                 let worktree = self.worktree_mut(branch)?;
                 worktree.changed();
-                let found = worktree.step(cells.layer.redo.clone(), cells.base.redo.clone());
+                let found = worktree.restore(&cells.layer.redo, &cells.base.redo, &edit.shown.redo);
                 cells.layer.undo = found.layer.undo;
                 cells.base.undo = found.base.undo;
                 restored.cells = std::mem::take(&mut restored.cells).then(edit.shown.redo.clone());
@@ -428,6 +508,10 @@ impl World {
                 edit.shown.redo = edit.shown.redo.then(found);
                 let _ = self.main.apply(sorted.written);
                 self.merge_redone(&record.checkpoint);
+                if let Some(worktree) = merged_by(&mut self.worktrees, &record.checkpoint) {
+                    let shown = &record.edit.shown;
+                    worktree.follow_main(&self.main, &shown.undo, &shown.redo, false);
+                }
             }
             restored.checkpoints.push(record.checkpoint.id.clone());
             let checkpoint = record.checkpoint.clone();
@@ -447,7 +531,7 @@ impl World {
     }
 
     fn merge_undone(&mut self, checkpoint: &Checkpoint) {
-        if let Some(worktree) = self.merged_by(checkpoint)
+        if let Some(worktree) = merged_by(&mut self.worktrees, checkpoint)
             && worktree.merged_at.as_ref() == Some(&checkpoint.id)
         {
             worktree.undone_merge = worktree.merged_at.take();
@@ -455,18 +539,11 @@ impl World {
     }
 
     fn merge_redone(&mut self, checkpoint: &Checkpoint) {
-        if let Some(worktree) = self.merged_by(checkpoint)
+        if let Some(worktree) = merged_by(&mut self.worktrees, checkpoint)
             && worktree.undone_merge.as_ref() == Some(&checkpoint.id)
         {
             worktree.merged_at = worktree.undone_merge.take();
         }
-    }
-
-    fn merged_by(&mut self, checkpoint: &Checkpoint) -> Option<&mut Worktree> {
-        let is_merge = checkpoint.kind == "merge";
-        is_merge
-            .then(|| self.worktrees.get_mut(&checkpoint.label))
-            .flatten()
     }
 
     /// The cells where `a` and `b` disagree, ordered by x, y and z. Between a worktree and `main`,
@@ -581,9 +658,10 @@ impl World {
                 ),
             ));
         }
-        let edit = Edit::of_main(undo, patch);
+        let edit = Edit::of_main(undo.clone(), patch);
         let made = self.record(MAIN, request_id, "merge", name.to_owned(), None, edit)?;
         let worktree = self.worktree_mut(name)?;
+        worktree.rebase_merged(&undo);
         worktree.changed();
         worktree.merged_at = Some(made.id.clone());
         Ok(Ok(made))
@@ -620,6 +698,17 @@ impl World {
         self.removed.extend(self.worktrees.remove_entry(name));
         Ok(())
     }
+}
+
+/// The worktree that `checkpoint` merged, if it is a merge and the worktree is still there.
+fn merged_by<'a>(
+    worktrees: &'a mut BTreeMap<String, Worktree>,
+    checkpoint: &Checkpoint,
+) -> Option<&'a mut Worktree> {
+    let is_merge = checkpoint.kind == "merge";
+    is_merge
+        .then(|| worktrees.get_mut(&checkpoint.label))
+        .flatten()
 }
 
 /// What to write of a patch, by [`Restored::sort`].

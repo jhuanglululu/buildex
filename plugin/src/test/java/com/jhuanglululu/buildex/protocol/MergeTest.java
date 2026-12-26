@@ -328,6 +328,56 @@ class MergeTest {
     }
 
     @Test
+    void aWorktreeChangedAfterItsMergeMergesAgainAndOnlyLaterChangesOfMainConflict() {
+        worktrees.create("world", "w");
+        commit("w", STONE, new int[] {0, 70, 0}, new int[] {1, 70, 0}, new int[] {2, 70, 0});
+        merge("w", UUID.randomUUID().toString());
+        commit("w", DIRT, new int[] {0, 70, 0}, new int[] {1, 70, 0});
+        main.set(1, 70, 0, PLANKS);
+
+        JsonObject found = conflicts("w", "main", "");
+        assertEquals(1, found.get("total").getAsInt());
+        assertEquals(JsonParser.parseString("[1,70,0,1,70,0]"), found.get("box"));
+        yieldTo("w", "main", null);
+        merge("w", UUID.randomUUID().toString());
+        assertEquals(DIRT, main.stateAt(0, 70, 0));
+        assertEquals(PLANKS, main.stateAt(1, 70, 0));
+
+        // Undoing both merges leaves the bases as before the first one, so it merges as at first.
+        undo("main");
+        assertEquals(STONE, main.stateAt(0, 70, 0));
+        assertEquals(0, conflicts("w", "main", "").get("total").getAsInt());
+        undo("main");
+        assertEquals(AIR, main.stateAt(0, 70, 0));
+        assertEquals(0, conflicts("w", "main", "").get("total").getAsInt());
+        assertEquals(AIR, worktree("w").overlay().get(0, 70, 0).base().state());
+        redo("main");
+        redo("main");
+        assertEquals(DIRT, main.stateAt(0, 70, 0));
+        assertEquals(0, conflicts("w", "main", "").get("total").getAsInt());
+    }
+
+    @Test
+    void undoingAWorktreeCheckpointFromBeforeTheMergeIsCarriedToMainByTheNextMerge() {
+        main.set(0, 70, 0, BANNER, RED);
+        worktrees.create("world", "w");
+        commit("w", STONE, new int[] {0, 70, 0}, new int[] {1, 70, 0});
+        merge("w", UUID.randomUUID().toString());
+
+        undo("w");
+        assertEquals(0, conflicts("w", "main", "").get("total").getAsInt());
+        merge("w", UUID.randomUUID().toString());
+        assertEquals(BANNER, main.stateAt(0, 70, 0));
+        assertEquals(RED, main.dataAt(0, 70, 0));
+        assertEquals(AIR, main.stateAt(1, 70, 0));
+
+        redo("w");
+        merge("w", UUID.randomUUID().toString());
+        assertEquals(STONE, main.stateAt(0, 70, 0));
+        assertEquals(STONE, main.stateAt(1, 70, 0));
+    }
+
+    @Test
     void twoOverlappingWorktreesAreResolvedWithYieldAndBothMerged() {
         worktrees.create("world", "w1");
         worktrees.create("world", "w2");

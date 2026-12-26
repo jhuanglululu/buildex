@@ -163,15 +163,16 @@ public final class Overlay {
             return;
         }
         Entry entry = edit.entry();
-        Entry shared = new Entry(
-            new Block(name(entry.block().state()), entry.block().data()),
-            new Block(name(entry.base().state()), entry.base().data())
-        );
+        Entry shared =
+            new Entry(shared(entry.block()), shared(entry.base()), shared(entry.original()));
         if (sections.computeIfAbsent(key, k -> new HashMap<>()).put(index, shared) == null)
             size++;
     }
 
-    private String name(String state) {
-        return names.computeIfAbsent(state, s -> s);
+    /** {@code block} with the one instance of its state name; null for null. */
+    private Block shared(Block block) {
+        return block == null
+            ? null
+            : new Block(names.computeIfAbsent(block.state(), s -> s), block.data());
     }
 }

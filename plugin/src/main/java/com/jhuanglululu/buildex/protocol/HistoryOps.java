@@ -115,11 +115,14 @@ final class HistoryOps {
         /** Before the checkpoint's cells are written back. */
         default void beforeUndo(Checkpoint checkpoint) {}
 
+        /** After the checkpoint, which made {@code changes}, left the log. */
+        default void afterUndo(Checkpoint checkpoint, List<Change> changes) {}
+
         /** Before the checkpoint's cells are written again. */
         default void beforeRedo(Checkpoint checkpoint) {}
 
-        /** After the checkpoint is back in the log. */
-        default void afterRedo(Checkpoint checkpoint) {}
+        /** After the checkpoint, which first made {@code changes}, is back in the log. */
+        default void afterRedo(Checkpoint checkpoint, List<Change> changes) {}
     }
 
     static Map<String, Object> undo(
@@ -227,6 +230,7 @@ final class HistoryOps {
                 found.add(written ? new Found(result.found(), result.foundEntity()) : null);
             }
             store.markUndone(newest.get(i), found);
+            hooks.afterUndo(all.get(i), list);
             tally.done(newest.get(i));
         }
         return tally.result();
@@ -317,7 +321,7 @@ final class HistoryOps {
                 );
             }
             store.markRedone(ids.get(i), updated);
-            hooks.afterRedo(all.get(i));
+            hooks.afterRedo(all.get(i), changes);
             tally.done(ids.get(i));
         }
         return tally.result();

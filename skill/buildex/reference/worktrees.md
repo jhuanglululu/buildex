@@ -1,6 +1,6 @@
 # Worktrees: conflicts and merging
 
-A worktree records, for each cell it changed, its block and the `main` block at the time it first wrote the cell (the base). Cells it has not written show live `main`. Names are 1 to 32 of `a-z`, `0-9`, `_`, `-`, starting with a letter or digit; `main` is reserved.
+A worktree records, for each cell it changed, its block and the `main` block at the time it first wrote the cell, or after the last merge (the base). Cells it has not written show live `main`. Names are 1 to 32 of `a-z`, `0-9`, `_`, `-`, starting with a letter or digit; `main` is reserved.
 
 The main agent resolves conflicts. An agent working inside a worktree reports to it instead of merging on its own.
 
@@ -40,6 +40,7 @@ To combine two worktrees, check `conflicts A B`, make one yield to the other whe
 `buildex worktree merge NAME` writes the worktree to `main` as one checkpoint of kind `merge`: `main cp-8  merged roof-a  placed 8`. With any conflict against `main` it writes nothing, lists the conflicts and exits 1.
 
 - Undoing the merge checkpoint on `main` un-merges it.
-- To change something after a merge, use a new worktree. A merged worktree keeps the bases from before the merge, so when it changes a merged cell again, the next merge reports a conflict with its own earlier blocks.
+- To change something after a merge, keep working in the same worktree and merge again. The merge made its blocks the new base, so only cells that something else changed on `main` since then conflict, and the second merge writes only what differs.
+- Undoing a checkpoint of the worktree from before the merge works too: the worktree shows the earlier blocks, and the next merge takes them to `main`.
 - A merged worktree is kept, and `worktree list` shows `merged at main cp-N` until that merge is undone or the worktree gets a new checkpoint.
 - `buildex worktree remove NAME...` deletes worktrees and their history. `--merged` picks every worktree that is merged or has no cells. A worktree with cells that is not merged needs `--force`. If any target is unknown or needs `--force`, nothing is removed.

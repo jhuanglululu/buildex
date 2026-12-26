@@ -18,9 +18,11 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
 
@@ -347,10 +349,14 @@ final class WorktreeOps {
             );
         }
         worktree.merged(checkpoint.id());
+        Set<Long> written = new HashSet<>();
+        for (Overlay.Located each : differing)
+            written.add(Conflicts.key(each.x(), each.y(), each.z()));
+        worktree.rebaseMerged(entries, written);
         return Map.of("checkpoint", checkpoint);
     }
 
-    /** What a worktree's {@code merged_at} must follow when {@code main}'s checkpoints are undone and redone. */
+    /** A worktree's {@code merged_at} and bases follow its merges when {@code main}'s checkpoints are undone and redone. */
     static HistoryOps.Hooks mainHooks(Worktrees worktrees, WorldAccess world) {
         return new HistoryOps.Hooks() {
             @Override
@@ -361,10 +367,19 @@ final class WorktreeOps {
             }
 
             @Override
-            public void afterRedo(Checkpoint checkpoint) {
+            public void afterUndo(Checkpoint checkpoint, List<Change> changes) {
                 Worktree merged = merged(checkpoint);
                 if (merged != null)
+                    merged.rebaseUnmerged(changes, world);
+            }
+
+            @Override
+            public void afterRedo(Checkpoint checkpoint, List<Change> changes) {
+                Worktree merged = merged(checkpoint);
+                if (merged != null) {
                     merged.mergeRedone(checkpoint.id());
+                    merged.rebaseRemerged(changes, world);
+                }
             }
 
             private Worktree merged(Checkpoint checkpoint) {

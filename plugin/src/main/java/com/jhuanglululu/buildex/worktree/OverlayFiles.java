@@ -27,10 +27,10 @@ import java.util.zip.InflaterInputStream;
  * An overlay on disk: a snapshot of every entry, and a journal of the changes made since.
  *
  * <pre>
- * overlay.bxo   "BXO1", i64 body length, zlib-deflated body, 32-byte SHA-256 of everything before
+ * overlay.bxo   "BXO2", i64 body length, zlib-deflated body, 32-byte SHA-256 of everything before
  *               body: i32 entry count, then per entry i32 x, y, z and the entry
  * overlay.log   "BXJ1", then records: i32 payload length, payload, 32-byte SHA-256 of the payload
- *               payload: i32 edit count, then per edit i32 x, y, z, a byte 1 and the entry, or a byte 0 to remove
+ *               payload: i32 edit count, then per edit i32 x, y, z and the entry, or none to remove
  * </pre>
  *
  * An entry is written as {@link Entry#write} says. Numbers are big-endian. A record is appended
@@ -42,7 +42,9 @@ import java.util.zip.InflaterInputStream;
  * gives the same overlay, so a crash between those two steps loses nothing.
  */
 final class OverlayFiles {
-    private static final byte[] SNAPSHOT_MAGIC = "BXO1".getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] SNAPSHOT_MAGIC = "BXO2".getBytes(StandardCharsets.US_ASCII);
+    /** Snapshots written before merges moved bases; their entries have no byte before them. */
+    private static final byte[] OLD_SNAPSHOT_MAGIC = "BXO1".getBytes(StandardCharsets.US_ASCII);
     private static final byte[] JOURNAL_MAGIC = "BXJ1".getBytes(StandardCharsets.US_ASCII);
     /** The journal is compacted once it is larger than this and than the snapshot. */
     static final long MIN_COMPACTION = 4L << 20;
@@ -68,9 +70,11 @@ final class OverlayFiles {
         if (Files.exists(snapshot)) {
             byte[] bytes = Files.readAllBytes(snapshot);
             snapshotSize = bytes.length;
+            boolean old =
+                bytes.length >= 4 && Arrays.equals(Arrays.copyOf(bytes, 4), OLD_SNAPSHOT_MAGIC);
             if (
                 bytes.length < 44
-                || !Arrays.equals(Arrays.copyOf(bytes, 4), SNAPSHOT_MAGIC)
+                || !(old || Arrays.equals(Arrays.copyOf(bytes, 4), SNAPSHOT_MAGIC))
                 || !Arrays.equals(
                     sha256(bytes, 0, bytes.length - 32),
                     Arrays.copyOfRange(bytes, bytes.length - 32, bytes.length)
@@ -90,7 +94,7 @@ final class OverlayFiles {
                         in.readInt(),
                         in.readInt(),
                         in.readInt(),
-                        Entry.read(in)
+                        old ? Entry.readOld(in) : Entry.read(in)
                     ));
             }
         }
@@ -149,7 +153,7 @@ final class OverlayFiles {
         List<Overlay.Edit> edits = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
             int x = in.readInt(), y = in.readInt(), z = in.readInt();
-            edits.add(new Overlay.Edit(x, y, z, in.readByte() == 0 ? null : Entry.read(in)));
+            edits.add(new Overlay.Edit(x, y, z, Entry.read(in)));
         }
         return edits;
     }
@@ -163,12 +167,7 @@ final class OverlayFiles {
             out.writeInt(edit.x());
             out.writeInt(edit.y());
             out.writeInt(edit.z());
-            if (edit.entry() == null) {
-                out.writeByte(0);
-            } else {
-                out.writeByte(1);
-                edit.entry().write(out);
-            }
+            Entry.write(out, edit.entry());
         }
         byte[] bytes = payload.toByteArray();
         Files.createDirectories(folder);
@@ -216,7 +215,7 @@ final class OverlayFiles {
                 out.writeInt(entry.x());
                 out.writeInt(entry.y());
                 out.writeInt(entry.z());
-                entry.entry().write(out);
+                Entry.write(out, entry.entry());
             }
         }
         ByteArrayOutputStream file = new ByteArrayOutputStream(body.size() + 44);

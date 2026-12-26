@@ -132,6 +132,16 @@ class WorktreesOnDiskTest {
                     0,
                     entry("minecraft:stone", null, "minecraft:air")
                 ));
+            // A cell that a merge wrote also keeps the block from before the merge.
+            edits.add(new Overlay.Edit(
+                400,
+                64 + round,
+                0,
+                entry("minecraft:stone", null, "minecraft:air").merged(new Block(
+                    "minecraft:stone",
+                    null
+                ))
+            ));
             edits.add(new Overlay.Edit(round, 63 + round, 0, null));
             overlay.apply(edits);
         }
@@ -143,7 +153,7 @@ class WorktreesOnDiskTest {
         Overlay reopened =
             new Overlay(again, again.load(), (problem, cause) -> warnings.add(problem));
         assertEquals(contents(overlay), contents(reopened));
-        assertEquals(898, reopened.size());
+        assertEquals(901, reopened.size());
     }
 
     @Test

@@ -202,7 +202,8 @@ final class WorktreeWorld implements WorldAccess {
             Block next = prepared.cells().get(i);
             if (MainBlocks.matches(shown, next))
                 continue;
-            Entry entry = new Entry(next, old != null ? old.base() : shown);
+            Entry entry =
+                old != null ? new Entry(next, old.base(), old.original()) : new Entry(next, shown);
             edits.add(new Overlay.Edit(x, y, z, entry));
             changes.add(new Change(x, y, z, shown.state(), next.state(), side(old), side(entry)));
         }
@@ -215,8 +216,9 @@ final class WorktreeWorld implements WorldAccess {
 
     /**
      * Sets each move's target side, entry or none, whatever the cell holds: nothing but undo and
-     * redo writes an overlay, so every cell still holds what its checkpoint left. Every result is
-     * {@code RESTORED}, with the side it replaced.
+     * redo changes the blocks of an overlay, so every cell still shows what its checkpoint left.
+     * Merges and syncs change bases, so an entry that stays keeps the base it has now. Every
+     * result is {@code RESTORED}, with the side it replaced.
      */
     @Override
     public List<Restore.Result> restore(List<Restore.Move> moves, boolean keep) {
@@ -226,10 +228,26 @@ final class WorktreeWorld implements WorldAccess {
         for (Restore.Move move : moves) {
             Entry current = overlay.get(move.x(), move.y(), move.z());
             results.add(new Restore.Result(Restore.Outcome.RESTORED, move.expect(), side(current)));
-            edits.add(new Overlay.Edit(move.x(), move.y(), move.z(), entry(move.targetEntity())));
+            edits.add(new Overlay.Edit(move.x(), move.y(), move.z(), target(current, move)));
         }
         overlay.apply(edits);
         return results;
+    }
+
+    /** What {@code move} leaves in a cell that holds {@code current}, either one null for no entry. */
+    private static Entry target(Entry current, Restore.Move move) {
+        Entry target = entry(move.targetEntity());
+        if (current == null)
+            return target;
+        if (target != null)
+            return new Entry(target.block(), current.base(), current.original());
+        // Without an entry the cell would show what a merge wrote to main. Until the next merge
+        // takes it back there, an entry shows the block from before the worktree's change.
+        Block original = current.original();
+        boolean merged = original != null
+            && original.state().equals(move.target())
+            && !original.equals(current.base());
+        return merged ? new Entry(original, current.base(), original) : null;
     }
 
     private static Block shown(Overlay overlay, Map<Long, Block> fromMain, int x, int y, int z) {
@@ -250,17 +268,12 @@ final class WorktreeWorld implements WorldAccess {
         return wanted.read(main);
     }
 
-    /** The overlay side of a change: {@code 0} for no entry, or {@code 1} and the entry. */
+    /** The overlay side of a change, as {@link Entry#write} says. */
     static byte[] side(Entry entry) {
         try {
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
             DataOutputStream out = new DataOutputStream(bytes);
-            if (entry == null) {
-                out.writeByte(0);
-            } else {
-                out.writeByte(1);
-                entry.write(out);
-            }
+            Entry.write(out, entry);
             return bytes.toByteArray();
         } catch (IOException impossible) {
             throw new UncheckedIOException(impossible);
@@ -276,7 +289,7 @@ final class WorktreeWorld implements WorldAccess {
             );
         try {
             DataInputStream in = new DataInputStream(new ByteArrayInputStream(side));
-            return in.readByte() == 0 ? null : Entry.read(in);
+            return Entry.read(in);
         } catch (IOException damaged) {
             throw new ProtocolError(
                 "history_damaged",
