@@ -15,7 +15,7 @@ use crate::axiom::{self, Answer, Drawn, KEEP, Message, Request};
 use crate::block::{Block, DataKind};
 use crate::chat;
 use crate::data::Data;
-use crate::edit::{Place, Session};
+use crate::edit::{Drew, Place, Session};
 use crate::force;
 use crate::player::{Player, Setting};
 use crate::world::{World, Worlds};
@@ -30,7 +30,8 @@ impl Player {
         setting: &mut Setting,
     ) -> Result<bool, ConnError> {
         // What was sent before the player came here is for another world.
-        let is_here = |key: &str| key == setting.dimension.key().as_str();
+        let here = world.dimension();
+        let is_here = |key: &str| key == here.key().as_str();
         match message {
             Message::GameMode(mode) => self.set_mode(mode)?,
             Message::FlySpeed(speed) => {
@@ -66,13 +67,21 @@ impl Player {
                     return Ok(false);
                 };
                 let (patch, problem) = as_patch(&drawn, &view);
-                let outcome = session.draw(patch, drawn.operation, Place { world, branch });
+                let outcome = session.draw(patch, &drawn, Place { world, branch });
                 if let Some(problem) = problem {
                     let line = format!("A block was placed without its data: {problem}");
                     self.say(chat::failed(line))?;
                 }
                 match outcome {
-                    Ok(changed) => return Ok(changed),
+                    Ok(Drew::Written(changed)) => return Ok(changed),
+                    Ok(Drew::Held(line)) => {
+                        // The client may show it already.
+                        let sections = drawn.sections.iter().map(|section| section.at);
+                        self.wrong.extend(sections);
+                        if let Some(line) = line {
+                            self.say(chat::held(&line))?;
+                        }
+                    }
                     Err(problem) => self.say(chat::failed(problem))?,
                 }
             }

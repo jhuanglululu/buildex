@@ -93,9 +93,14 @@ Pictures are lit by `buildex picture --time` instead. Large edits are written an
 
 The client mod Axiom works here as it does with AxiomPaper: its editor, tools, builder mode,
 blueprints from your own computer, flying speed, teleports and time. It edits the worktree that you
-see. `//undo` takes back an operation of a tool as a whole, and Axiom's own undo works too, as another
-edit. Axiom remembers blocks and not worktrees, so don't use its undo for an edit from before you
-switched to another one.
+see. `//undo` takes back an operation of a tool as a whole.
+
+Axiom has its own undo too, which knows neither worktrees nor `//undo`: it sends the blocks from before
+as another edit. The server compares each edit with your last ones. The undo of your last operation on
+the worktree you see is the same as `//undo`, and Axiom's redo as `//redo`. If it is the undo of one on
+another worktree, or of one that `//undo` took back before and blocks changed since, nothing is written,
+and the chat has a button to write it anyway (`/axiom apply`). Blocks placed one by one aren't compared,
+nor are edits in another world.
 
 Biomes, entities, blueprints and annotations on the server, and ticking blocks aren't there. Its game
 modes are creative and spectator mode.

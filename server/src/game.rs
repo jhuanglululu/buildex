@@ -17,7 +17,7 @@ use simc::proto::packets::play::serverbound::Serverbound;
 use simc::proto::{DUPLICATE_LOGIN, GameProfile, NetworkTags, Text};
 use simc::sync::{ChunkChange, LightChanges, change_packets_from};
 use simc::tokio::Logins;
-use simc::world::{BlockBounds, ChangeLog, ChunkStore, TrackedLayer};
+use simc::world::{BlockBounds, ChangeLog, ChunkStore, Layer, Patch, TrackedLayer};
 
 use crate::block::Block;
 use crate::chat;
@@ -759,6 +759,21 @@ impl Scene {
                 }
             }
             let change = || changed.get(branch).cloned().unwrap_or_default();
+            let mut again = Patch::new();
+            for section in take(&mut player.wrong) {
+                if let Some(shown) = view.peek_section(section) {
+                    again.set_section(section, shown.clone());
+                }
+            }
+            let again = ChangeLog::from(&again);
+            if switched {
+                own.append(again);
+            } else if !again.is_empty() {
+                let encoder = lights.encoder(branch);
+                let light = LightChanges::default();
+                let changes = change_packets_from(&view, encoder, again, light);
+                player.update(&view, &changes, encoder, now)?;
+            }
             if !switched {
                 let changes = shared.entry(branch.to_owned()).or_insert_with(|| {
                     let (changes, light) = change();

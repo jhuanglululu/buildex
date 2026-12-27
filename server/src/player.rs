@@ -1,12 +1,13 @@
 //! One player: what the client did, and what the protocol tells about it.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Instant;
 
 use serde_json::{Map, Value, json};
 use simc::blocks::{BlockBehavior, BlockUse, Click, Env, pick};
 use simc::commands::CommandTreeView;
-use simc::data::{Aabb, BlockHit, Direction, EquipmentSlot, Item};
+use simc::data::{Aabb, BlockHit, Direction, EquipmentSlot, Item, SectionPos};
 use simc::entity::{Avatar, Pose};
 use simc::physics::{Clip, ClipFluid, ClipShape, CollisionContext, clip, no_collision};
 use simc::prelude::*;
@@ -131,6 +132,8 @@ pub struct Player {
     /// The packets about commands since the last tick.
     pub typed: Vec<Serverbound>,
     pub axiom: axiom::Link,
+    /// The sections that the client may show wrong, to send again.
+    pub wrong: BTreeSet<SectionPos>,
     info: ClientInfo,
     joined: Instant,
 }
@@ -159,6 +162,7 @@ impl Player {
             commands: CommandTreeView::new(),
             typed: Vec::new(),
             axiom: axiom::Link::default(),
+            wrong: BTreeSet::new(),
             joined: Instant::now(),
         };
         player.join_world(&login, start, Rotation::ZERO)?;
@@ -185,6 +189,7 @@ impl Player {
         // The client forgets all that it was sent of the other world.
         self.sent = None;
         self.time = None;
+        self.wrong.clear();
         self.ui.reset();
         let entity = &mut self.avatar.entity;
         entity.body.place_at(position, rotation);
@@ -194,7 +199,8 @@ impl Player {
         self.enter_world(&respawn, position, rotation, distance)?;
         // Who flew would fall there otherwise.
         let abilities = self.avatar.entity.set_may_fly(true);
-        self.link.conn.send(&abilities)
+        self.link.conn.send(&abilities)?;
+        self.axiom.entered_world(&mut self.link.conn)
     }
 
     /// Where the player is, to come back to. It sees `main` from now on.

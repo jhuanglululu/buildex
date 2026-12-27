@@ -368,6 +368,8 @@ pub fn dispatcher(registries: &Arc<Registries>) -> Dispatcher {
     // A client reads real selectors only with an operator's permission level, so `@s` is a word.
     let fly = (c.literal("tp").then(fly())).then(c.literal("@s").then(fly()));
     let mode = c.literal("gm").executes(|_| Ok(Command::SwitchMode));
+    let apply = c.literal("apply");
+    let axiom = (c.literal("axiom")).then(apply.executes(|_| Ok(Command::Edit(Edit::ApplyHeld))));
     let jump = c.literal("jump").executes(|_| Ok(Command::Jump));
     let memory = c.literal("memory").executes(|_| Ok(Command::Memory));
     let ticks = |run: fn(i32) -> Time| {
@@ -390,6 +392,7 @@ pub fn dispatcher(registries: &Arc<Registries>) -> Dispatcher {
     commands.register(fly);
     commands.register(mode);
     commands.register(jump);
+    commands.register(axiom);
     commands.register(memory);
     commands.register(time);
     commands.register(world);

@@ -25,4 +25,5 @@ pub mod section;
 pub mod socket;
 pub mod tools;
 pub mod turn;
+pub mod undo;
 pub mod world;

@@ -35,6 +35,13 @@ pub fn failed(line: impl Into<Text>) -> Text {
     text!("{}<red>✖ {line}", prefix())
 }
 
+/// Why an edit with Axiom wasn't written, with a button to write it.
+pub fn held(line: &str) -> Text {
+    let hint = "Write these blocks into what you see now";
+    let apply = button("Write it anyway", hint, "/axiom apply".to_owned());
+    notice(text!("{line} {apply}"))
+}
+
 /// The code of an error as words, with the message in the hover.
 pub fn refused(error: &Error) -> Text {
     let mut words = error.code.replace('_', " ");
