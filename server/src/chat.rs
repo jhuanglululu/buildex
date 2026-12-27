@@ -5,10 +5,11 @@ use simc::proto::{ClickEvent, Text, TextColor};
 use simc::text;
 
 use crate::error::Error;
+use crate::flat::Kind;
 use crate::memory::{Part, heap, process, size};
 use crate::protocol::Teleport;
 use crate::regions::Region;
-use crate::world::WORLD;
+use crate::world::World;
 
 /// Regions on one page of a list.
 pub const PAGE: usize = 8;
@@ -148,26 +149,46 @@ pub fn page(head: Text, command: &str, regions: &[(Region, bool)], page: usize) 
     lines
 }
 
-pub fn worktrees(names: &[(String, usize)]) -> Text {
+pub fn worktrees(world: &World) -> Text {
+    let names = &world.worktrees;
     if names.is_empty() {
-        return notice(text!("No worktrees in <aqua>{WORLD}"));
+        return notice(text!("No worktrees in <aqua>{}", world.name));
     }
     let mut lines = text!(
         "{}<gray>Worktrees (<white>{}</white>)",
         prefix(),
         names.len()
     );
-    for (name, size) in names {
+    for (name, worktree) in names {
         let view = button(
             "view",
             "See and change it here",
             format!("/worktree view {name}"),
         );
-        let cells = crate::error::count(*size, "changed cell", "changed cells");
+        let cells = crate::error::count(worktree.size(), "changed cell", "changed cells");
         let name = text!("<aqua>{name}").on_hover(text!("<gray>{cells}"));
         lines = text!("{lines}<newline>  {name} {view}");
     }
     lines
+}
+
+/// The worlds, for a player who is in the one named `here`.
+pub fn worlds(worlds: &[(String, Kind)], here: &str) -> Text {
+    let mut lines = text!("{}<gray>Worlds (<white>{}</white>)", prefix(), worlds.len());
+    for (name, kind) in worlds {
+        let go = if name == here {
+            text!("<dark_gray>here")
+        } else {
+            go(name)
+        };
+        let name = text!("<aqua>{name}").on_hover(text!("<gray>{}", kind.name()));
+        lines = text!("{lines}<newline>  {name} {go}");
+    }
+    lines
+}
+
+pub fn go(world: &str) -> Text {
+    button("go", "Go to this world", format!("/world {world}"))
 }
 
 /// How much memory the server uses, with the largest parts.

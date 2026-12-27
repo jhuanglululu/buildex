@@ -1,15 +1,14 @@
 //! The light that is kept through edits, held against light from nothing.
 
 use buildex_server::block::Block;
-use buildex_server::flat::FlatStore;
-use buildex_server::history::History;
+use buildex_server::flat::Kind;
 use buildex_server::lights::Lights;
-use buildex_server::world::{MAIN, World};
+use buildex_server::world::{MAIN, WORLD, World};
 use simc::data::{BiomeId, BlockPos, BlockState, ChunkPos};
 use simc::light::LightEngine;
 use simc::proto::{Dimension, RegistriesBuilder};
 use simc::sync::ChunkEncoder;
-use simc::world::{ChangeLog, ChunkBounds, Patch, Tracked, TrackedLayer, WorldHeight};
+use simc::world::{ChangeLog, ChunkBounds, Patch, TrackedLayer};
 
 const TREE: &str = "tree";
 
@@ -31,19 +30,8 @@ impl Scene {
         let fresh = LightEngine::new(&dimension, &registries).unwrap();
         let encoder =
             ChunkEncoder::lit(&dimension, &registries, BiomeId::PLAINS, fresh.clone()).unwrap();
-        let height = WorldHeight::new(-64, 384).unwrap();
-        let world = World {
-            registries,
-            main: Tracked::new(FlatStore::new(height)),
-            history: History::default(),
-            worktrees: Default::default(),
-            removed: Vec::new(),
-            scratches: Default::default(),
-            time: 0,
-            last_checkpoint: 0,
-        };
         Scene {
-            world,
+            world: World::new(WORLD, Kind::Flat, registries),
             lights: Lights::new(encoder),
             fresh,
             seed: 1,

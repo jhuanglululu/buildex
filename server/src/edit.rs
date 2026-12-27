@@ -179,7 +179,7 @@ impl Edits {
     }
 }
 
-/// What the commands of one player remember. It stays while the player is away.
+/// What the commands of one player remember in one world. It stays while the player is away.
 #[derive(Default)]
 pub struct Session {
     pub selection: Selection,
@@ -214,6 +214,12 @@ pub struct Place<'a> {
 }
 
 impl Session {
+    /// Takes over what a player brings along from another world: the clipboard, and what it switched on.
+    pub fn bring(&mut self, from: &mut Session) {
+        self.clipboard = from.clipboard.take();
+        (self.previews, self.freezes, self.forces) = (from.previews, from.freezes, from.forces);
+    }
+
     /// What is shown where a paste would put it.
     pub fn preview(&self) -> Option<&Arc<Clipboard>> {
         self.clipboard.as_ref().filter(|_| self.previews)

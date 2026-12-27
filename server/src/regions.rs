@@ -9,7 +9,7 @@ use serde_json::{Map, Value, json};
 use crate::data::DYES;
 use crate::error::{Error, Result, existing};
 use crate::protocol::check_box;
-use crate::world::{MAIN, WORLD, World, time};
+use crate::world::{MAIN, World, time};
 
 const MAX_REGIONS: usize = 1024;
 const MAX_TAGS: usize = 16;
@@ -356,7 +356,8 @@ impl Regions {
                 return Err(Error::new(
                     "region_not_found",
                     format!(
-                        "Region \"{name}\" not found in world {WORLD}; {}.",
+                        "Region \"{name}\" not found in world {}; {}.",
+                        world.name,
                         existing("regions", names)
                     ),
                 ));
@@ -646,14 +647,15 @@ impl Annotations {
         Ok(())
     }
 
-    pub fn remove(&mut self, id: &str) -> Result<()> {
+    pub fn remove(&mut self, world: &World, id: &str) -> Result<()> {
         if self.0.remove(id).is_some() {
             return Ok(());
         }
         Err(Error::new(
             "annotation_not_found",
             format!(
-                "Annotation \"{id}\" not found in world {WORLD} (it may have expired); {}.",
+                "Annotation \"{id}\" not found in world {} (it may have expired); {}.",
+                world.name,
                 existing("annotations", self.0.keys().map(String::as_str))
             ),
         ))

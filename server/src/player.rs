@@ -13,7 +13,7 @@ use simc::prelude::*;
 use simc::proto::packets::play::clientbound::{SetTime, SystemChat};
 use simc::proto::packets::play::serverbound::Serverbound;
 use simc::proto::{
-    ClientInfo, Dimension, Hand, Joined, LoginSettings, MainHand, Registries, SoundSource,
+    ClientInfo, Hand, Joined, LoginSettings, MainHand, Registries, RespawnKeep, SoundSource,
     TeleportFlags, Text,
 };
 use simc::rand_core::OsRng;
@@ -32,12 +32,11 @@ use crate::chat;
 use crate::data::Stack;
 use crate::edit::{From, Place, Session};
 use crate::force;
-use crate::lights::{Encoder, Lights};
+use crate::lights::Encoder;
 use crate::protocol::Teleport;
 use crate::section::appearance;
 use crate::world::{MAIN, Main, World, Worlds};
 
-const SPAWN: Vec3 = Vec3::new(0.5, -60.0, 0.5);
 /// A player below this height, which is under the lowest block there can be, is put back at the
 /// start.
 const LOWEST_Y: f64 = -80.0;
@@ -50,17 +49,17 @@ const JUMP_DISTANCE: f64 = 256.0;
 /// A standing player's eyes above its feet.
 pub const EYE_HEIGHT: f64 = 1.62;
 
-/// What is the same for every player, beside the blocks.
+/// What is the same for every player and every world.
 pub struct Setting {
     pub registries: Arc<Registries>,
-    pub dimension: Dimension,
     pub login: LoginSettings,
     pub rules: BlockBehavior,
     /// For blocks alone.
     pub encoder: ChunkEncoder,
-    /// For chunks.
-    pub lights: Lights,
-    /// What blocks that broke by themselves in this tick show to everyone near them.
+    /// For chunks, still without their light, which each world has for itself.
+    pub dark: Encoder,
+    /// What blocks that broke by themselves in this tick show to everyone near them. A world takes it
+    /// at the end of its tick, before the next world's.
     pub broken: Vec<ShownPacket>,
 }
 
@@ -109,6 +108,13 @@ pub struct View {
     pub from: (Vec3, Rotation),
 }
 
+/// Where a player is in a world.
+pub struct Spot {
+    pub position: Vec3,
+    pub rotation: Rotation,
+    pub view: Option<View>,
+}
+
 #[derive(simc::PlayerChores)]
 pub struct Player {
     #[chores]
@@ -130,9 +136,16 @@ pub struct Player {
 }
 
 impl Player {
-    pub fn join(joined: Joined, id: EntityId, setting: &Setting) -> Result<Player, ConnError> {
-        let login = (setting.dimension).login(id, GAME_MODE, joined.online_mode, &setting.login);
-        let avatar = Avatar::new(id, &joined, SPAWN, GAME_MODE);
+    pub fn join(
+        joined: Joined,
+        id: EntityId,
+        world: &World,
+        setting: &Setting,
+    ) -> Result<Player, ConnError> {
+        let start = world.kind().start();
+        let dimension = world.dimension();
+        let login = dimension.login(id, GAME_MODE, joined.online_mode, &setting.login);
+        let avatar = Avatar::new(id, &joined, start, GAME_MODE);
         let info = joined.client_info;
         let mut player = Player {
             info,
@@ -148,8 +161,49 @@ impl Player {
             axiom: axiom::Link::default(),
             joined: Instant::now(),
         };
-        player.join_world(&login, SPAWN, Rotation::ZERO)?;
+        player.join_world(&login, start, Rotation::ZERO)?;
         Ok(player)
+    }
+
+    /// Takes the player to another world, to a spot there or to its start.
+    pub fn enter(
+        &mut self,
+        world: &World,
+        spot: Option<Spot>,
+        setting: &Setting,
+    ) -> Result<(), ConnError> {
+        let Spot {
+            position,
+            rotation,
+            view,
+        } = spot.unwrap_or_else(|| Spot {
+            position: world.kind().start(),
+            rotation: Rotation::ZERO,
+            view: None,
+        });
+        self.view = view;
+        // The client forgets all that it was sent of the other world.
+        self.sent = None;
+        self.time = None;
+        self.ui.reset();
+        let entity = &mut self.avatar.entity;
+        entity.body.place_at(position, rotation);
+        let keep = RespawnKeep::ATTRIBUTE_MODIFIERS | RespawnKeep::ENTITY_DATA;
+        let respawn = world.dimension().respawn(entity.game_mode(), keep);
+        let distance = setting.login.view_distance as u32;
+        self.enter_world(&respawn, position, rotation, distance)?;
+        // Who flew would fall there otherwise.
+        let abilities = self.avatar.entity.set_may_fly(true);
+        self.link.conn.send(&abilities)
+    }
+
+    /// Where the player is, to come back to. It sees `main` from now on.
+    pub fn take_spot(&mut self) -> Spot {
+        Spot {
+            position: self.position(),
+            rotation: self.rotation(),
+            view: self.view.take(),
+        }
     }
 
     pub fn name(&self) -> &str {
@@ -227,7 +281,7 @@ impl Player {
             }
         }
         if self.position().y < LOWEST_Y {
-            self.teleport(SPAWN, self.rotation())?;
+            self.teleport(world.kind().start(), self.rotation())?;
         }
         Ok(changed)
     }

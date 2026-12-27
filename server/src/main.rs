@@ -1,4 +1,4 @@
-//! A Minecraft server for Buildex: the protocol of the Paper plugin, with a world to visit.
+//! A Minecraft server for Buildex: the protocol of the Paper plugin, with worlds to visit.
 //!
 //! `cargo run --release` starts it. README.md says what the arguments are.
 
@@ -10,12 +10,9 @@ use std::time::Duration;
 
 use buildex_server::commands::dispatcher;
 use buildex_server::game::{Game, Guests};
-use buildex_server::lights::Lights;
 use buildex_server::memory::{Counting, Records};
 use buildex_server::player::Setting;
-use buildex_server::protocol::Site;
-use buildex_server::regions::Annotations;
-use buildex_server::saving::{Saves, Writer};
+use buildex_server::saving::{Writer, load_all};
 use buildex_server::socket::listen;
 use simc::blocks::BlockBehavior;
 use simc::data::BiomeId;
@@ -92,26 +89,18 @@ fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
     let arguments = Arguments::read()?;
 
     let (registries, tags) = RegistriesBuilder::vanilla().build();
-    let saves = Saves::open(&arguments.data)?;
     let records = Records::create(&arguments.data)?;
-    let loaded = records.during("load", "", || saves.load(registries.clone()));
-    let (world, regions, rules) = loaded?;
-    let site = Site {
-        world,
-        regions,
-        annotations: Annotations::default(),
-    };
+    let loaded = records.during("load", "", || load_all(&arguments.data, &registries));
+    let (worlds, folders) = loaded?;
     let dimension = Dimension::overworld();
     let engine = LightEngine::new(&dimension, &registries)?;
-    let lit = ChunkEncoder::lit(&dimension, &registries, BiomeId::PLAINS, engine)?;
     let setting = Setting {
         encoder: ChunkEncoder::new(&dimension, &registries, BiomeId::PLAINS)?,
-        lights: Lights::new(lit),
+        dark: ChunkEncoder::lit(&dimension, &registries, BiomeId::PLAINS, engine)?,
         rules: BlockBehavior::new(&registries, &tags)?,
         login: LoginSettings::default(),
         broken: Vec::new(),
         registries: registries.clone(),
-        dimension,
     };
     let commands = dispatcher(&registries);
     let tags = tags.to_network(&registries)?;
@@ -143,30 +132,27 @@ fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
     println!("Buildex: ws://{protocol}/buildex");
 
     let mut game = Game::new(
-        site,
-        rules,
+        worlds,
         setting,
         commands,
-        Writer::new(saves, records.clone()),
+        Writer::new(arguments.data, folders, records.clone()),
         records,
         Guests(arguments.guests),
     );
     game.run(&mut logins, &tags, &calls, || shutdown.requested());
 
     let Game {
-        site,
-        mut crowd,
-        writer,
-        ..
+        mut scenes, writer, ..
     } = game;
-    let saved = writer.finish(&site, &crowd.rules);
-    let conns = crowd
-        .players
-        .values_mut()
+    let worlds = scenes.values();
+    let saved = writer.finish(worlds.map(|scene| (&scene.site, &scene.crowd.rules)));
+    let players = scenes.values_mut();
+    let conns = players
+        .flat_map(|scene| scene.crowd.players.values_mut())
         .map(|player| &mut player.link.conn);
     let left = logins.close_all(conns, "The server is closing.", Duration::from_secs(5));
     if left > 0 {
         eprintln!("{left} connections didn't close in time");
     }
-    saved.map_err(|error| format!("the world couldn't be saved: {error}").into())
+    saved.map_err(|error| error.to_string().into())
 }

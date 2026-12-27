@@ -15,6 +15,7 @@ use simc::proto::Registries;
 use crate::block::Block;
 use crate::data::DYES;
 use crate::edit::{Command as Edit, Mask};
+use crate::flat::Kind;
 use crate::protocol::{Site, Teleport};
 use crate::regions::Target;
 
@@ -28,6 +29,7 @@ pub struct Source {
 
 /// The names to suggest.
 pub struct Names {
+    worlds: Vec<String>,
     worktrees: Vec<String>,
     regions: Vec<String>,
     /// Without the last changes, which can only be shown and hidden.
@@ -39,7 +41,7 @@ pub struct Names {
 }
 
 impl Names {
-    pub fn new(site: &Site) -> Names {
+    pub fn new(site: &Site, worlds: &[String]) -> Names {
         let regions = site.regions.list(&site.world);
         let stored = regions.iter().filter(|region| !region.is_last_change());
         let hashed = |tags: Vec<String>| {
@@ -49,6 +51,7 @@ impl Names {
             tags
         };
         Names {
+            worlds: worlds.to_vec(),
             worktrees: site.world.worktrees.keys().cloned().collect(),
             stored: stored.map(|region| region.name.clone()).collect(),
             tags: hashed(
@@ -89,6 +92,7 @@ pub enum Command {
     /// Close the scratch and keep what is in it.
     ApplyScratch,
     Time(Time),
+    World(World),
     Memory,
 }
 
@@ -98,6 +102,13 @@ pub enum Time {
     Say,
     Set(i32),
     Add(i32),
+}
+
+#[derive(Clone)]
+pub enum World {
+    List,
+    Go(String),
+    Create { name: String, kind: Kind },
 }
 
 #[derive(Clone)]
@@ -255,6 +266,26 @@ pub fn dispatcher(registries: &Arc<Registries>) -> Dispatcher {
         .then(c.literal("leave").executes(|_| Ok(Command::Leave)))
         .then(c.literal("list").executes(|_| Ok(Command::Worktrees)));
 
+    let go = c
+        .argument(NAME, word())
+        .suggests(|context, builder| suggest(&context.source().names.worlds, builder))
+        .executes(|context| Ok(Command::World(World::Go(context.get(NAME)))));
+    let create = |kind: Kind| {
+        move |context: &Context| {
+            let name = context.get(NAME);
+            Ok(Command::World(World::Create { name, kind }))
+        }
+    };
+    let created = c
+        .argument(NAME, word())
+        .executes(create(Kind::Flat))
+        .then(c.literal(Kind::Void.name()).executes(create(Kind::Void)));
+    let world = c
+        .literal("world")
+        .executes(|_| Ok(Command::World(World::List)))
+        .then(c.literal("create").then(created))
+        .then(go);
+
     let stored = || {
         c.argument(NAME, word())
             .suggests(|context, builder| suggest(&context.source().names.stored, builder))
@@ -361,6 +392,7 @@ pub fn dispatcher(registries: &Arc<Registries>) -> Dispatcher {
     commands.register(jump);
     commands.register(memory);
     commands.register(time);
+    commands.register(world);
     commands.register(worktree);
     commands.register(region);
     commands.register(to);

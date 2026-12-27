@@ -175,7 +175,7 @@ pub struct Part {
     pub bytes: usize,
 }
 
-/// How much the branches and the players' edits hold.
+/// How much the branches of a world and the players' edits in it hold.
 pub fn parts<'a>(
     world: &World,
     sessions: impl IntoIterator<Item = (&'a str, &'a Session)>,
@@ -184,7 +184,7 @@ pub fn parts<'a>(
     let mut add = |what, name: &str, bytes| {
         parts.push(Part {
             what,
-            name: name.to_owned(),
+            name: world.label(name),
             bytes,
         });
     };

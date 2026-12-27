@@ -17,13 +17,14 @@ use uuid::Uuid;
 
 use crate::block::{Block, DataKind, parse_state, state_name};
 use crate::data::{Data, invalid};
-use crate::error::{Error, Result, count};
+use crate::error::{Error, Result, count, existing};
 use crate::facts::{CATALOG, light};
+use crate::flat::Kind;
 use crate::regions::{
     Annotation, Annotations, Draft, Regions, Source, Target, check_name, check_tag,
 };
 use crate::section::{encode, hash};
-use crate::world::{Commit, Conflict, MAIN, Restored, WORLD, World, bounds, position, time};
+use crate::world::{Commit, Conflict, MAIN, Restored, World, bounds, position, time};
 
 const PROTOCOL: i64 = 2;
 /// Largest request. A commit of the most cells and reads is about 100 MiB.
@@ -43,7 +44,7 @@ const SHOWN: [&str; 4] = ["clientSnbt", "powered", "animation", "shelfItems"];
 
 pub type Params = Map<String, Value>;
 
-/// What the game loop owns beside the players.
+/// A world and what is in it beside the players.
 pub struct Site {
     pub world: World,
     pub regions: Regions,
@@ -110,7 +111,9 @@ impl Request {
         };
         matches!(
             op.as_str(),
-            "catalog"
+            "hello"
+                | "world_list"
+                | "catalog"
                 | "get_sections"
                 | "capture"
                 | "log"
@@ -759,7 +762,7 @@ pub fn answer(site: &mut Site, players: &mut dyn Players, request: Request) -> R
             json!({"items": page.json(all, Annotation::json), "total": total})
         }
         "annotation_remove" => {
-            site.annotations.remove(string(params, "id")?)?;
+            site.annotations.remove(world, string(params, "id")?)?;
             json!({})
         }
         "tell" => tell(site, players, params)?,
@@ -773,8 +776,55 @@ pub fn answer(site: &mut Site, players: &mut dyn Players, request: Request) -> R
     Ok(Reply::Now(result))
 }
 
-/// Checks a client's first request. Every later one is about the one world there is.
-pub fn hello(params: &Params) -> Result<Value> {
+/// Answers a request about which worlds there are, or gives `None` for one that is about what is in a
+/// world. `create` makes a world.
+pub fn answer_about_worlds(
+    request: &Request,
+    worlds: &[(String, Kind)],
+    create: impl FnOnce(&str, Kind) -> Result<()>,
+) -> Option<Result<Value>> {
+    let Request::Other { op, params } = request else {
+        return None;
+    };
+    let json = |name: &str, kind: Kind| json!({"name": name, "kind": kind.name()});
+    Some(match op.as_str() {
+        "hello" => hello(params, worlds),
+        "world_list" => {
+            let items: Value = worlds
+                .iter()
+                .map(|(name, kind)| json(name, *kind))
+                .collect();
+            Ok(json!({ "items": items }))
+        }
+        "world_create" => new_world(params).and_then(|(name, kind)| {
+            create(name, kind)?;
+            Ok(json!({ "world": json(name, kind) }))
+        }),
+        _ => return None,
+    })
+}
+
+fn new_world(params: &Params) -> Result<(&str, Kind)> {
+    let (name, kind) = (string(params, "name")?, string(params, "kind")?);
+    let kind = Kind::from_name(kind).ok_or_else(|| {
+        Error::params(format!(
+            "params.kind must be \"flat\" or \"void\"; found \"{kind}\"."
+        ))
+    })?;
+    Ok((name, kind))
+}
+
+/// The error for a world that there isn't.
+pub fn no_world(name: &str, worlds: &[(String, Kind)]) -> Error {
+    let existing = existing("worlds", worlds.iter().map(|(name, _)| name.as_str()));
+    Error::new(
+        "world_not_found",
+        format!("World \"{name}\" not found; {existing}."),
+    )
+}
+
+/// Checks a client's first request, which says what world the later ones are about.
+fn hello(params: &Params, worlds: &[(String, Kind)]) -> Result<Value> {
     let protocol = integer(params, "protocol")?;
     if protocol != PROTOCOL {
         return Err(Error::new(
@@ -786,17 +836,15 @@ pub fn hello(params: &Params) -> Result<Value> {
         ));
     }
     let world = string(params, "world")?;
-    if world != WORLD {
-        return Err(Error::new(
-            "world_not_found",
-            format!("World \"{world}\" not found; this server's world is {WORLD}."),
-        ));
+    if !worlds.iter().any(|(name, _)| name == world) {
+        return Err(no_world(world, worlds));
     }
+    let names: Vec<&String> = worlds.iter().map(|(name, _)| name).collect();
     Ok(json!({
         "plugin_version": concat!(env!("CARGO_PKG_VERSION"), "-simc"),
         "minecraft_version": version::NAME,
-        "world": {"name": WORLD, "min_y": HEIGHT.0, "max_y": HEIGHT.1},
-        "worlds": [WORLD],
+        "world": {"name": world, "min_y": HEIGHT.0, "max_y": HEIGHT.1},
+        "worlds": names,
         "limits": {
             "sections_per_request": MAX_SECTIONS,
             "cells_per_commit": MAX_CELLS,
@@ -1196,9 +1244,10 @@ fn capture(site: &Site, players: &dyn Players, params: &Params) -> Result<Reply>
     let registries = world.registries.clone();
     let entities = players.captured(site, block_bounds(bounds));
     let captured_at = time(SystemTime::now());
+    let world = world.name.clone();
     Ok(Reply::Later(Box::new(move || {
         let mut result = json!({
-            "world": WORLD,
+            "world": world,
             "branch": branch,
             "box": bounds,
             "captured_at": captured_at,

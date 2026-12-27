@@ -1,9 +1,12 @@
 //! The files of the server.
 //!
-//! A save is everything of one moment: `main`, each worktree and `state.json`. Checkpoints are kept
+//! Each world has a folder: `world` the data folder itself, and the others `worlds/NAME` in it.
+//!
+//! A save is everything of a world at one moment: `main`, each worktree and `state.json`. Checkpoints are kept
 //! beside the saves, since they never change. A save names the ones it needs, so it writes only the
 //! new ones, and one that no save names any more is removed.
 
+use std::collections::btree_map::Entry as Slot;
 use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::error::Error;
 use std::fs;
@@ -15,24 +18,24 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use simc::data::ChunkPos;
 use simc::proto::Registries;
 use simc::save::{SaveFolder, Snapshot, snapshot, snapshot_patch};
-use simc::world::{ChunkBounds, ChunkStore, Patch, Tracked, Unconverted, WorldHeight};
+use simc::world::{ChunkStore, Patch, Tracked, Unconverted, WorldHeight};
 use uuid::Uuid;
 
 use crate::block::Block;
-use crate::flat::FlatStore;
+use crate::flat::{FlatStore, Kind};
 use crate::history::{CellStep, Checkpoint, Edit, History, Record, Step};
 use crate::memory::Records;
 use crate::protocol::Site;
 use crate::regions::{Regions, Rules};
-use crate::world::{Scratch, Way, Worktree, World};
+use crate::world::{NOON, Scratch, WORLD, Way, Worktree, World, check_world_name, height};
 
 /// zstd's level, which `simc::save` advises for a server that runs.
 const COMPRESSION: i32 = 3;
 const MAIN_FILE: &str = "main";
 const STATE_FILE: &str = "state.json";
+const WORLDS_FOLDER: &str = "worlds";
 
 type Failure = Box<dyn Error + Send + Sync>;
 pub type AllRules = BTreeMap<Uuid, Rules>;
@@ -61,6 +64,9 @@ struct WorktreeState {
 
 #[derive(Serialize, Deserialize)]
 struct State {
+    /// Saves from before there were void worlds have none.
+    #[serde(default)]
+    kind: Kind,
     last_checkpoint: u64,
     main: Log,
     worktrees: BTreeMap<String, WorktreeState>,
@@ -73,13 +79,13 @@ struct State {
     time: i64,
 }
 
-/// The time in a new world.
 fn noon() -> i64 {
-    6000
+    NOON
 }
 
-/// Everything of one moment, to write on another thread.
+/// Everything of a world at one moment, to write on another thread.
 pub struct Copy {
+    world: String,
     registries: Arc<Registries>,
     files: Vec<(String, Snapshot<Block>)>,
     /// The checkpoints that no save has named before.
@@ -87,7 +93,12 @@ pub struct Copy {
     state: State,
 }
 
+/// What is saved of a world.
+pub type Saved = (World, Regions, AllRules);
+
+/// The folder of one world.
 pub struct Saves {
+    world: String,
     root: PathBuf,
     folder: SaveFolder,
 }
@@ -150,10 +161,12 @@ pub fn copy(world: &World, regions: &Regions, rules: &AllRules) -> Copy {
     }
     let main = entries(&world.history);
     Copy {
+        world: world.name.clone(),
         registries: world.registries.clone(),
         files,
         records,
         state: State {
+            kind: world.kind(),
             last_checkpoint: world.last_checkpoint,
             main,
             worktrees,
@@ -184,47 +197,38 @@ pub fn patches(edit: &Edit) -> Vec<(&'static str, &Patch<Block>)> {
 }
 
 impl Saves {
-    pub fn open(root: &Path) -> Result<Saves, Failure> {
+    pub fn open(data: &Path, world: &str) -> Result<Saves, Failure> {
+        let root = if world == WORLD {
+            data.to_owned()
+        } else {
+            data.join(WORLDS_FOLDER).join(world)
+        };
         let folder = SaveFolder::open(root.join("saves"))?;
         fs::create_dir_all(root.join("checkpoints"))?;
         Ok(Saves {
-            root: root.to_owned(),
+            world: world.to_owned(),
+            root,
             folder,
         })
     }
 
-    /// The newest save, or a new flat world.
-    pub fn load(&self, registries: Arc<Registries>) -> Result<(World, Regions, AllRules), Failure> {
-        let height = WorldHeight::new(-64, 384)?;
-        let mut main = FlatStore::new(height);
+    /// The newest save. Without one the first world is a new flat one, and another can't be loaded.
+    pub fn load(&self, registries: Arc<Registries>) -> Result<Saved, Failure> {
         let Some(save) = self.folder.newest() else {
-            // An export has the chunks that are held, and is to have some ground around a build.
-            for at in ChunkBounds::new(ChunkPos::new(-16, -16), ChunkPos::new(15, 15)).positions() {
-                main.hold(at);
+            if self.world != WORLD {
+                return Err(format!("{} has no complete save", self.root.display()).into());
             }
-            let world = World {
-                registries,
-                main: Tracked::new(main),
-                history: History::default(),
-                worktrees: BTreeMap::new(),
-                removed: Vec::new(),
-                scratches: BTreeMap::new(),
-                time: noon(),
-                last_checkpoint: 0,
-            };
+            let world = World::new(&self.world, Kind::Flat, registries);
             return Ok((world, Regions::default(), AllRules::new()));
         };
-        self.read(save, main, registries)
+        self.read(save, registries)
             .map_err(|error| format!("{} can't be read: {error}", save.display()).into())
     }
 
-    fn read(
-        &self,
-        save: &Path,
-        mut main: FlatStore,
-        registries: Arc<Registries>,
-    ) -> Result<(World, Regions, AllRules), Failure> {
-        let height = main.height();
+    fn read(&self, save: &Path, registries: Arc<Registries>) -> Result<Saved, Failure> {
+        let state: State = serde_json::from_slice(&fs::read(save.join(STATE_FILE))?)?;
+        let height = height();
+        let mut main = FlatStore::new(height, state.kind);
         let path = save.join(format!("{MAIN_FILE}.simc"));
         let files = simc::save::open(&[path])?;
         let names = files.names(&registries, Unconverted::Error)?;
@@ -236,7 +240,6 @@ impl Saves {
                 .ok_or_else(|| format!("{position:?} is missing"))?
                 .chunk;
         }
-        let state: State = serde_json::from_slice(&fs::read(save.join(STATE_FILE))?)?;
         let mut worktrees = BTreeMap::new();
         for (name, saved) in state.worktrees {
             let layer = read_patch(&save.join(format!("worktree-{name}.simc")), &registries)?;
@@ -270,6 +273,7 @@ impl Saves {
             scratches.insert(branch, Scratch { before, left });
         }
         let world = World {
+            name: self.world.clone(),
             main: Tracked::new(main),
             history: self.history(state.main, &registries)?,
             worktrees,
@@ -385,6 +389,61 @@ impl Saves {
     }
 }
 
+/// The names of the worlds in a data folder: `world`, which needs no save, and the others.
+pub fn worlds(data: &Path) -> Result<Vec<String>, Failure> {
+    let mut names = vec![WORLD.to_owned()];
+    let folder = data.join(WORLDS_FOLDER);
+    if !folder.exists() {
+        return Ok(names);
+    }
+    for found in fs::read_dir(&folder)? {
+        let found = found?;
+        let name = found.file_name().to_string_lossy().into_owned();
+        if name.starts_with('.') || !found.path().is_dir() {
+            continue;
+        }
+        if name == WORLD {
+            return Err(format!(
+                "{} can't be loaded beside the first world, which has this name; rename the folder",
+                found.path().display()
+            )
+            .into());
+        }
+        check_world_name(&name).map_err(|error| {
+            format!(
+                "{} can't be loaded: {}",
+                found.path().display(),
+                error.message
+            )
+        })?;
+        names.push(name);
+    }
+    names.sort();
+    Ok(names)
+}
+
+/// Loads every world in a data folder, and returns the folders too, which stay open. One that was
+/// made right before a crash, and has no save yet, is left out.
+pub fn load_all(
+    data: &Path,
+    registries: &Arc<Registries>,
+) -> Result<(Vec<Saved>, Vec<Saves>), Failure> {
+    let (mut loaded, mut folders) = (Vec::new(), Vec::new());
+    for name in worlds(data)? {
+        let folder = Saves::open(data, &name)?;
+        if name != WORLD && folder.folder.newest().is_none() {
+            eprintln!(
+                "{} has no complete save, so there is no world {name}",
+                folder.root.display()
+            );
+            continue;
+        }
+        loaded.push(folder.load(registries.clone())?);
+        folders.push(folder);
+    }
+    Ok((loaded, folders))
+}
+
 fn read_patch(path: &Path, registries: &Registries) -> Result<Patch<Block>, Failure> {
     let files = simc::save::open(&[path.to_owned()])?;
     let names = files.names(registries, Unconverted::Error)?;
@@ -396,24 +455,38 @@ const EVERY: Duration = Duration::from_secs(10);
 
 /// Writes saves on a thread of its own, one at a time.
 pub struct Writer {
-    copies: Option<SyncSender<Copy>>,
+    copies: Option<SyncSender<Vec<Copy>>>,
     thread: Option<JoinHandle<Result<(), String>>>,
     busy: Arc<AtomicBool>,
     last: Instant,
 }
 
 impl Writer {
-    pub fn new(mut saves: Saves, records: Records) -> Writer {
-        let (copies, waiting) = sync_channel::<Copy>(1);
+    /// `saves` are the folders that are open. Those of worlds that are made later are opened as they
+    /// are saved.
+    pub fn new(data: PathBuf, saves: Vec<Saves>, records: Records) -> Writer {
+        let saves = saves.into_iter().map(|saves| (saves.world.clone(), saves));
+        let mut saves: BTreeMap<String, Saves> = saves.collect();
+        let (copies, waiting) = sync_channel::<Vec<Copy>>(1);
         let busy = Arc::new(AtomicBool::new(false));
         let is_busy = busy.clone();
         let thread = std::thread::spawn(move || {
             let mut last = Ok(());
-            for copy in waiting {
-                let written = records.during("write save", "", || saves.write(&copy));
-                last = written.map_err(|error| error.to_string());
-                if let Err(error) = &last {
-                    eprintln!("The world couldn't be saved: {error}");
+            for copies in waiting {
+                last = Ok(());
+                for copy in copies {
+                    let written = records.during("write save", &copy.world, || {
+                        let folder = match saves.entry(copy.world.clone()) {
+                            Slot::Occupied(open) => open.into_mut(),
+                            Slot::Vacant(new) => new.insert(Saves::open(&data, &copy.world)?),
+                        };
+                        folder.write(&copy)
+                    });
+                    if let Err(error) = written {
+                        let error = format!("{} couldn't be saved: {error}", copy.world);
+                        eprintln!("{error}");
+                        last = Err(error);
+                    }
                 }
                 is_busy.store(false, Ordering::Release);
             }
@@ -432,19 +505,23 @@ impl Writer {
         !self.busy.load(Ordering::Acquire) && self.last.elapsed() >= EVERY
     }
 
-    pub fn save(&mut self, site: &Site, rules: &AllRules) {
+    pub fn save<'a>(&mut self, worlds: impl Iterator<Item = (&'a Site, &'a AllRules)>) {
         self.last = Instant::now();
         self.busy.store(true, Ordering::Release);
-        let copy = copy(&site.world, &site.regions, rules);
+        let made = worlds.map(|(site, rules)| copy(&site.world, &site.regions, rules));
+        let made = made.collect();
         if let Some(copies) = &self.copies {
             // The thread only ends with this sender, or by a panic, which `finish` reports.
-            let _ = copies.send(copy);
+            let _ = copies.send(made);
         }
     }
 
     /// Makes a last save and waits for it.
-    pub fn finish(mut self, site: &Site, rules: &AllRules) -> Result<(), Failure> {
-        self.save(site, rules);
+    pub fn finish<'a>(
+        mut self,
+        worlds: impl Iterator<Item = (&'a Site, &'a AllRules)>,
+    ) -> Result<(), Failure> {
+        self.save(worlds);
         self.copies = None;
         let thread = self.thread.take().expect("it is taken only here");
         Ok(thread

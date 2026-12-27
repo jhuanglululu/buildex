@@ -14,8 +14,8 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use rayon::prelude::*;
-use simc::data::{BiomeId, BlockPos, ChunkPos};
-use simc::proto::Registries;
+use simc::data::{BiomeId, BlockPos, ChunkPos, DimensionTypeId, Ident};
+use simc::proto::{Dimension, Registries};
 use simc::world::{
     Applied, BlockBounds, Cell, Chunk, ChunkStore, ChunkStoreMut, Layer, ParApply, Patch,
     PatchBiome, PatchCell, PatchSection, Section, SectionReader, SparseStore, Tracked, WorldHeight,
@@ -23,17 +23,25 @@ use simc::world::{
 
 use crate::block::{Block, blocks};
 use crate::error::{Error, Result, count, existing};
-use crate::flat::{FlatStore, chunks};
+use crate::flat::{FlatStore, Kind, chunks};
 use crate::history::{CellStep, Checkpoint, Edit, History, Record, Step, cells};
 
 pub const MAIN: &str = "main";
-/// The one world there is, as the protocol names it.
+/// The world that is always there, and that players join.
 pub const WORLD: &str = "world";
+/// The time of day in a new world, in ticks.
+pub const NOON: i64 = 6000;
+
+/// The height of every world, which is the overworld's.
+pub fn height() -> WorldHeight {
+    WorldHeight::new(-64, 384).expect("a valid height")
+}
 
 pub type Main = Tracked<FlatStore>;
 pub type Worlds<'a> = simc::world::World<'a, Block>;
 
 pub struct World {
+    pub name: String,
     pub registries: Arc<Registries>,
     pub main: Main,
     pub history: History,
@@ -42,7 +50,7 @@ pub struct World {
     pub removed: Vec<(String, Worktree)>,
     /// The scratches that are open, by branch.
     pub scratches: BTreeMap<String, Scratch>,
-    /// The time of day that every player sees, in ticks. It stands still.
+    /// The time of day that every player in it sees, in ticks. It stands still.
     pub time: i64,
     /// The number of the last checkpoint made. They are shared by all branches.
     pub last_checkpoint: u64,
@@ -296,6 +304,44 @@ impl Worktree {
 }
 
 impl World {
+    /// A new world.
+    pub fn new(name: &str, kind: Kind, registries: Arc<Registries>) -> World {
+        World {
+            name: name.to_owned(),
+            registries,
+            main: Tracked::new(FlatStore::start(height(), kind)),
+            history: History::default(),
+            worktrees: BTreeMap::new(),
+            removed: Vec::new(),
+            scratches: BTreeMap::new(),
+            time: NOON,
+            last_checkpoint: 0,
+        }
+    }
+
+    pub fn kind(&self) -> Kind {
+        self.main.inner().kind()
+    }
+
+    /// The world as a client knows it. Each has a key of its own, by which a client tells them apart.
+    pub fn dimension(&self) -> Dimension {
+        if self.name == WORLD {
+            return Dimension::overworld();
+        }
+        let key = Ident::new(&format!("buildex:{}", self.name));
+        let key = key.expect("the name was checked, and has only characters of a key");
+        Dimension::new(key, DimensionTypeId::OVERWORLD)
+    }
+
+    /// What a branch or a player is called where all worlds are written down: with the world, but in
+    /// the first one.
+    pub fn label(&self, name: &str) -> String {
+        if self.name == WORLD {
+            return name.to_owned();
+        }
+        format!("{}/{name}", self.name)
+    }
+
     /// `main` under the worktree named `branch`, or alone.
     pub fn view(&self, branch: &str) -> Result<Worlds<'_>> {
         let view = Worlds::new(Block::AIR, BiomeId::PLAINS).with(&self.main);
@@ -323,8 +369,9 @@ impl World {
         Error::new(
             "worktree_not_found",
             format!(
-                "Worktree \"{name}\" not found in world {WORLD}; {existing}. The world itself is \
-                 the branch \"main\"."
+                "Worktree \"{name}\" not found in world {}; {existing}. The world itself is \
+                 the branch \"main\".",
+                self.name
             ),
         )
     }
@@ -905,7 +952,8 @@ impl World {
             return Err(Error::new(
                 "worktree_exists",
                 format!(
-                    "Worktree \"{name}\" already exists in world {WORLD}; choose another name."
+                    "Worktree \"{name}\" already exists in world {}; choose another name.",
+                    self.name
                 ),
             ));
         }
@@ -1056,6 +1104,23 @@ pub fn check_worktree_name(name: &str) -> Result<()> {
             "\"main\" is the world itself and cannot name a worktree; choose another name.",
         ));
     }
+    check_name("Worktree", "invalid_worktree_name", name)
+}
+
+pub fn check_world_name(name: &str) -> Result<()> {
+    if [MAIN, "create"].contains(&name) {
+        return Err(Error::new(
+            "invalid_world_name",
+            format!(
+                "\"{name}\" means something else already and cannot name a world; choose another \
+                 name."
+            ),
+        ));
+    }
+    check_name("World", "invalid_world_name", name)
+}
+
+fn check_name(what: &str, code: &'static str, name: &str) -> Result<()> {
     let valid =
         |byte: u8| byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"_-".contains(&byte);
     let starts = name
@@ -1064,9 +1129,9 @@ pub fn check_worktree_name(name: &str) -> Result<()> {
         .is_some_and(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit());
     if !starts || name.len() > 32 || !name.bytes().all(valid) {
         return Err(Error::new(
-            "invalid_worktree_name",
+            code,
             format!(
-                "Worktree name \"{name}\" is not valid; use 1 to 32 of a-z, 0-9, _ and -, starting \
+                "{what} name \"{name}\" is not valid; use 1 to 32 of a-z, 0-9, _ and -, starting \
                  with a letter or digit."
             ),
         ));
