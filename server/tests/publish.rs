@@ -4,6 +4,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use buildex_server::block::{Block, DataKind, parse_state};
+use buildex_server::custom::{self, CustomBlocks};
 use buildex_server::data::Data;
 use buildex_server::error::Result;
 use buildex_server::protocol::{
@@ -19,7 +20,7 @@ use simc::prelude::*;
 use simc::proto::{LoadError, Registries, RegistriesBuilder};
 use simc::world::{BlockBounds, Cell, Layer, SparseStore, Unconverted};
 
-/// The game server's own block, which Buildex doesn't know.
+/// The game server's own block, which Buildex knows only by what it looks like.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct Goal;
 
@@ -182,6 +183,11 @@ fn another_block_type_loads_what_the_branch_shows() {
     let blocks = [(far, "minecraft:red_wool"), (post, "minecraft:air")];
     build(&mut site, "red", &blocks, json!({}));
 
+    let goal = [5, -60, 0];
+    let blocks = CustomBlocks::parse(r#"{"arena:goal": {"looks_like": "minecraft:stone"}}"#);
+    custom::set(blocks.unwrap());
+    build(&mut site, "main", &[(goal, "arena:goal")], json!({}));
+
     let state = |name: &str| Some(ArenaBlock::Vanilla(parse_state(name)?));
     let at = |store: &SparseStore<ArenaBlock>, [x, y, z]: [i32; 3]| {
         store
@@ -192,6 +198,7 @@ fn another_block_type_loads_what_the_branch_shows() {
     assert_eq!(at(&main, sign), state("minecraft:oak_sign[rotation=4]"));
     assert_eq!(at(&main, post), state(stairs));
     assert_eq!(at(&main, [0, -61, 0]), state("minecraft:grass_block"));
+    assert_eq!(at(&main, goal), Some(ArenaBlock::Goal(Goal)));
     assert_eq!(at(&main, far), None);
 
     let red = load::<ArenaBlock>(&mut site, "red", &folder);
