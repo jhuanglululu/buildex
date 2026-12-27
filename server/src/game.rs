@@ -501,22 +501,20 @@ impl Game {
             };
             // What this player alone sees change: a layer that was added or taken away.
             let mut own = ChangeLog::new();
-            if before != next {
-                let cells = |name: &String| {
-                    let gone = removed.iter().find(|(gone, _)| gone == name);
-                    let gone = gone.map(|(_, worktree)| worktree);
-                    let worktree = gone.or_else(|| world.worktrees.get(name));
-                    worktree.map_or_else(ChangeLog::new, |worktree| {
-                        ChangeLog::from(&worktree.as_patch())
-                    })
-                };
-                [&before, &next]
-                    .into_iter()
-                    .flatten()
-                    .for_each(|name| own.append(cells(name)));
+            // A worktree of the same name can be another one, made since the last was removed.
+            let is_gone = |name: &String| removed.iter().any(|(gone, _)| gone == name);
+            let switched = before != next || next.as_ref().is_some_and(is_gone);
+            if switched {
+                for name in [&before, &next].into_iter().flatten() {
+                    let gone = removed.iter().filter(|(gone, _)| gone == name);
+                    let layers = gone.map(|(_, worktree)| worktree);
+                    for worktree in layers.chain(world.worktrees.get(name)) {
+                        own.append(ChangeLog::from(&worktree.as_patch()));
+                    }
+                }
             }
             let change = || changed.get(branch).cloned().unwrap_or_default();
-            if before == next {
+            if !switched {
                 let changes = shared.entry(branch.to_owned()).or_insert_with(|| {
                     let (changes, light) = change();
                     change_packets_from(&view, lights.encoder(branch), changes, light)
