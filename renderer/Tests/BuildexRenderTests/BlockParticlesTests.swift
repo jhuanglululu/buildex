@@ -48,7 +48,7 @@ final class BlockParticlesTests: XCTestCase {
     }
     let manifest = """
       {"world": "world", "branch": "main", "box": [0, 0, 0, 15, 15, 15],
-       "captured_at": "2026-01-01T00:00:00Z", "minecraft_version": "26.3",
+       "captured_at": "2026-01-01T00:00:00Z", "minecraft_version": "26.4.1",
        "sections": [{"at": [0, 0, 0], "hash": "\(hash)"}],
        "states": {\(states.joined(separator: ", "))}}
       """

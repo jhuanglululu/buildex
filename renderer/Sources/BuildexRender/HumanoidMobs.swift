@@ -9,7 +9,8 @@ import simd
 enum HumanoidMobs {
   static let drawings: [String: (MobContext) throws -> MobDrawing] = [
     "villager": villager, "wandering_trader": wanderingTrader, "zombie_villager": zombieVillager,
-    "zombie": zombie, "husk": zombie, "drowned": zombie, "giant": giant, "skeleton": skeleton,
+    "zombie": zombie, "husk": zombie, "drowned": zombie, "frostbite": zombie, "giant": giant,
+    "skeleton": skeleton,
     "stray": skeleton, "bogged": skeleton, "parched": skeleton, "wither_skeleton": skeleton,
     "witch": witch, "evoker": illager, "vindicator": illager, "pillager": illager,
     "illusioner": illager, "ravager": ravager, "vex": vex, "allay": allay, "piglin": piglin,
@@ -212,7 +213,8 @@ enum HumanoidMobs {
     drawing.layers += professionLayers(
       context, path: "villager", model: model,
       noHat: context.baby ? MobLayers.villagerBabyNoHat : MobLayers.villagerNoHat)
-    drawing.held += context.headItem(model: model, pose: pose, transforms: .villager)
+    drawing.held += context.headItem(
+      model: model, pose: pose, scale: context.baby ? 0.85 : 1, transforms: .villager)
     drawing.held += context.crossedArmsItem(model: model, pose: pose)
     return drawing
   }
@@ -254,16 +256,18 @@ enum HumanoidMobs {
     drawing.layers += professionLayers(
       context, path: "zombie_villager", model: model,
       noHat: context.baby ? MobLayers.zombieVillagerBabyNoHat : MobLayers.zombieVillagerNoHat)
-    drawing.held += context.headItem(model: model, pose: pose, transforms: .villager)
+    drawing.held += context.headItem(
+      model: model, pose: pose, scale: context.baby ? 0.85 : 1, transforms: .villager)
     drawing.held += context.handItems(model: model, pose: pose)
     return drawing
   }
 
   // MARK: Zombies and skeletons
 
-  // ZombieRenderer, HuskRenderer, DrownedRenderer and ZombieModel: a zombie's arms held
-  // forward, armour, the worn head and the items in both hands; a drowned's outer layer. (A
-  // zombie turning into a drowned shakes, and a drowned swims; neither is drawn.)
+  // ZombieRenderer, HuskRenderer, DrownedRenderer, FrostbiteRenderer and ZombieModel: a
+  // zombie's arms held forward, armour, the worn head and the items in both hands; the outer
+  // layer of a drowned and of an adult frostbite. (A zombie turning into a drowned or a
+  // frostbite shakes, and a drowned swims; neither is drawn.)
   static func zombie(_ context: MobContext) throws -> MobDrawing {
     let baby = context.baby
     let model: MobModel
@@ -275,6 +279,9 @@ enum HumanoidMobs {
     case "drowned":
       model = baby ? MobLayers.drownedBaby : MobLayers.drowned
       armor = baby ? .drownedBaby : .drowned
+    case "frostbite":
+      model = baby ? MobLayers.frostbiteBaby : MobLayers.frostbite
+      armor = baby ? .frostbiteBaby : .frostbite
     default:
       model = baby ? MobLayers.zombieBaby : MobLayers.zombie
       armor = baby ? .zombieBaby : .zombie
@@ -295,8 +302,13 @@ enum HumanoidMobs {
           model: baby ? MobLayers.drownedBabyOuterLayer : MobLayers.drownedOuterLayer,
           texture: MobContext.texture(
             "entity/zombie/drowned_outer_layer" + (baby ? "_baby" : "")), order: 1))
+    } else if context.type == "frostbite", !baby {
+      drawing.layers.append(
+        .init(
+          model: MobLayers.frostbiteOuterLayer,
+          texture: MobContext.texture("entity/zombie/frostbite_outer_layer"), order: 1))
     }
-    drawing.held += context.headItem(model: model, pose: pose)
+    drawing.held += context.headItem(model: model, pose: pose, scale: baby ? 0.75 : 1)
     drawing.held += context.handItems(model: model, pose: pose)
     return drawing
   }
@@ -601,7 +613,8 @@ enum HumanoidMobs {
           translucent: true)
       ])
     drawing.layers += try context.armorLayers(armor)
-    drawing.held += context.headItem(model: model, pose: pose, transforms: .piglin)
+    drawing.held += context.headItem(
+      model: model, pose: pose, scale: baby ? 0.9 : 1, transforms: .piglin)
     drawing.held += context.handItems(model: model, pose: pose)
     return drawing
   }
@@ -731,6 +744,12 @@ extension MobArmorModels {
   static let drownedBaby = MobArmorModels(
     head: MobLayers.drownedBabyArmorHead, chest: MobLayers.drownedBabyArmorChest,
     legs: MobLayers.drownedBabyArmorLegs, feet: MobLayers.drownedBabyArmorFeet)
+  static let frostbite = MobArmorModels(
+    head: MobLayers.frostbiteArmorHead, chest: MobLayers.frostbiteArmorChest,
+    legs: MobLayers.frostbiteArmorLegs, feet: MobLayers.frostbiteArmorFeet)
+  static let frostbiteBaby = MobArmorModels(
+    head: MobLayers.frostbiteBabyArmorHead, chest: MobLayers.frostbiteBabyArmorChest,
+    legs: MobLayers.frostbiteBabyArmorLegs, feet: MobLayers.frostbiteBabyArmorFeet)
   static let giant = MobArmorModels(
     head: MobLayers.giantArmorHead, chest: MobLayers.giantArmorChest,
     legs: MobLayers.giantArmorLegs, feet: MobLayers.giantArmorFeet)

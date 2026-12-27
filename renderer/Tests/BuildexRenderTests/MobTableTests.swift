@@ -2,11 +2,11 @@ import Testing
 
 @testable import BuildexRender
 
-/// The renderer's mob table against Minecraft 26.3's mob types. Every type must be either drawn
+/// The renderer's mob table against Minecraft 26.4.1's mob types. Every type must be either drawn
 /// or listed in `MobModels.notYetModelled`, so a type is never left out of pictures without
 /// being named, and a type removed from that list must have a drawing.
 struct MobTableTests {
-  /// Every entity type of the 26.3 client jar whose class extends `Mob` (read from the generic
+  /// Every entity type of the 26.4.1 client jar whose class extends `Mob` (read from the generic
   /// types of `net.minecraft.world.entity.EntityTypes`), with its `MobCategory`: true for
   /// `MONSTER`.
   static let game: [String: Bool] = [
@@ -15,8 +15,8 @@ struct MobTableTests {
     "cat": false, "cave_spider": true, "chicken": false, "cod": false, "copper_golem": false,
     "cow": false, "creaking": true, "creeper": true, "dolphin": false, "donkey": false,
     "drowned": true, "elder_guardian": true, "ender_dragon": true, "enderman": true,
-    "endermite": true, "evoker": true, "fox": false, "frog": false, "ghast": true, "giant": true,
-    "glow_squid": false, "goat": false, "guardian": true, "happy_ghast": false, "hoglin": true,
+    "endermite": true, "evoker": true, "fox": false, "frog": false, "frostbite": true,
+    "ghast": true, "giant": true, "glow_squid": false, "goat": false, "guardian": true, "happy_ghast": false, "hoglin": true,
     "horse": false, "husk": true, "illusioner": true, "iron_golem": false, "llama": false,
     "magma_cube": true, "mooshroom": false, "mule": false, "nautilus": false, "ocelot": false,
     "panda": false, "parched": true, "parrot": false, "phantom": true, "pig": false,
@@ -39,8 +39,8 @@ struct MobTableTests {
     #expect(waiting.count == MobModels.notYetModelled.count, "listed twice in notYetModelled")
     let table = drawn.union(waiting)
     let game = Set(Self.game.keys)
-    #expect(game.subtracting(table).sorted() == [], "26.3 mob types missing from the table")
-    #expect(table.subtracting(game).sorted() == [], "types in the table that are not 26.3 mobs")
+    #expect(game.subtracting(table).sorted() == [], "26.4.1 mob types missing from the table")
+    #expect(table.subtracting(game).sorted() == [], "types in the table that are not 26.4.1 mobs")
   }
 
   @Test func monstersAreTheGamesMonsterCategory() {

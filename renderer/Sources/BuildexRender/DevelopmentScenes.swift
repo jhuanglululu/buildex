@@ -71,7 +71,7 @@ public enum DevelopmentScenes {
     }
     let manifest = CaptureManifest(
       name: name, world: "world", branch: "main", box: box,
-      capturedAt: "2026-11-24T00:00:00Z", minecraftVersion: "26.3", sections: listed,
+      capturedAt: "2026-11-24T00:00:00Z", minecraftVersion: "26.4.1", sections: listed,
       states: Dictionary(uniqueKeysWithValues: states.map { ($0, properties($0)) }),
       entities: entitiesHash)
     let encoder = JSONEncoder()
@@ -461,13 +461,14 @@ public enum DevelopmentScenes {
       put(1 + i * 2, 67, 19, state, data: state.hasPrefix("beehive"))
     }
     // Under a stone ceiling at y 70, z 24: a spore blossom, stalactites under water, under
-    // lava and under nothing, and water and lava on the ceiling.
+    // lava and under nothing, an icicle, and water and lava on the ceiling.
     for x in 0...18 { put(x, 70, 24, "stone") }
     put(2, 69, 24, "spore_blossom")
     for (x, above) in [(5, "water[level=0]"), (8, "lava[level=0]"), (11, "air")] {
       put(x, 69, 24, "pointed_dripstone[thickness=tip,vertical_direction=down,waterlogged=false]")
       if above != "air" { put(x, 71, 24, above) }
     }
+    put(12, 69, 24, "icicle[attached=true,thickness=tip,vertical_direction=down,waterlogged=false]")
     put(14, 71, 24, "water[level=0]")
     put(17, 71, 24, "lava[level=0]")
     // On the ground, z 24.

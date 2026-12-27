@@ -247,6 +247,7 @@ enum ParticleEmitter {
   case fireflyBush
   case potentSulfur
   case pointedDripstone
+  case icicle
   case leaves(ParticleType, chance: Float, color: SIMD3<Float>?)
   case spawner
   case trialSpawner(state: String, ominous: Bool)
@@ -440,6 +441,7 @@ final class ParticleWorld: ParticleSpace {
       rate *= Double(chance)
       if solid(x, y - 1, z) { window = 0 }
     case .mycelium: rate /= 10
+    case .icicle: rate *= 0.02
     case .fallingBlock:
       rate /= 16
       if !free(x, y - 1, z) { window = 0 }
@@ -526,7 +528,7 @@ final class ParticleWorld: ParticleSpace {
     case .pointedDripstone, .wetSponge: return 450
     case .leaves, .fireflyBush: return 300
     case .potentSulfur, .bubbleColumn: return 400
-    case .fallingBlock: return 150
+    case .fallingBlock, .icicle: return 150
     case .fire: return 100
     case .driedGhast, .mycelium: return 100
     case .endRod: return 72
@@ -1026,6 +1028,9 @@ final class ParticleWorld: ParticleSpace {
       spawn(
         lava ? .drippingDripstoneLava : .drippingDripstoneWater, x + 0.5 + offset.x,
         y + 0.3125 - 0.0625, z + 0.5 + offset.y, t: t, run: &run, out: &out)
+    case .icicle:
+      // The dust of a snow block, in its map colour.
+      spawn(.fallingDust, x + 0.5, y + 0.3125 - 0.0625, z + 0.5, t: t, run: &run, out: &out)
     case .leaves(let type, _, let color):
       spawn(
         type, x + run.random.nextDouble(), y - 0.05, z + run.random.nextDouble(),
@@ -1217,6 +1222,9 @@ final class ParticleWorld: ParticleSpace {
     case "pointed_dripstone":
       return props["vertical_direction"] == "down" && props["thickness"] == "tip"
         && props["waterlogged"] != "true" ? .pointedDripstone : .none
+    case "icicle":
+      return props["vertical_direction"] == "down" && props["thickness"] == "tip"
+        && props["waterlogged"] != "true" ? .icicle : .none
     case "oak_leaves", "jungle_leaves", "acacia_leaves", "dark_oak_leaves", "mangrove_leaves":
       return .leaves(.tintedLeaves, chance: 0.01, color: nil)
     case "birch_leaves":

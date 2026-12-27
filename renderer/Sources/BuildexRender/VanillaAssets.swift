@@ -9,7 +9,7 @@ enum ModelError: LocalizedError {
   case overBudget(String)
   var errorDescription: String? {
     switch self {
-    case .missingAssets: return "Minecraft 26.3 assets are unavailable"
+    case .missingAssets: return "Minecraft 26.4.1 assets are unavailable"
     case .invalidAsset(let name): return "Unsupported Minecraft asset: \(name)"
     case .tooComplex: return "Capture a smaller area for this renderer"
     case .overBudget(let reason): return reason
@@ -38,7 +38,7 @@ struct BlockResource: Hashable {
 
 struct BlockVariant: Decodable, Hashable {
   var model: String
-  var x: Int?, y: Int?, uvlock: Bool?, weight: Int?
+  var x: Int?, y: Int?, z: Int?, uvlock: Bool?, weight: Int?
 }
 
 struct VariantOptions: Decodable {

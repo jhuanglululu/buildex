@@ -122,7 +122,7 @@ struct MobContext {
   }
 }
 
-/// Mobs: every Minecraft 26.3 mob type, the ones the renderer draws and the ones it does not
+/// Mobs: every Minecraft 26.4.1 mob type, the ones the renderer draws and the ones it does not
 /// draw yet, and the drawing of a mob from its model.
 enum MobModels {
   /// The function drawing each mob type the renderer draws, by type without `minecraft:`.
@@ -131,15 +131,15 @@ enum MobModels {
     .merging(AnimalMobs.drawings) { first, _ in first }
     .merging(MonsterMobs.drawings) { first, _ in first }
 
-  /// The 26.3 mob types that have no model yet. They are left out of pictures and named among
+  /// The 26.4.1 mob types that have no model yet. They are left out of pictures and named among
   /// the unsupported things. Each group of models removes its types from this list.
   static let notYetModelled: [String] = []
 
-  /// The 26.3 mob types in the game's monster category (`MobCategory.MONSTER`), drawn or not.
+  /// The 26.4.1 mob types in the game's monster category (`MobCategory.MONSTER`), drawn or not.
   static let monsters: Set<String> = [
     "blaze", "bogged", "breeze", "camel_husk", "cave_spider", "creaking", "creeper", "drowned",
-    "elder_guardian", "ender_dragon", "enderman", "endermite", "evoker", "ghast", "giant",
-    "guardian", "hoglin", "husk", "illusioner", "magma_cube", "parched", "phantom", "piglin",
+    "elder_guardian", "ender_dragon", "enderman", "endermite", "evoker", "frostbite", "ghast",
+    "giant", "guardian", "hoglin", "husk", "illusioner", "magma_cube", "parched", "phantom", "piglin",
     "piglin_brute", "pillager", "ravager", "shulker", "silverfish", "skeleton", "slime",
     "spider", "stray", "sulfur_cube", "vex", "vindicator", "warden", "witch", "wither",
     "wither_skeleton", "zoglin", "zombie", "zombie_horse", "zombie_nautilus", "zombie_villager",

@@ -151,7 +151,8 @@ public enum FaceColors {
       if block == "hopper" { return "down" }
       if block == "observer" { return "south" }
       if block == "end_rod" || block.hasSuffix("lightning_rod") || block == "amethyst_cluster"
-        || block.hasSuffix("_amethyst_bud") || block.hasSuffix("shulker_box")
+        || block.hasSuffix("_amethyst_bud") || block == "ice_crystal"
+        || block.hasSuffix("shulker_box")
       {
         return "up"
       }

@@ -86,27 +86,27 @@ The library takes the selection per picture (`CapturePictures.picture(_:camera:w
 
 A mob is drawn from a model of its type, standing still at its captured position: the body turned to `bodyYaw`, the head turned by `yaw` less `bodyYaw` and pitched by `pitch` where the game's model turns the head, and within the limits the model sets (a horse's head turns at most 20° either way, a camel's 30°). Walking, eating, sitting and every other animation are not drawn; `pose` is ignored for mobs.
 
-The models are the game's own: the parts, cubes, pivots, rotations and texture coordinates of Minecraft 26.3's model layers, printed from the client jar by `Tools/MobLayerDump.java` into `Sources/BuildexRender/MobLayers.swift`. The textures come from the assets folder. The choices the game makes when it draws a mob are ported from its renderers:
+The models are the game's own: the parts, cubes, pivots, rotations and texture coordinates of Minecraft 26.4.1's model layers, printed from the client jar by `Tools/MobLayerDump.java` into `Sources/BuildexRender/MobLayers.swift`. The textures come from the assets folder. The choices the game makes when it draws a mob are ported from its renderers:
 
-- A baby (`baby` true) is drawn with the game's baby model and baby texture, which in 26.3 are separate models, not the adult made smaller.
+- A baby (`baby` true) is drawn with the game's baby model and baby texture, which are separate models, not the adult made smaller.
 - The texture follows the look data in `snbt`: the `variant` of cows, pigs and chickens (warm and cold cows, cold pigs and cold chickens also have their own models), a mooshroom's `Type`, a sheep's `Color` and `Sheared`, a horse's `Variant` (coat colour and markings), a rabbit's `RabbitType`, a llama's `Variant`, a goat's `HasLeftHorn` and `HasRightHorn`, and `ChestedHorse` for the chests of donkeys, mules and llamas. A value the game does not have is drawn as the type's default.
 - Sheep wool is dyed with the sheep's colour; an adult of any colour but white also has the dyed undercoat, which is all a sheared one shows. Adult mooshrooms carry three mushrooms of their colour.
 - Equipment in the `SADDLE` and `BODY` slots is drawn from the game's equipment assets: saddles on pigs, horses, donkeys, mules and camels, horse armour (leather armour in its dye colour), and llama carpets. A trader llama without a carpet wears its own blanket. Babies show no saddle, armour or carpet. The reins of a saddle are drawn only while something rides the mob (`passengers` not empty).
 - An invisible mob (`invisible` true) is not drawn, but its saddle, armour and carpet are, as in the game.
 - A rider is drawn at its captured position, which is its seat, in its riding pose; a player riding a horse sits on the saddle. Hiding the vehicle with `--show` leaves the rider where it sat.
-- A mob type of Minecraft 26.3 that has no model yet is not an id, is left out of the picture, and is named among the unsupported things (`<type>: no model yet`). The types without a model are listed in `MobModels.notYetModelled`.
+- A mob type of Minecraft 26.4.1 that has no model yet is not an id, is left out of the picture, and is named among the unsupported things (`<type>: no model yet`). The types without a model are listed in `MobModels.notYetModelled`.
 - The models of the mobs of human shape are printed by `Tools/MobLayerDump.java --extension Humanoids` into `Sources/BuildexRender/MobLayers+Humanoids.swift`.
 - A villager's look comes from its `VillagerData` in `snbt`: the `type` texture (biome clothes), the `profession` texture over it, and for a profession other than `none` and `nitwit` the badge of its `level` (1 to 5). Hats follow the game's rules: a profession whose texture's metadata says it has a full hat hides the type's hat, and a partial hat hides it only when the type's hat is not also full. Babies show only the baby type texture. Zombie villagers use the same data with their own textures; wandering traders have one texture. A type or profession the game does not have is drawn as `plains` or `none`.
-- Zombies, husks, drowned, giants, skeletons, strays, bogged, parched, wither skeletons, piglins, piglin brutes and zombified piglins wear armour in the `HEAD`, `CHEST`, `LEGS` and `FEET` slots, drawn from the game's equipment assets on the game's armour models, with dye colour, trims and enchantment glint. Only armour pieces in their own slot are worn as armour.
-- Any other item in the `HEAD` slot is worn on the head as the game's head layer draws it: a mob head as the skull block, a carved pumpkin, banner or other block or item on top of the head. Villagers, zombie villagers, wandering traders, illagers and the mobs above but giants wear head items.
-- Items in the `HAND` and `OFF_HAND` slots are held as each renderer holds them, the main hand on the arm `mainArm` names. Zombies, zombie villagers, husks, drowned, giants, skeletons of every kind, piglins, piglin brutes, zombified piglins, pillagers, vexes and allays hold them in their hands: a pillager with a crossbow and a piglin with a charged crossbow aim it, and a piglin with gold in its off hand looks at it. Villagers and wandering traders hold the main hand's item over their crossed arms. A witch holds a potion at its nose and any other item over its arms. Vindicators, evokers and illusioners hold nothing, as the game shows their items only while they attack or cast.
+- Zombies, husks, drowned, frostbites, giants, skeletons, strays, bogged, parched, wither skeletons, piglins, piglin brutes and zombified piglins wear armour in the `HEAD`, `CHEST`, `LEGS` and `FEET` slots, drawn from the game's equipment assets on the game's armour models, with dye colour, trims and enchantment glint. Only armour pieces in their own slot are worn as armour.
+- Any other item in the `HEAD` slot is worn on the head as the game's head layer draws it: a mob head as the skull block, a carved pumpkin, banner or other block or item on top of the head, smaller on a baby. Villagers, zombie villagers, wandering traders, illagers and the mobs above but giants wear head items.
+- Items in the `HAND` and `OFF_HAND` slots are held as each renderer holds them, the main hand on the arm `mainArm` names. Zombies, zombie villagers, husks, drowned, frostbites, giants, skeletons of every kind, piglins, piglin brutes, zombified piglins, pillagers, vexes and allays hold them in their hands: a pillager with a crossbow and a piglin with a charged crossbow aim it, and a piglin with gold in its off hand looks at it. Villagers and wandering traders hold the main hand's item over their crossed arms. A witch holds a potion at its nose and any other item over its arms. Vindicators, evokers and illusioners hold nothing, as the game shows their items only while they attack or cast.
 - An enderman holds its `carriedBlockState` block in front of it with both arms forward. Its eyes, and the vex and the allay, are drawn full bright.
 - An invisible mob still shows its armour, worn head and held items, an enderman's eyes and carried block, and the illusioner, as the game does.
 - A held or worn item, or a carried block, that cannot be drawn is left out and named among the unsupported things (`<entity type> <item>: <reason>`); the mob, player or armour stand holding it is still drawn.
 
 The mobs with models: cow, mooshroom, pig, sheep, chicken, horse, donkey, mule, goat, rabbit, llama, trader llama and camel.
 
-The mobs of human shape with models: villager, wandering trader, zombie villager, witch, evoker, vindicator, pillager, illusioner, ravager, vex, allay, zombie, husk, drowned, skeleton, stray, bogged, parched, wither skeleton, giant, piglin, piglin brute, zombified piglin and enderman.
+The mobs of human shape with models: villager, wandering trader, zombie villager, witch, evoker, vindicator, pillager, illusioner, ravager, vex, allay, zombie, husk, drowned, frostbite, skeleton, stray, bogged, parched, wither skeleton, giant, piglin, piglin brute, zombified piglin and enderman.
 
 The other animals with models, whose layers are in `Sources/BuildexRender/AnimalMobLayers.swift` (printed with `--extension AnimalMobLayers`): wolf, cat, ocelot, fox, panda, polar bear, armadillo, sniffer, frog, parrot, bee, bat, turtle, axolotl, tadpole, cod, salmon, tropical fish, pufferfish, squid, glow squid, dolphin, nautilus, zombie nautilus, skeleton horse, zombie horse and camel husk. For them:
 
@@ -146,16 +146,16 @@ Differences from the game: a creaking's eyes glow only while it is active (it ha
 
 ## Particles
 
-Pictures show the particles that blocks give off by themselves: what a player standing near them would see at one instant, with nothing acting on the blocks. They are made from the block states and block entities of the capture alone, following the game's client code for 26.3.
+Pictures show the particles that blocks give off by themselves: what a player standing near them would see at one instant, with nothing acting on the blocks. They are made from the block states and block entities of the capture alone, following the game's client code for 26.4.1.
 
 - Torches, soul and copper torches and their wall forms: smoke and a flame. Lit redstone torches, powered repeaters and levers, powered redstone wire and lit redstone ore: redstone dust.
 - Lit candles and candle cakes: small flames and some smoke. Lit campfires: cosy smoke, or signal smoke over a hay bale; a campfire (not a soul campfire) also pops lava.
 - Lit furnaces, blast furnaces and smokers, brewing stands, end portals, wither roses: smoke (furnaces also flames). Fire and soul fire: large smoke.
-- Lava under open air: lava pops, whose sparks leave smoke. Water and lava over a full block over open space: drips that fall, splash or land. Pointed dripstone tips: water or lava drips by the fluid above the stalactite. Crying obsidian: tears. Wet sponges: water drips. Beehives and bee nests full of honey: honey drips.
+- Lava under open air: lava pops, whose sparks leave smoke. Water and lava over a full block over open space: drips that fall, splash or land. Pointed dripstone tips: water or lava drips by the fluid above the stalactite. Icicle tips: falling dust in the colour of snow. Crying obsidian: tears. Wet sponges: water drips. Beehives and bee nests full of honey: honey drips.
 - Leaves over an open cell: oak, birch, jungle, acacia, dark oak, mangrove and azalea leaves shed tinted leaves; cherry, pale oak and the three poplar leaves shed their own. Spruce leaves shed none.
 - Sand, red sand, gravel, concrete powder, suspicious sand and gravel, anvils and dragon eggs over a free cell: falling dust in the block's colour.
 - Nether portals, ender chests and end gateways: portal particles. Charged respawn anchors: reverse portal particles. End rods: end rod sparks. Enchanting tables with bookshelves round them: glyphs that fly from the shelves.
-- Spore blossoms: falling spores and floating spores up to 10 blocks round them. Mycelium: mycelium specks. Active sculk sensors: dust that turns from blue to red. Bubble columns: rising bubbles or a downward current. Dried ghasts: white smoke, or happy villager specks when waterlogged. Potent sulfur under a water source: sulfur bubbles. Firefly bushes: fireflies, only when the bush's light is 13 or less, so they show at night (`--time`).
+- Spore blossoms: falling spores and floating spores up to 10 blocks round them. Mycelium: mycelium specks. Active sculk sensors: dust that turns from blue to red. Bubble columns: rising bubbles, half of which pop when they leave the water, or a downward current. Dried ghasts: white smoke, or happy villager specks when waterlogged. Potent sulfur under a water source: sulfur bubbles. Firefly bushes: fireflies, only when the bush's light is 13 or less, so they show at night (`--time`).
 - Spawners whose block entity names a mob, trial spawners and vaults: their flames and smoke.
 
 Not drawn: beacon beams' particles, glow lichen, ambience underwater, in biomes or from weather, particles of entities, particles of block events (a note block played, a bell rung, a composter filled), the geysers and gas of potent sulfur, smoke from food cooking on a campfire, conduits, and leaves dripping in rain.
@@ -183,11 +183,11 @@ Something else downloads each URL into a folder as `<hex>.png`, `<hex>` being th
 `buildex-render face-colors --assets DIR --out FILE` writes the average colour of every block's faces, for colour search in the Python catalog, and prints the file's path and the number of blocks. It needs no GPU.
 
 ```
-{"version": 1, "minecraft_version": "26.3",
+{"version": 1, "minecraft_version": "26.4.1",
  "blocks": {"minecraft:stone": {"all": {"color": [126, 126, 126], "variation": 0.0423}, "up": {...}, ...}}}
 ```
 
-- Every block with a block state file in the assets is a candidate. It is measured in its default state. The assets do not name the default state, so each property takes the value vanilla's default state has for most blocks: `axis` y, `facing` north, the lower or bottom half, slab `type` bottom, `shape` straight, booleans false, sides `none`, numbers their smallest; walls have `up` true, mushroom blocks every side true, campfires `lit` true, a hopper faces down, an observer south, and end rods, lightning rods, amethyst buds and clusters and shulker boxes up.
+- Every block with a block state file in the assets is a candidate. It is measured in its default state. The assets do not name the default state, so each property takes the value vanilla's default state has for most blocks: `axis` y, `facing` north, the lower or bottom half, slab `type` bottom, `shape` straight, booleans false, sides `none`, numbers their smallest; walls have `up` true, mushroom blocks every side true, campfires `lit` true, a hopper faces down, an observer south, and end rods, lightning rods, amethyst buds and clusters, ice crystals and shulker boxes up.
 - Each face of the model is sampled over its texture's UV rectangle, in the texture's own colours: the first frame of an animated texture, before biome tint and before lighting. Tinted textures (grass, leaves, vines, water and the like) count with their grey pixels as the file holds them, so a grass block's top is grey. Pixels weigh by their alpha, so transparent pixels count for nothing and a half-transparent pixel counts half with its colour undarkened; faces weigh by their area, and random variants by their weight.
 - A face counts for `up`, `down`, `north`, `south`, `east` or `west`, the side its normal points to most, and for `all`. A side the model has no face for is left out.
 - `color` is the weighted mean `[r, g, b]`, 0 to 255; `variation` is the root mean square of the three channels' standard deviations divided by 255 (0 for a flat colour), to four decimals.
@@ -195,10 +195,10 @@ Something else downloads each URL into a folder as `<hex>.png`, `<hex>` being th
 
 ## Vanilla assets
 
-The renderer reads Minecraft 26.3 models, block states, textures, colour maps, biome definitions and the other client data it draws from a folder extracted from the 26.3 client jar, in the jar's own layout, with a `manifest.json` that names the version:
+The renderer reads Minecraft 26.4.1 models, block states, textures, colour maps, biome definitions and the other client data it draws from a folder extracted from the 26.4.1 client jar, in the jar's own layout, with a `manifest.json` that names the version:
 
 ```
-DIR/manifest.json                     {"version": "26.3", ...}
+DIR/manifest.json                     {"version": "26.4.1", ...}
 DIR/assets/minecraft/blockstates/     models/  items/  atlases/  equipment/  font/  lang/
                                       particles/
 DIR/assets/minecraft/textures/        block/  colormap/  entity/  environment/  item/  misc/

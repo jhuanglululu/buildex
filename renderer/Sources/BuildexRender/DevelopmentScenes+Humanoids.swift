@@ -12,8 +12,8 @@ extension DevelopmentScenes {
   // wandering traders; zombie villagers of several types and professions, in armour, holding
   // a sword (one left-handed) and babies.
   static func humanoidsScene() -> Scene {
-    var scene = Scene(box: [0, 64, 0, 41, 80, 31])
-    for x in 0...41 {
+    var scene = Scene(box: [0, 64, 0, 47, 80, 31])
+    for x in 0...47 {
       for z in 0...31 { scene.blocks[SIMD3(x, 64, z)] = "minecraft:smooth_stone" }
     }
     var n = 1000
@@ -90,7 +90,7 @@ extension DevelopmentScenes {
         next(), "zombie_villager", x: 37.0, z: 2.5, snbt: villagerData("taiga", "none"),
         baby: true,
         extra: worn(["HAND": "minecraft:stone_sword", "HEAD": "minecraft:iron_helmet"])))
-    // Row 2: zombies, husks and drowned.
+    // Row 2: zombies, husks, drowned and frostbites.
     mobs.append(mob(next(), "zombie", x: 1.5, z: 7.5))
     mobs.append(
       mob(
@@ -185,6 +185,16 @@ extension DevelopmentScenes {
     mobs.append(tridentPlayer)
     mobs.append(
       mob(next(), "armor_stand", x: 38.0, z: 7.5, extra: worn(["OFF_HAND": "minecraft:trident"])))
+    mobs.append(mob(next(), "frostbite", x: 40.0, z: 7.5))
+    mobs.append(
+      mob(
+        next(), "frostbite", x: 42.0, z: 7.5,
+        extra: worn(["HAND": "minecraft:ice_ball", "CHEST": "minecraft:iron_chestplate"])))
+    mobs.append(mob(next(), "frostbite", x: 43.5, z: 7.5, baby: true))
+    mobs.append(
+      mob(
+        next(), "frostbite", x: 45.0, z: 7.5, baby: true,
+        extra: worn(["HEAD": "minecraft:creeper_head"])))
     // Row 3: skeletons.
     mobs.append(mob(next(), "skeleton", x: 1.5, z: 12.5, extra: worn(["HAND": "minecraft:bow"])))
     mobs.append(

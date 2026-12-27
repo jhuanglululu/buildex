@@ -4,6 +4,7 @@ import simd
 /// Every particle type the renderer draws, by the game's particle id without `minecraft:`.
 enum ParticleType: String, CaseIterable, Sendable {
   case bubbleColumnUp = "bubble_column_up"
+  case bubblePop = "bubble_pop"
   case campfireCosySmoke = "campfire_cosy_smoke"
   case campfireSignalSmoke = "campfire_signal_smoke"
   case cherryLeaves = "cherry_leaves"
@@ -204,7 +205,9 @@ struct Particle {
     case .lava: return .blockFull
     case .endRod: return .full
     case .firefly: return .blockOnly(Self.fade(min(1, max(0, s)), 0.1, 0.3))
-    case .drippingObsidianTear, .fallingObsidianTear, .landingObsidianTear: return .blockFull
+    case .drippingObsidianTear, .fallingObsidianTear, .landingObsidianTear, .drippingLava,
+      .fallingLava, .landingLava, .drippingDripstoneLava, .fallingDripstoneLava:
+      return .blockFull
     default: return .cell
     }
   }
@@ -534,6 +537,14 @@ enum ParticleMotion {
       p.yd = ya * 0.2 + Double((r.nextFloat() * 2 - 1) * 0.02)
       p.zd = za * 0.2 + Double((r.nextFloat() * 2 - 1) * 0.02)
       p.lifetime = Int(40 / (Double(r.nextFloat()) * 0.8 + 0.2))
+    case .bubblePop:
+      quad()
+      p.xd = xa
+      p.yd = ya
+      p.zd = za
+      p.lifetime = 4
+      p.gravity = 0.008
+      p.spriteFromAge = true
     case .currentDown:
       quad()
       p.lifetime = Int(r.nextFloat() * 60) + 30
@@ -830,7 +841,22 @@ enum ParticleMotion {
       p.yd = max(p.yd, -0.14)
     case .bubbleColumnUp:
       base()
-      if !p.removed, !inFluid(1) { p.removed = true }
+      if !p.removed, !inFluid(1) {
+        p.removed = true
+        // BubbleColumnUpParticleOptions.HALF_POP: half the bubbles that leave the water pop.
+        if r.nextFloat() < 0.5 {
+          children.append(Child(type: .bubblePop, position: SIMD3(p.x, p.y, p.z), speed: .zero))
+        }
+      }
+    case .bubblePop:
+      p.age += 1
+      if p.age > p.lifetime {
+        p.removed = true
+        return
+      }
+      p.yd -= Double(p.gravity)
+      move(&p, p.xd, p.yd, p.zd, space)
+      p.sprite = spriteAt(p)
     case .currentDown:
       p.age += 1
       if p.age > p.lifetime {
@@ -838,8 +864,8 @@ enum ParticleMotion {
         return
       }
       let angle = Float(p.age - 1) * 0.08
-      p.xd += Double(0.6 * cos(angle))
-      p.zd += Double(0.6 * sin(angle))
+      p.xd += Double(0.5 * cos(angle))
+      p.zd += Double(0.5 * sin(angle))
       p.xd *= 0.07
       p.zd *= 0.07
       move(&p, p.xd, p.yd, p.zd, space)

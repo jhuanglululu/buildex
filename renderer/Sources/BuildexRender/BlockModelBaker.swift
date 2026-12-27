@@ -75,8 +75,10 @@ final class BlockModelBaker {
   func bake(_ variant: BlockVariant) throws -> [BakedBlockQuad] {
     if let cached = cache[variant] { return cached }
     let model = try assets.model(variant.model)
+    // Quadrant.fromXYZAngles: around x first, then y, then z.
     let rotation =
-      simd_quatf(angle: -Float(variant.y ?? 0) * .pi / 180, axis: [0, 1, 0])
+      simd_quatf(angle: -Float(variant.z ?? 0) * .pi / 180, axis: [0, 0, 1])
+      * simd_quatf(angle: -Float(variant.y ?? 0) * .pi / 180, axis: [0, 1, 0])
       * simd_quatf(angle: -Float(variant.x ?? 0) * .pi / 180, axis: [1, 0, 0])
     var result: [BakedBlockQuad] = []
     for element in model.elements {

@@ -213,9 +213,10 @@ extension MobContext {
 
   /// CustomHeadLayer: a mob head item in the head slot drawn as the skull block 1.1875 times
   /// its size, any other item there that is not armour drawn with the `head` display context,
-  /// on part `head` of `model` posed by `pose`.
+  /// on part `head` of `model` posed by `pose`. `scale` is the model's
+  /// `getCustomHeadLayerScale`, below 1 for babies.
   func headItem(
-    model: MobModel, pose: MobPose, head: String = "head",
+    model: MobModel, pose: MobPose, head: String = "head", scale: Float = 1,
     transforms: MobHeadTransforms = .standard
   ) -> [BakedBlockQuad] {
     guard let item = entity.equipment["HEAD"], item != "minecraft:air", armorAsset("HEAD") == nil
@@ -223,6 +224,7 @@ extension MobContext {
     var stack = MobPoseStack()
     stack.scale(transforms.horizontalScale, transforms.verticalScale, transforms.horizontalScale)
     stack.enter(model, part: head, pose: pose)
+    stack.scale(scale, scale, scale)
     if SpecialBlockModels.isSkull(item) {
       stack.translate(0, transforms.skullYOffset, 0)
       stack.scale(1.1875, 1.1875, 1.1875)
