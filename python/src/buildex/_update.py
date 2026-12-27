@@ -305,7 +305,12 @@ def _cover(above):
     (WallBlock.isCovered). The catalog's cover field carries that test per state. Without it
     (an older plugin) this approximates: a full sturdy bottom face covers every strip; walls,
     fences, panes, bars, closed gates, standing lanterns and vertical chains are known shapes;
-    anything else covers nothing."""
+    anything else covers nothing.
+
+    Since 26.4 a block tagged wall_side_shape_override (the honey block) is tested by its outline
+    shape, a full cube, and no longer by its narrower collision shape."""
+    if _has_tag(above.id, "minecraft:wall_side_shape_override"):
+        return {"post", *_HORIZONTAL}
     entry = _entry(above.id)
     cover = entry.get("cover") if entry else None
     if cover == "all":
