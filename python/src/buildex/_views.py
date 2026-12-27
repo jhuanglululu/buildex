@@ -8,7 +8,7 @@ from . import _capture, _config
 from ._communication import _decimal
 from ._history import _session
 from ._picture import VIEWS
-from ._worktree import _columns, _count
+from ._worktree import _columns, _count, _nothing_named, _select
 from .errors import BuildexError
 
 _NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
@@ -55,15 +55,19 @@ def list_():
     return 0
 
 
-def remove(names):
+def remove(names, every=False):
+    """Remove the named views (names may be glob patterns), or every view. An unknown name or a
+    pattern that matches nothing removes nothing."""
     with _capture._locked():
         views = read()
-        for name in names:
-            _find(views, name)
-        for name in names:
-            views.pop(name, None)
+        targets, missing = (list(views), []) if every else _select(views, names, str)
+        if missing:
+            raise BuildexError(f"{_nothing_named(missing, 'view')}; views: "
+                               f"{', '.join(sorted(views)) or 'none'}. Nothing was removed.")
+        for name in targets:
+            del views[name]
         _write(views)
-    print(f"removed {_count(len(set(names)), 'view')}")
+    print(f"removed {_count(len(targets), 'view')}" if targets else "no views")
     return 0
 
 

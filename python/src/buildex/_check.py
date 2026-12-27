@@ -14,16 +14,25 @@ UNSEEN = {"light", "structure_void", "barrier"}
 AROUND = ("north", "east", "south", "west")
 
 
-def check(capture, only, limit):
-    """Print what each rule finds; returns 1 when any found something."""
+def check(captures, only, limit):
+    """Print what each rule finds in each capture; returns 1 when any found something."""
     names = [name.strip() for name in only.split(",")] if only is not None else list(RULES)
     unknown = [name for name in names if name not in RULES]
     if unknown:
         raise BuildexError(f"Unknown rule {', '.join(map(repr, unknown))}; rules: "
                            f"{' '.join(RULES)} (comma separated)")
-    loaded = Loaded(capture)
+    status = 0
+    for capture in dict.fromkeys(captures):
+        loaded = Loaded(capture)
+        if len(captures) > 1:
+            print(f"{capture}:")
+        status |= _check(loaded, dict.fromkeys(names), limit)
+    return status
+
+
+def _check(loaded, names, limit):
     clean = []
-    for name in dict.fromkeys(names):
+    for name in names:
         found = RULES[name](loaded)
         if not found:
             clean.append(name)
@@ -38,7 +47,7 @@ def check(capture, only, limit):
             print(f"  {count}{what}:  {',  '.join(at[:limit])}{more}")
     if clean:
         print(f"nothing found: {' '.join(clean)}")
-    return 0 if len(clean) == len(set(names)) else 1
+    return 0 if len(clean) == len(names) else 1
 
 
 # Rules ---------------------------------------------------------------------------------------

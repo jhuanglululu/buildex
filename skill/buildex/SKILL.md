@@ -169,6 +169,7 @@ buildex picture roof-gable --views iso-ne,iso-sw
 ```
 buildex region put house-site --box 120 64 -30 128 70 -22 --color yellow --ttl 1800
 buildex annotate put question --at 124 72 -26 --text "house here?" --color yellow
+buildex annotate remove question 'path-*'               # or --all
 ```
 
 - `buildex tell TEXT [--player NAME] [--tp VIEW | --tp X Y Z]` sends one chat line of at most 45 characters. `--tp` adds a `[tp]` button that puts the player's eyes at that position. `--tp VIEW` takes the position and direction of a view kept with `buildex view put`, so the player sees what the picture shows (their own field of view may be wider or narrower). In the air they need to be flying.

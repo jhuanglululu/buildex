@@ -66,6 +66,25 @@ def test_region_list_fetches_every_page(plugin, capsys):
     assert [line.split()[0] for line in _out(capsys)] == sorted(plugin.regions)
 
 
+def test_region_patterns_pick_from_the_regions_there_are(plugin, capsys):
+    def put():
+        plugin.regions.update({name: {"name": name, "box": [0, 0, 0, 1, 1, 1], "tags": []}
+                               for name in ("house", "house.hall", "house.roof", "last_change")})
+    put()
+    plugin.script("region_hide", {"players": ["al"]})
+    assert main(["region", "hide", "house.*"]) == 0
+    assert main(["region", "hide", "*"]) == 0
+    assert plugin.ops("region_hide") == [
+        {"names": ["house.hall", "house.roof"]},
+        {"names": ["house", "house.hall", "house.roof", "last_change"]}]
+    assert main(["region", "remove", "house", "tower.*"]) == 1
+    assert "matches 'tower.*'" in capsys.readouterr().err
+    assert "house" in plugin.regions
+    # A last change cannot be removed, so a pattern does not pick it.
+    assert main(["region", "remove", "*"]) == 0
+    assert list(plugin.regions) == ["last_change"]
+
+
 def test_region_tag(plugin, capsys):
     plugin.script("region_tag", {"region": {
         "name": "gate", "box": [1, 2, 3, 4, 5, 6], "tags": ["north", "from_player"],
@@ -73,6 +92,8 @@ def test_region_tag(plugin, capsys):
     assert main(["region", "tag", "gate", "--add", "north", "--remove", "wall", "--remove", "old"]) == 0
     assert plugin.ops("region_tag") == [{"name": "gate", "add": ["north"], "remove": ["wall", "old"]}]
     assert _out(capsys) == ["gate  box 1 2 3 .. 4 5 6  cyan  tags north,from_player"]
+    assert main(["region", "tag", "gate", "wall", "--add", "north"]) == 0
+    assert [params["name"] for params in plugin.ops("region_tag")] == ["gate", "gate", "wall"]
 
 
 @pytest.mark.parametrize("argv, target", [
@@ -152,15 +173,33 @@ def test_annotate_list_and_remove(plugin, capsys, tokyo):
     plugin.script("annotation_remove", {})
     assert main(["annotate", "list"]) == 0
     assert main(["annotate", "remove", "door"]) == 0
+    assert main(["annotate", "remove", "p*", "door", "path"]) == 0
+    assert main(["annotate", "remove", "--all"]) == 0
     assert _out(capsys) == [
         'door  at 124.5 67 -29.5       yellow  "door here"  expires 15:31',
         "path  line 0 64 0 .. 10 64 5  orange               expires 00:00",
         "door removed",
+        "path removed", "door removed",
+        "door removed", "path removed",
     ]
-    assert plugin.ops("annotation_remove") == [{"id": "door"}]
+    assert [params["id"] for params in plugin.ops("annotation_remove")] == [
+        "door", "path", "door", "door", "path"]
+
+    plugin.requests.clear()
+    assert main(["annotate", "remove", "door", "gate", "x-*"]) == 1
+    assert capsys.readouterr().err.splitlines() == [
+        "error annotation_not_found: No annotation is named 'gate' or matches 'x-*'; "
+        "annotations: door, path.", "nothing removed"]
+    assert plugin.ops("annotation_remove") == []
+
+    # One that expires after it was listed is gone as well.
+    plugin.script("annotation_remove", error={"code": "annotation_not_found", "message": "gone"})
+    assert main(["annotate", "remove", "--all"]) == 0
+    assert _out(capsys) == ["door removed", "path removed"]
     plugin.script("annotation_list", {"total": 0, "items": []})
     assert main(["annotate", "list"]) == 0
-    assert _out(capsys) == ["no annotations"]
+    assert main(["annotate", "remove", "--all"]) == 0
+    assert _out(capsys) == ["no annotations", "no annotations"]
 
 
 def test_tell(plugin, capsys):

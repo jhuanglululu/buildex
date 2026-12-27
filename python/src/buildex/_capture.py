@@ -17,7 +17,7 @@ from pathlib import Path
 from . import _config, _section
 from ._communication import resolve_box
 from ._history import _session, _time
-from ._worktree import _box, _columns, _count, _nothing_named, _select
+from ._worktree import _box, _columns, _count, _is_pattern, _nothing_named, _select
 from .errors import BuildexError
 
 NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
@@ -103,7 +103,7 @@ def remove(names, every=False):
     the sections no remaining capture lists. An unknown name or a pattern that matches
     nothing removes nothing."""
     for name in names:
-        if not any(c in name for c in "*?["):
+        if not _is_pattern(name):
             check_name(name)
     with _locked():
         manifests = sorted(_read_manifests(), key=lambda m: m["name"])

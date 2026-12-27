@@ -74,7 +74,10 @@ def _parser():
 
     worktree = commands.add_parser("worktree", help="create, list, compare and merge worktrees")
     actions = worktree.add_subparsers(dest="action", required=True, metavar="ACTION")
-    actions.add_parser("create", help="create an empty worktree").add_argument("name", metavar="NAME")
+    actions.add_parser(
+        "create", help="create empty worktrees",
+        description="Create empty worktrees. If one of several names is taken, none is created.",
+    ).add_argument("names", nargs="+", metavar="NAME")
     actions.add_parser("list", help="list the world's worktrees")
     remove = actions.add_parser(
         "remove", help="delete worktrees and their history",
@@ -217,8 +220,10 @@ def _parser():
     keep.add_argument("--fov", type=_number, metavar="N",
                       help="vertical field of view of pictures in degrees (default 70)")
     view_actions.add_parser("list", help="list the views")
-    view_actions.add_parser("remove", help="remove views").add_argument(
-        "names", nargs="+", metavar="NAME")
+    _targets(view_actions.add_parser(
+        "remove", help="remove views", usage="buildex view remove (NAME... | --all)",
+        description="Remove views. A NAME may be a quoted glob pattern such as 'hall-*'. If a "
+                    "name is unknown, nothing is removed."), "view")
 
     layer = commands.add_parser(
         "slice", help="print one layer of a capture as text",
@@ -232,8 +237,8 @@ def _parser():
         plane.add_argument(f"--{axis}", type=int, metavar="N", help=f"the layer at {axis} N")
 
     check = commands.add_parser(
-        "check", help="find misplaced blocks in a capture",
-        description="Look through a capture for blocks that are not where or how the game would "
+        "check", help="find misplaced blocks in captures",
+        description="Look through captures for blocks that are not where or how the game would "
                     "have them, print how many of each kind there are and where, and exit with "
                     "status 1 when there are any. "
                     "Nothing is changed. Rules: floating (blocks joined to neither the ground "
@@ -242,7 +247,7 @@ def _parser():
                     "and others without the block they need), half (doors, beds and tall plants "
                     "without their other part), unconnected (fences, panes, walls and stairs "
                     "that do not fit their neighbors).")
-    check.add_argument("capture", metavar="CAPTURE")
+    check.add_argument("captures", nargs="+", metavar="CAPTURE")
     check.add_argument("--only", metavar="LIST", help="rules to use, separated by commas "
                                                       "(default all)")
     check.add_argument("--limit", type=_positive, default=4, metavar="N",
@@ -331,15 +336,17 @@ def _parser():
     put.add_argument("--ttl", type=_positive, metavar="SECONDS",
                      help="seconds until it disappears, 1 to 86400 (default: it stays)")
     tag = region_actions.add_parser(
-        "tag", help="add tags to a region or remove them",
-        usage="buildex region tag NAME [--add TAG]... [--remove TAG]...")
-    tag.add_argument("name", metavar="NAME")
+        "tag", help="add tags to regions or remove them",
+        usage="buildex region tag NAME... [--add TAG]... [--remove TAG]...",
+        description="Add tags to regions or remove them. A NAME may be a quoted glob pattern "
+                    "such as 'house.*'.")
+    tag.add_argument("names", nargs="+", metavar="NAME")
     tag.add_argument("--add", action="append", metavar="TAG", help="a tag to add; repeat for more")
     tag.add_argument("--remove", action="append", metavar="TAG",
                      help="a tag to remove; repeat for more")
     region_actions.add_parser("list", help="list the world's regions").add_argument(
-        "--tag", action="append", metavar="TAG",
-        help="only regions with this tag; repeat for regions with any of several")
+        "--tag", action="extend", nargs="+", metavar="TAG",
+        help="only regions with any of these tags")
     for action, help, description in (
             ("show", "show regions to the players online",
              "Show regions to every player online in the world. A tag also covers regions that "
@@ -350,7 +357,9 @@ def _parser():
             ("remove", "remove regions",
              "Remove regions. The last change of a branch cannot be removed, only hidden.")):
         command = region_actions.add_parser(
-            action, help=help, description=description,
+            action, help=help,
+            description=f"{description} A NAME may be a quoted glob pattern such as 'house.*', "
+                        "which picks the regions there are now.",
             usage=f"buildex region {action} (NAME... | --tag TAG... | --all)")
         command.add_argument("names", nargs="*", metavar="NAME")
         command.add_argument("--tag", action="extend", nargs="+", metavar="TAG",
@@ -387,7 +396,10 @@ def _parser():
     mark.add_argument("--ttl", type=_positive, metavar="SECONDS",
                       help="seconds until it disappears, 1 to 86400 (default 1800)")
     annotate_actions.add_parser("list", help="list the world's annotations")
-    annotate_actions.add_parser("remove", help="remove an annotation").add_argument("id", metavar="ID")
+    _targets(annotate_actions.add_parser(
+        "remove", help="remove annotations", usage="buildex annotate remove (ID... | --all)",
+        description="Remove annotations. An ID may be a quoted glob pattern such as 'path-*'. If "
+                    "an id is unknown, nothing is removed."), "annotation", "ID")
 
     tell = commands.add_parser(
         "tell", help="send a chat line to players",
@@ -412,6 +424,17 @@ class _BoxMoved(argparse.Action):
         parser.error(f"annotate put has no {option_string}: a box is a region, which players see "
                      f"with its name. Use: buildex region put NAME --box X1 Y1 Z1 X2 Y2 Z2 "
                      f"[--color NAME] [--ttl SECONDS]")
+
+
+def _targets(command, noun, metavar="NAME"):
+    command.add_argument("names", nargs="*", metavar=metavar)
+    command.add_argument("--all", action="store_true", help=f"every {noun}")
+
+
+def _check_targets(parser, options, metavar="NAME"):
+    """Either names or --all."""
+    if bool(options.names) == options.all:
+        parser.error(f"usage: buildex {options.command} {options.action} ({metavar}... | --all)")
 
 
 def _box(command, help="two inclusive corners in absolute world coordinates", required=False):
@@ -525,8 +548,8 @@ def _communicate(parser, options):
                                 options.description, options.ttl)
         if options.action == "tag":
             if not options.add and not options.remove:
-                parser.error("buildex region tag NAME needs --add TAG or --remove TAG")
-            return c.region_tag(options.name, options.add, options.remove)
+                parser.error("buildex region tag NAME... needs --add TAG or --remove TAG")
+            return c.region_tag(options.names, options.add, options.remove)
         if options.action == "list":
             return c.region_list(options.tag)
         if bool(options.names) + bool(options.tag) + options.all != 1:
@@ -542,7 +565,8 @@ def _communicate(parser, options):
                                     options.color, options.ttl)
         if options.action == "list":
             return c.annotation_list()
-        return c.annotation_remove(options.id)
+        _check_targets(parser, options, "ID")
+        return c.annotation_remove(options.names, options.all)
     if options.tp is None and (options.yaw is not None or options.pitch is not None):
         parser.error("--yaw and --pitch go with --tp X Y Z")
     tp, yaw, pitch = options.tp, options.yaw, options.pitch
@@ -567,7 +591,8 @@ def _view(parser, options):
     if options.action == "list":
         return _views.list_()
     if options.action == "remove":
-        return _views.remove(options.names)
+        _check_targets(parser, options)
+        return _views.remove(options.names, options.all)
     _check_direction(parser, options)
     return _views.put(options.name, options.eye, options.look_at, options.yaw,
                       options.pitch, options.fov, options.from_player)
@@ -658,7 +683,7 @@ def main(argv=None):
             return print_slice(options.capture, axis, getattr(options, axis))
         if options.command == "check":
             from ._check import check
-            return check(options.capture, options.only, options.limit)
+            return check(options.captures, options.only, options.limit)
         if options.command == "walk":
             from ._walk import place, walk
             numbers = all(word.replace("-", "").replace(".", "").isdigit() for word in options.to)
@@ -675,7 +700,7 @@ def main(argv=None):
         if options.command == "worktree":
             from . import _worktree
             if options.action == "create":
-                return _worktree.create(options.name)
+                return _worktree.create(options.names)
             if options.action == "list":
                 return _worktree.list_()
             if options.action == "remove":

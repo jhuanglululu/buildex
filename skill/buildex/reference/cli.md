@@ -69,6 +69,7 @@ tower-taller  taller  7x9x7  2 sections (1 new)
 - Capture names are 1 to 64 of `a-z`, `0-9`, `_`, `-`, starting with a letter or digit, and not `list` or `remove`.
 - Entities in a capture come from `main`. A `main` capture holds every mob in the box. A worktree capture holds no mobs, and leaves out an entity when the worktree changed a block its bounding box touches or the block that holds it up.
 - A capture taken before mobs were recorded holds none; capture again to see them.
+- `capture remove`, `view remove`, `worktree remove` and `annotate remove` take several names, quoted glob patterns or `--all`.
 - `capture list` shows each capture's branch, box and time. `capture remove` deletes captures and the stored sections no remaining capture uses.
 
 ## view
@@ -117,6 +118,7 @@ nothing found: floating leak falling unsupported
 | `half` | Doors, beds and tall plants without their other part. |
 | `unconnected` | Fences, panes, bars, walls, gates and stair corners whose state differs from the one the game gives them. |
 
+- `buildex check house garden` checks several captures, each under its name.
 - `--only floating,leak` uses some rules. `--limit N` prints more positions for each kind (4 by default).
 - The first check in a project may ask the server for its block list; after that no server is needed.
 
@@ -157,7 +159,8 @@ shown to Alex, Steve
 - Tags are 1 to 32 of `a-z`, `0-9`, `_`, `-`, at most 16 per region. Tags starting with `from_` or `script_` are set by Buildex: they work in `--tag` and cannot be added or removed. Several tags mean regions with any of them.
 - Without `--color`, the first tag you gave picks the color, the same one every time for a tag.
 - Every region is visible to every player until hidden. `show` and `hide` act on the players online in the world at that moment, and each player can change it in game. For each region the last rule that matches it wins, so a hidden tag also hides regions that get the tag later.
-- `remove` with an unknown name removes nothing. `--all` includes the player's regions. `last_change` cannot be removed, only hidden.
+- `tag`, `show`, `hide` and `remove` take several names, and quoted glob patterns such as `'house.*'`, which pick the regions there are at that moment.
+- `remove` with an unknown name, or a pattern that matches nothing, removes nothing. `--all` includes the player's regions. `last_change` cannot be removed, only hidden; `--all` and patterns pass over it.
 - `last_change` is the box of the newest checkpoint: `buildex capture after --region last_change` captures the bounds of what changed, without a margin.
 
 ## annotate
@@ -174,6 +177,7 @@ door-label  at 101.5 2.5 99.5  yellow  "door here"  expires 03:38
 - `--line` points are used exactly as written, so a line can run along a block edge: `--line 0 65 0 5 65 0` runs along the top north edge of the blocks at y 64, z 0, x 0 to 4.
 - In `--at`, a whole number is the centre of that block (`--at 3 64 -12` is the point 3.5 64.5 -11.5) and a number with a decimal point is exact.
 - Putting an existing ID replaces that annotation.
+- `annotate remove` takes several IDs and quoted glob patterns (`'path-*'`), or `--all`. If one is unknown, nothing is removed.
 
 ## tell
 

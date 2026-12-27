@@ -5,8 +5,9 @@ from datetime import datetime
 
 from ._core import DYE_COLORS
 from ._history import _session
-from ._worktree import _box, _columns, _count
-from .errors import BuildexError
+from ._worktree import (_box, _columns, _count, _is_pattern, _nothing_named, _refuse,
+                        _select)
+from .errors import BuildexError, PluginError
 from .regions import _find
 
 TELL_LENGTH = 45
@@ -66,8 +67,17 @@ def region_put(name, box, tags, color, description, ttl):
     return 0
 
 
-def region_tag(name, add, remove):
-    _print_rows([_region_row(_session(lambda client: client.region_tag(name, add, remove)))])
+def region_tag(names, add, remove):
+    def run(client):
+        rows = []
+        try:
+            for name in dict.fromkeys(_region_names(client, names, own=True)):
+                rows.append(_region_row(client.region_tag(name, add, remove)))
+        finally:
+            # When one is refused, those before it are tagged.
+            if rows:
+                _print_rows(rows)
+    _session(run)
     return 0
 
 
@@ -81,7 +91,8 @@ def region_list(tags):
 
 
 def region_remove(names, tags, every):
-    removed = _session(lambda client: client.region_remove(names, tags, every))
+    removed = _session(lambda client: client.region_remove(
+        _region_names(client, names, own=True), tags, every))
     for name in removed:
         print(f"{name} removed")
     if not removed:
@@ -90,15 +101,35 @@ def region_remove(names, tags, every):
 
 
 def region_show(names, tags, every):
-    players = _session(lambda client: client.region_show(names, tags, every))
+    players = _session(lambda client: client.region_show(
+        _region_names(client, names), tags, every))
     print(f"shown to {', '.join(players)}" if players else "no players online; nothing shown")
     return 0
 
 
 def region_hide(names, tags, every):
-    players = _session(lambda client: client.region_hide(names, tags, every))
+    players = _session(lambda client: client.region_hide(
+        _region_names(client, names), tags, every))
     print(f"hidden from {', '.join(players)}" if players else "no players online; nothing hidden")
     return 0
+
+
+def _region_names(client, names, own=False):
+    """The names, with the regions there are now in place of the glob patterns. With `own`, a
+    pattern passes over the last changes, which can only be shown and hidden. Without a pattern the
+    plugin checks the names."""
+    if not any(map(_is_pattern, names)):
+        return names
+    items = client.region_list()
+    if own:
+        items = [item for item in items if item["name"] in names
+                 or not f"{item['name']}.".startswith("last_change.")]
+    targets, missing = _select(items, names, lambda item: item["name"])
+    if missing:
+        known = ", ".join(item["name"] for item in items) or "none"
+        raise PluginError("region_not_found", f"{_nothing_named(missing, 'region')}; regions: "
+                                              f"{known}. Nothing was changed.")
+    return [item["name"] for item in targets]
 
 
 def _region_row(region):
@@ -146,10 +177,30 @@ def annotation_list():
     return 0
 
 
-def annotation_remove(id):
-    _session(lambda client: client.annotation_remove(id))
-    print(f"{id} removed")
-    return 0
+def annotation_remove(ids, every):
+    """Remove the annotations with these ids, which may be glob patterns, or every one. An unknown
+    id or a pattern that matches nothing removes nothing."""
+    def run(client):
+        targets = sorted(client.annotation_list(), key=lambda item: item["id"])
+        if every and not targets:
+            print("no annotations")
+            return 0
+        if not every:
+            known = ", ".join(item["id"] for item in targets) or "none"
+            targets, missing = _select(targets, ids, lambda item: item["id"])
+            if missing:
+                return _refuse("annotation_not_found",
+                               f"{_nothing_named(missing, 'annotation')}; annotations: {known}.")
+        for item in targets:
+            try:
+                client.annotation_remove(item["id"])
+            except PluginError as error:
+                # It expired since it was listed.
+                if error.code != "annotation_not_found":
+                    raise
+            print(f"{item['id']} removed")
+        return 0
+    return _session(run)
 
 
 def _annotation_row(annotation):

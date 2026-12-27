@@ -6,10 +6,22 @@ from ._history import _page_line, _session, _state
 from .errors import PluginError
 
 
-def create(name):
-    worktree = _session(lambda client: client.worktree_create(name))
-    print(f"{worktree.get('name', name)} created")
-    return 0
+def create(names):
+    """Create the named worktrees. With several, a name that is taken creates none of them."""
+    names = list(dict.fromkeys(names))
+
+    def run(client):
+        if len(names) > 1:
+            taken = [w["name"] for w in client.worktree_list() if w["name"] in names]
+            if taken:
+                one = len(taken) == 1
+                return _refuse("worktree_exists",
+                               f"{', '.join(taken)} {'exists' if one else 'exist'} already.",
+                               "created")
+        for name in names:
+            print(f"{client.worktree_create(name).get('name', name)} created")
+        return 0
+    return _session(run)
 
 
 def list_():
@@ -70,7 +82,7 @@ def _select(items, names, name_of):
     and patterns that picked nothing."""
     targets, missing = {}, []
     for name in names:
-        if any(c in name for c in "*?["):
+        if _is_pattern(name):
             picked = [item for item in items if fnmatch.fnmatchcase(name_of(item), name)]
         else:
             picked = [item for item in items if name_of(item) == name]
@@ -83,16 +95,20 @@ def _select(items, names, name_of):
 
 def _nothing_named(missing, noun):
     """`No worktree is named 'a' or matches 'b-*'`."""
-    named = [repr(name) for name in missing if not any(c in name for c in "*?[")]
-    patterns = [repr(name) for name in missing if any(c in name for c in "*?[")]
+    named = [repr(name) for name in missing if not _is_pattern(name)]
+    patterns = [repr(name) for name in missing if _is_pattern(name)]
     parts = ([f"is named {' or '.join(named)}"] if named else []) + \
             ([f"matches {' or '.join(patterns)}"] if patterns else [])
     return f"No {noun} {' or '.join(parts)}"
 
 
-def _refuse(code, message):
+def _is_pattern(name):
+    return any(c in name for c in "*?[")
+
+
+def _refuse(code, message, done="removed"):
     print(f"error {code}: {message}", file=sys.stderr)
-    print("nothing removed", file=sys.stderr)
+    print(f"nothing {done}", file=sys.stderr)
     return 1
 
 

@@ -46,6 +46,7 @@ buildex region put door --box 124 65 -30 124 66 -30 --tag entrance --color yello
 buildex region hide --tag entrance                     # or show, remove; for the players online
 buildex annotate put path --line 124 65 -30 124 65 -40 --color yellow
 buildex annotate put door-label --at 124 67 -30 --text "door here"   # whole numbers: block centres
+buildex annotate remove path 'door-*'                  # or --all; patterns work wherever things are removed
 buildex tell "door marked" --tp 124.5 66.6 -32.5
 buildex tell "the gate" --tp gate                      # a view
 ```
