@@ -72,6 +72,18 @@ def _parser():
                              help="leave cells changed since alone instead of overriding them")
         _worktree(command)
 
+    world = commands.add_parser(
+        "world", help="list and create the server's worlds",
+        description="The worlds of Buildex's own server on simc; the Paper plugin has no such "
+                    "command. Every other command is about the world that `buildex connect "
+                    "--world NAME` picked for this directory.")
+    actions = world.add_subparsers(dest="action", required=True, metavar="ACTION")
+    actions.add_parser("list", help="list the worlds, flat or void")
+    create = actions.add_parser("create", help="create a world")
+    create.add_argument("name", metavar="NAME", help="a-z, 0-9, _ and -, at most 32")
+    create.add_argument("--void", action="store_true",
+                        help="nothing but a small stone platform around 0 0 0, not flat ground")
+
     worktree = commands.add_parser("worktree", help="create, list, compare and merge worktrees")
     actions = worktree.add_subparsers(dest="action", required=True, metavar="ACTION")
     actions.add_parser(
@@ -697,6 +709,11 @@ def main(argv=None):
             return _capture(parser, options)
         if options.command in ("players", "region", "annotate", "tell"):
             return _communicate(parser, options)
+        if options.command == "world":
+            from . import _world
+            if options.action == "list":
+                return _world.list_()
+            return _world.create(options.name, options.void)
         if options.command == "worktree":
             from . import _worktree
             if options.action == "create":

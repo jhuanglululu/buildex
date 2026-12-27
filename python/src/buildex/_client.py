@@ -225,6 +225,15 @@ class Client:
             params["keep"] = True
         return params
 
+    # Worlds --------------------------------------------------------------------------------
+
+    def world_list(self):
+        """The server's worlds: [{name, kind}], where kind is "flat" or "void"."""
+        return self.request("world_list")["items"]
+
+    def world_create(self, name, kind):
+        return self.request("world_create", {"name": name, "kind": kind})["world"]
+
     # Worktrees -----------------------------------------------------------------------------
 
     def worktree_create(self, name):
