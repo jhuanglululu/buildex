@@ -22,6 +22,7 @@ buildex connect --url ws://127.0.0.1:25570/buildex --world world
 | `--offline` | Don't check players with Mojang. Only without `--public`. |
 | `--protocol-port PORT` | Port for the CLI, 25570 by default, as the plugin's. |
 | `--data FOLDER` | Where the worlds are, `run` by default. |
+| `--blocks FILE` | The [custom blocks](#custom-blocks), `blocks.json` in the data folder by default. |
 
 Ctrl-C saves and stops. While it runs it saves every 10 seconds if something changed, so a crash
 loses at most that much.
@@ -111,6 +112,37 @@ What `//scratch` puts back can be brought back with `//undo`, by who cleared it.
 wrote over since stay. An open scratch survives a restart, and a worktree with scratch blocks can't
 be merged.
 
+## Custom blocks
+
+The server can have blocks of its own, each of which looks like a vanilla one. It reads them from
+`blocks.json` when it starts:
+
+```json
+{
+  "better_ores:jade_ore": {"looks_like": "minecraft:emerald_ore"},
+  "rpg:lamp": {
+    "properties": {"lit": ["false", "true"]},
+    "looks_like": {
+      "lit=false": "minecraft:redstone_lamp[lit=false]",
+      "lit=true": "minecraft:redstone_lamp[lit=true]"
+    }
+  }
+}
+```
+
+The first value of a property is its default. A key of `looks_like` names some or all of the
+properties, as in `facing=north,lit=true`, and the first key that fits a state counts. Every state
+needs a look; one vanilla state in place of the keys is that of them all. The server doesn't start
+with a mistake in the file and says which block has it.
+
+In scripts, `//set`, `//replace` and saves a custom block goes by its name. Players, light and
+pictures have what it looks like. It doesn't react to the blocks beside it, and a click does nothing
+to it. By hand you can only break it. `//rotate` and `//flip` turn it if one of its states looks like
+the turned block. It has no data, such as the text of a sign.
+
+A world with a block that the file no longer has doesn't load. Put the block back there first and
+replace it in the world.
+
 ## Memory
 
 `memory.csv` in the data folder has a line for each operation that took 1 MiB of memory or 50 ms:
@@ -129,12 +161,13 @@ block type loads it, and `OUTPUT/regions.json` the regions. It has the same chun
 ## Export
 
 ```sh
-cargo run --release --bin export -- OUTPUT [--data FOLDER] [--world NAME] [--worktree NAME]
+cargo run --release --bin export -- OUTPUT [--data FOLDER] [--world NAME] [--worktree NAME] [--blocks FILE]
 ```
 
 writes region files to the new folder `OUTPUT`, which is to be a vanilla world's
 `dimensions/minecraft/overworld`. Stop the server first. It has the chunks that something was built in
 and, in a world made by this server, the 512 × 512 blocks around the origin. Vanilla generates the rest.
+Custom blocks become what they look like.
 
 ## What it leaves out
 
