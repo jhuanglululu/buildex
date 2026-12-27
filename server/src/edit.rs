@@ -4,8 +4,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use simc::data::{Block as Kind, BlockPos, Direction};
-use simc::world::{BlockBounds, Patch, SectionReader};
+use simc::data::{Block as Kind, BlockPos, Direction, SectionPos};
+use simc::world::{BlockBounds, Patch, PatchCell, PatchSection, Section, SectionReader};
 
 use crate::block::Block;
 use crate::error::Error;
@@ -522,11 +522,39 @@ fn copy(place: &Place, bounds: BlockBounds, origin: BlockPos) -> Result<Patch<Bl
 
 /// A box of one block.
 fn filled(bounds: BlockBounds, block: &Block) -> Patch<Block> {
-    let mut patch = Patch::new();
-    for position in bounds.positions() {
-        patch.set(position, block.clone());
+    let (low, high) = (bounds.min(), bounds.max());
+    let mut whole = Section::<PatchCell<Block>>::empty();
+    whole.fill(PatchCell::Block(block.clone()));
+    let along = |low: i32, high: i32| (low >> 4)..=(high >> 4);
+    let part = |section: i32, low: i32, high: i32| {
+        let from = low.max(section * 16) & 15;
+        from as usize..=(high.min(section * 16 + 15) & 15) as usize
+    };
+    let mut sections = Vec::new();
+    for x in along(low.x, high.x) {
+        for (y, z) in along(low.y, high.y).flat_map(|y| along(low.z, high.z).map(move |z| (y, z))) {
+            let (xs, ys, zs) = (
+                part(x, low.x, high.x),
+                part(y, low.y, high.y),
+                part(z, low.z, high.z),
+            );
+            let section = if [&xs, &ys, &zs].iter().all(|side| **side == (0..=15)) {
+                whole.clone()
+            } else {
+                let mut section = Section::empty();
+                for y in ys {
+                    for z in zs.clone() {
+                        for x in xs.clone() {
+                            section.set(x, y, z, PatchCell::Block(block.clone()));
+                        }
+                    }
+                }
+                section
+            };
+            sections.push((SectionPos::new(x, y, z), PatchSection::Masked(section)));
+        }
     }
-    patch
+    Patch::from_sections(sections)
 }
 
 fn volume(bounds: BlockBounds) -> u64 {

@@ -1,14 +1,16 @@
 //! The blocks of `main`: flat ground without an end, and the chunks that something was built in.
 
 use std::borrow::Cow;
+use std::collections::HashSet;
 
 use simc::data::{BiomeId, BlockPos, BlockState, ChunkPos, SectionPos};
 use simc::world::{
-    Cell, Chunk, ChunkBounds, ChunkStore, ChunkStoreMut, Layer, Section, SectionRef, SparseStore,
-    WorldHeight,
+    Applied, Cell, Chunk, ChunkBounds, ChunkStore, ChunkStoreMut, Layer, Patch, Rejected, Section,
+    SectionRef, SparseStore, WorldHeight,
 };
 
 use crate::block::Block;
+use crate::world::apply_on_all_cores;
 
 /// The layers of the ground, from the lowest block of the world up.
 const LAYERS: [BlockState; 4] = [
@@ -128,5 +130,21 @@ impl ChunkStoreMut for FlatStore {
         section: Section<Cell<Block>>,
     ) -> Option<Section<Cell<Block>>> {
         self.writable(at)?.set_section(at, section)
+    }
+
+    fn apply(&mut self, patch: Patch<Block>) -> Rejected<Block> {
+        self.apply_with_undo(patch).rejected
+    }
+
+    fn apply_with_undo(&mut self, patch: Patch<Block>) -> Applied<Block> {
+        let mut new: Vec<ChunkPos> = patch.chunks().collect();
+        new.retain(|chunk| self.held.chunk(*chunk).is_none() && self.hold(*chunk).is_some());
+        let applied = apply_on_all_cores(&mut self.held, patch);
+        // What is there already needs no chunk of its own.
+        let changed: HashSet<ChunkPos> = applied.undo.chunks().collect();
+        for chunk in new.into_iter().filter(|chunk| !changed.contains(chunk)) {
+            self.held.remove(chunk);
+        }
+        applied
     }
 }

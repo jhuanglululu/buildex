@@ -13,11 +13,12 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::SystemTime;
 
+use rayon::prelude::*;
 use simc::data::{BiomeId, BlockPos, ChunkPos};
 use simc::proto::Registries;
 use simc::world::{
-    BlockBounds, Cell, Chunk, ChunkStore, ChunkStoreMut, Layer, Patch, PatchBiome, PatchCell,
-    PatchSection, Section, SectionReader, SparseStore, Tracked, WorldHeight,
+    Applied, BlockBounds, Cell, Chunk, ChunkStore, ChunkStoreMut, Layer, ParApply, Patch,
+    PatchBiome, PatchCell, PatchSection, Section, SectionReader, SparseStore, Tracked, WorldHeight,
 };
 
 use crate::block::{Block, blocks};
@@ -171,7 +172,7 @@ impl Worktree {
             // Holes over `main` change nothing that anyone sees.
             self.layer_mut(chunk, height);
         }
-        self.layer.apply_with_undo(patch).undo
+        apply_on_all_cores(&mut self.layer, patch).undo
     }
 
     fn layer_mut(&mut self, chunk: ChunkPos, height: WorldHeight) {
@@ -398,7 +399,27 @@ impl World {
         name: &str,
         patch: &Patch<Block>,
     ) -> Result<(Step, CellStep, bool)> {
+        let parts: Vec<_> = (patch.clone().split_by(|chunk| chunk))
+            .into_values()
+            .collect();
         let worktree = self.worktree(name)?;
+        let found: Vec<_> = (parts.par_iter())
+            .map(|part| self.compare(worktree, part))
+            .collect();
+        let (mut shown, mut base, mut outside) = (Step::default(), Patch::new(), false);
+        for (part, new, is_outside) in found {
+            shown.undo = shown.undo.then(part.undo);
+            shown.redo = shown.redo.then(part.redo);
+            base = base.then(new);
+            outside |= is_outside;
+        }
+        let cells = self.worktree_mut(name)?.step(shown.redo.clone(), base);
+        Ok((shown, cells, outside))
+    }
+
+    /// The cells of `patch` that differ from what a worktree shows, what `main` holds at those that
+    /// are new to the worktree, and whether some are outside the world.
+    fn compare(&self, worktree: &Worktree, patch: &Patch<Block>) -> (Step, Patch<Block>, bool) {
         let mut shown = Step::default();
         let mut base = Patch::new();
         let mut main = SectionReader::new(&self.main);
@@ -420,8 +441,7 @@ impl World {
             shown.undo.set(pos, before);
             shown.redo.set(pos, block.clone());
         }
-        let cells = self.worktree_mut(name)?.step(shown.redo.clone(), base);
-        Ok((shown, cells, outside))
+        (shown, base, outside)
     }
 
     /// Adds a checkpoint for an edit that was made. Without an origin it is the lowest corner.
@@ -911,6 +931,19 @@ impl World {
         self.scratches.remove(name);
         Ok(())
     }
+}
+
+/// Applies a patch, by chunk on all cores if it is a large one.
+pub fn apply_on_all_cores<S: ParApply<Block = Block>>(
+    store: &mut S,
+    patch: Patch<Block>,
+) -> Applied<Block> {
+    /// With fewer sections than this, a thread isn't worth waking.
+    const LARGE: usize = 8;
+    if patch.sections().take(LARGE).count() < LARGE {
+        return store.apply_with_undo(patch);
+    }
+    store.par_apply_with_undo(patch)
 }
 
 /// The worktree that `checkpoint` merged, if it is a merge and the worktree is still there.
