@@ -1,0 +1,247 @@
+//! A published map, loaded as a game server with a block type of its own loads it.
+
+use std::fs;
+use std::path::PathBuf;
+
+use buildex_server::block::{Block, DataKind, parse_state};
+use buildex_server::data::Data;
+use buildex_server::error::Result;
+use buildex_server::protocol::{
+    Answer, Blocked, Players, Reply, Site, Teleport, answer, new_id, read,
+};
+use buildex_server::regions::{Annotations, Target};
+use buildex_server::saving::Saves;
+use serde_json::{Value, json};
+use simc::data::Properties;
+use simc::nbt::Compound;
+use simc::prelude::*;
+use simc::proto::{LoadError, Registries, RegistriesBuilder};
+use simc::world::{BlockBounds, Cell, Layer, SparseStore, Unconverted};
+
+/// The game server's own block, which Buildex doesn't know.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct Goal;
+
+impl ClientBlock for Goal {
+    fn client_state(&self) -> BlockState {
+        BlockState::EMERALD_BLOCK
+    }
+}
+
+impl SavedBlock for Goal {
+    const IDS: &'static [&'static str] = &["arena:goal"];
+
+    fn save(&self, _: &Registries) -> (Ident, Properties, Option<Compound>) {
+        let id = Ident::new(Goal::IDS[0]).expect("a valid identifier");
+        (id, Properties::new(), None)
+    }
+
+    fn load(
+        _: &Ident,
+        _: &Properties,
+        _: Option<&Compound>,
+        _: &Registries,
+    ) -> std::result::Result<Goal, LoadError> {
+        Ok(Goal)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash, simc::ClientBlock, simc::SavedBlock)]
+enum ArenaBlock {
+    Vanilla(BlockState),
+    Goal(Goal),
+}
+
+struct Nobody;
+
+impl Players for Nobody {
+    fn seen(&self, _: &Site) -> Vec<Value> {
+        Vec::new()
+    }
+
+    fn captured(&self, _: &Site, _: BlockBounds) -> Vec<Value> {
+        Vec::new()
+    }
+
+    fn rule(&mut self, _: bool, _: &[Target]) -> Vec<String> {
+        Vec::new()
+    }
+
+    fn tell(
+        &mut self,
+        _: &Site,
+        _: &str,
+        _: Option<&str>,
+        _: Option<Teleport>,
+    ) -> Result<(Vec<String>, Option<Blocked>)> {
+        Ok((Vec::new(), None))
+    }
+}
+
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new() -> Folder {
+        let path = std::env::temp_dir().join(format!("buildex-test-{}", new_id()));
+        fs::create_dir(&path).unwrap();
+        Folder(path)
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn ask(site: &mut Site, op: &str, params: Value) -> Answer {
+    let (_, request) = read(&json!({"id": 1, "op": op, "params": params}).to_string());
+    match answer(site, &mut Nobody, request.unwrap()).unwrap() {
+        Reply::Now(result) => Answer {
+            result,
+            frames: Vec::new(),
+        },
+        Reply::Later(work) => work().unwrap(),
+    }
+}
+
+/// Commits blocks, with data by their indices.
+fn build(site: &mut Site, branch: &str, blocks: &[([i32; 3], &str)], data: Value) {
+    let states: Vec<&str> = blocks.iter().map(|(_, state)| *state).collect();
+    let cells = blocks.iter().enumerate();
+    let cells: Vec<[i32; 4]> = cells
+        .map(|(i, ([x, y, z], _))| [*x, *y, *z, i as i32])
+        .collect();
+    ask(
+        site,
+        "commit",
+        json!({
+            "branch": branch, "request_id": new_id(), "kind": "run", "label": "arena.py",
+            "origin": [0, 0, 0], "states": states, "cells": cells, "data": data, "reads": [],
+        }),
+    );
+}
+
+/// Publishes a branch and loads its map with the block type `B`.
+fn load<B: SavedBlock + Clone + Eq + std::hash::Hash>(
+    site: &mut Site,
+    branch: &str,
+    folder: &Folder,
+) -> SparseStore<B> {
+    let Answer { result, frames } = ask(site, "publish", json!({"branch": branch}));
+    let [frame] = &frames[..] else {
+        panic!("one frame, not {}", frames.len());
+    };
+    let path = folder.0.join(format!("{}.simc", new_id()));
+    fs::write(&path, &frame[32..]).unwrap();
+
+    let (registries, _) = RegistriesBuilder::vanilla().build();
+    let files = simc::save::open(std::slice::from_ref(&path)).unwrap();
+    let names = files.names(&registries, Unconverted::Error).unwrap();
+    let mut store = SparseStore::new(files.metadata(&path).unwrap().height);
+    for position in files.chunk_positions() {
+        let saved = files.chunk(position, &names).unwrap().unwrap();
+        for section in saved.chunk.sections() {
+            assert!(!section.blocks().palette().contains(&Cell::Hole));
+        }
+        store.insert(position, saved.chunk);
+    }
+    assert_eq!(result["chunks"], store.chunk_positions().count());
+    store
+}
+
+#[test]
+fn another_block_type_loads_what_the_branch_shows() {
+    let folder = Folder::new();
+    let (registries, _) = RegistriesBuilder::vanilla().build();
+    let saves = Saves::open(&folder.0).unwrap();
+    let (world, regions, _) = saves.load(registries).unwrap();
+    let mut site = Site {
+        world,
+        regions,
+        annotations: Annotations::default(),
+    };
+
+    let sign = [3, -60, 0];
+    let post = [4, -60, 0];
+    // In a chunk where `main` has nothing but its ground.
+    let far = [1000, -60, 1000];
+    let text = json!({
+        "front": {"lines": ["Red", "", "", ""], "color": "red", "glowing": false},
+        "back": {"lines": ["", "", "", ""], "color": "black", "glowing": false},
+        "waxed": true,
+    });
+    let stairs = "minecraft:oak_stairs[facing=east,half=top,shape=straight,waterlogged=false]";
+    let blocks = [
+        (sign, "minecraft:oak_sign[rotation=4,waterlogged=false]"),
+        (post, stairs),
+    ];
+    build(&mut site, "main", &blocks, json!({"0": text}));
+    ask(&mut site, "worktree_create", json!({"name": "red"}));
+    let blocks = [(far, "minecraft:red_wool"), (post, "minecraft:air")];
+    build(&mut site, "red", &blocks, json!({}));
+
+    let state = |name: &str| Some(ArenaBlock::Vanilla(parse_state(name)?));
+    let at = |store: &SparseStore<ArenaBlock>, [x, y, z]: [i32; 3]| {
+        store
+            .get(BlockPos::new(x, y, z))
+            .map(|block| block.into_owned())
+    };
+    let main = load::<ArenaBlock>(&mut site, "main", &folder);
+    assert_eq!(at(&main, sign), state("minecraft:oak_sign[rotation=4]"));
+    assert_eq!(at(&main, post), state(stairs));
+    assert_eq!(at(&main, [0, -61, 0]), state("minecraft:grass_block"));
+    assert_eq!(at(&main, far), None);
+
+    let red = load::<ArenaBlock>(&mut site, "red", &folder);
+    assert_eq!(at(&red, sign), state("minecraft:oak_sign[rotation=4]"));
+    assert_eq!(at(&red, post), state("minecraft:air"));
+    assert_eq!(at(&red, far), state("minecraft:red_wool"));
+    assert_eq!(at(&red, [1000, -61, 1000]), state("minecraft:grass_block"));
+
+    // `BlockState` has no place for a sign's text, but the file does.
+    let blocks = load::<Block>(&mut site, "red", &folder);
+    let [x, y, z] = sign;
+    let sign = blocks.get(BlockPos::new(x, y, z)).unwrap().into_owned();
+    assert_eq!(
+        Data::json(DataKind::Sign, sign.data.as_deref())["front"],
+        text["front"]
+    );
+}
+
+#[test]
+fn only_the_regions_that_somebody_made_are_published() {
+    let folder = Folder::new();
+    let (registries, _) = RegistriesBuilder::vanilla().build();
+    let saves = Saves::open(&folder.0).unwrap();
+    let (world, regions, _) = saves.load(registries).unwrap();
+    let mut site = Site {
+        world,
+        regions,
+        annotations: Annotations::default(),
+    };
+    // It makes the region `last_change`.
+    build(
+        &mut site,
+        "main",
+        &[([0, -60, 0], "minecraft:stone")],
+        json!({}),
+    );
+    for name in ["spawn-red", "goal"] {
+        let params = json!({
+            "name": name, "box": [0, -60, 0, 2, -58, 2], "tags": ["spawn"], "color": "red",
+        });
+        ask(&mut site, "region_put", params);
+    }
+    let answer = ask(&mut site, "publish", json!({"branch": "main"}));
+    let region = |name: &str| {
+        json!({
+            "name": name, "box": [0, -60, 0, 2, -58, 2], "tags": ["spawn", "from_agent"],
+            "color": "red", "description": "",
+        })
+    };
+    assert_eq!(
+        answer.result["regions"],
+        json!([region("goal"), region("spawn-red")])
+    );
+}
