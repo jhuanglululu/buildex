@@ -18,8 +18,8 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use simc::proto::Registries;
-use simc::save::{SaveFolder, Snapshot, snapshot, snapshot_patch};
+use simc::proto::{LoadError, Registries};
+use simc::save::{ReadError, SaveFolder, Snapshot, snapshot, snapshot_patch};
 use simc::world::{ChunkStore, Patch, Tracked, Unconverted, WorldHeight};
 use uuid::Uuid;
 
@@ -221,8 +221,9 @@ impl Saves {
             let world = World::new(&self.world, Kind::Flat, registries);
             return Ok((world, Regions::default(), AllRules::new()));
         };
-        self.read(save, registries)
-            .map_err(|error| format!("{} can't be read: {error}", save.display()).into())
+        self.read(save, registries).map_err(|error| {
+            format!("{} can't be read: {}", save.display(), explained(&error)).into()
+        })
     }
 
     fn read(&self, save: &Path, registries: Arc<Registries>) -> Result<Saved, Failure> {
@@ -442,6 +443,24 @@ pub fn load_all(
         folders.push(folder);
     }
     Ok((loaded, folders))
+}
+
+/// An error of a save, with what to do about a custom block that is missing.
+fn explained(error: &Failure) -> String {
+    if let Some(ReadError::Block { path, id, error }) = error.downcast_ref()
+        && id.namespace() != "minecraft"
+    {
+        let (path, missing) = (path.display(), matches!(error, LoadError::UnknownId(_)));
+        let what = if missing {
+            "the block"
+        } else {
+            "a state of the block"
+        };
+        return format!(
+            "{path} has {what} {id}, which blocks.json doesn't have; put it back there"
+        );
+    }
+    error.to_string()
 }
 
 fn read_patch(path: &Path, registries: &Registries) -> Result<Patch<Block>, Failure> {

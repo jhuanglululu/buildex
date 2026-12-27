@@ -1,15 +1,17 @@
 //! Writes the saved world as the region files of a vanilla world, with the blocks and what signs,
 //! banners, heads, shelves and chests hold.
 //!
-//! `cargo run --release --bin export -- OUTPUT [--data FOLDER] [--world NAME]
-//! [--worktree NAME]` makes the folder OUTPUT, which is to be a vanilla world's
-//! `dimensions/minecraft/overworld`. With a worktree it is the world as that worktree shows it. Chunks that nothing was built in are left out, except for
-//! those around the origin. Stop the server first, or the last changes can be missing.
+//! `cargo run --release --bin export -- OUTPUT [--data FOLDER] [--world NAME] [--worktree NAME]
+//! [--blocks FILE]` makes the folder OUTPUT, which is to be a vanilla world's
+//! `dimensions/minecraft/overworld`. With a worktree it is the world as that worktree shows it. Chunks
+//! that nothing was built in are left out, except for those around the origin. Custom blocks are
+//! written as what they look like. Stop the server first, or the last changes can be missing.
 
 use std::error::Error;
 use std::path::PathBuf;
 
 use buildex_server::block::Block;
+use buildex_server::custom;
 use buildex_server::error::existing;
 use buildex_server::saving::{Saves, worlds};
 use buildex_server::world::{MAIN, WORLD};
@@ -21,6 +23,7 @@ use simc::world::{ChunkStore, ClientBlock};
 fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
     let (mut output, mut data) = (None, PathBuf::from("run"));
     let (mut name, mut branch) = (WORLD.to_owned(), MAIN.to_owned());
+    let mut blocks = None;
     let mut words = std::env::args().skip(1);
     while let Some(word) = words.next() {
         let mut value = || words.next().ok_or(format!("{word} needs a value"));
@@ -28,6 +31,7 @@ fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
             "--data" => data = value()?.into(),
             "--world" => name = value()?,
             "--worktree" => branch = value()?,
+            "--blocks" => blocks = Some(PathBuf::from(value()?)),
             _ if word.starts_with('-') || output.is_some() => {
                 return Err(format!("unknown argument {word}").into());
             }
@@ -47,6 +51,7 @@ fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
         return Err(format!("{} has no world {name}; {existing}", data.display()).into());
     }
 
+    custom::set(custom::read(&data, blocks.as_deref())?);
     let (registries, _) = RegistriesBuilder::vanilla().build();
     let (world, ..) = Saves::open(&data, &name)?.load(registries.clone())?;
     let view = world.view(&branch).map_err(|error| error.message)?;
@@ -60,7 +65,7 @@ fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
     Ok(())
 }
 
-/// A block as vanilla saves it.
+/// A block as vanilla saves it. A custom block is saved as what it looks like.
 fn saved(block: &Block) -> AnvilBlockOut {
     let entity = block.block_entity().map(|entity| {
         let id = Ident::new(entity.kind.name()).expect("vanilla names are identifiers");

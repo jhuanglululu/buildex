@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use buildex_server::commands::dispatcher;
+use buildex_server::custom;
 use buildex_server::game::{Game, Guests};
 use buildex_server::memory::{Counting, Records};
 use buildex_server::player::Setting;
@@ -44,6 +45,8 @@ struct Arguments {
     port: u16,
     protocol_port: u16,
     data: PathBuf,
+    /// The file of custom blocks, if it isn't the one in the data folder.
+    blocks: Option<PathBuf>,
 }
 
 impl Arguments {
@@ -55,6 +58,7 @@ impl Arguments {
             port: 25565,
             protocol_port: 25570,
             data: "run".into(),
+            blocks: None,
         };
         let mut words = std::env::args().skip(1);
         while let Some(word) = words.next() {
@@ -70,6 +74,7 @@ impl Arguments {
                 "--port" => arguments.port = port(value()?)?,
                 "--protocol-port" => arguments.protocol_port = port(value()?)?,
                 "--data" => arguments.data = value()?.into(),
+                "--blocks" => arguments.blocks = Some(value()?.into()),
                 _ => return Err(format!("unknown argument {word}").into()),
             }
         }
@@ -87,6 +92,7 @@ impl Arguments {
 
 fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
     let arguments = Arguments::read()?;
+    custom::set(custom::read(&arguments.data, arguments.blocks.as_deref())?);
 
     let (registries, tags) = RegistriesBuilder::vanilla().build();
     let records = Records::create(&arguments.data)?;

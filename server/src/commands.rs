@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use simc::commands::arguments::Coordinates;
 use simc::commands::arguments::{
-    block, block_pos, greedy_string, integer, suggest, suggest_into, time, vec3, word,
+    block_pos, greedy_string, integer, suggest, suggest_into, time, vec3, word,
 };
 use simc::commands::{
     ArgKey, CommandContext, CommandDispatcher, CommandError, Suggestions, SuggestionsBuilder,
@@ -13,6 +13,7 @@ use simc::data::{Direction, Rotation, Vec3};
 use simc::proto::Registries;
 
 use crate::block::Block;
+use crate::block_argument::any_block;
 use crate::data::DYES;
 use crate::edit::{Command as Edit, Mask};
 use crate::flat::Kind;
@@ -416,10 +417,10 @@ fn edits(commands: &mut Dispatcher, registries: &Arc<Registries>) {
             .executes(run)
             .then(c.argument(POSITION, block_pos()).executes(run))
     };
-    let to_block = || c.argument(BLOCK, block::<Block>(registries.clone()));
+    let to_block = || c.argument(BLOCK, any_block(registries));
     let set = to_block().executes(|context| Ok(Command::Edit(Edit::Set(context.get(BLOCK)))));
     let replace = c
-        .argument(FROM, block::<Block>(registries.clone()))
+        .argument(FROM, any_block(registries))
         .then(to_block().executes(|context| {
             let from = context.get(FROM);
             let named = context.nodes()[1]
@@ -429,7 +430,7 @@ fn edits(commands: &mut Dispatcher, registries: &Arc<Registries>) {
             let mask = if named {
                 Mask::State(from)
             } else {
-                Mask::Kind(from.state.block())
+                Mask::Kind(from)
             };
             Ok(Command::Edit(Edit::Replace(mask, context.get(BLOCK))))
         }));

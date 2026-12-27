@@ -6,6 +6,7 @@ use simc::data::{BlockPos, BlockState, Direction};
 use simc::world::Patch;
 
 use crate::block::Block;
+use crate::custom::CustomState;
 
 /// A way to turn a building around a block, or to mirror it there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,17 +59,27 @@ impl Turn {
     /// Turns the blocks of a patch around 0, 0, 0.
     pub fn patch(self, patch: &Patch<Block>) -> Patch<Block> {
         let mut turned = Patch::new();
-        let mut known: HashMap<BlockState, BlockState> = HashMap::new();
+        let mut known: HashMap<(BlockState, Option<CustomState>), Block> = HashMap::new();
         for (pos, block) in patch.blocks() {
-            let state = known.entry(block.state);
-            let state = *state.or_insert_with(|| self.state(block.state));
+            let state = known.entry((block.state, block.custom));
+            let state = state.or_insert_with(|| self.block(block));
             let block = Block {
-                state,
                 data: block.data.clone(),
+                ..state.clone()
             };
             turned.set(self.position(pos), block);
         }
         turned
+    }
+
+    /// The turned state of a block, without data. A custom block becomes the state of its own that looks
+    /// like its look turned, and stays as it is without one.
+    pub fn block(self, block: &Block) -> Block {
+        let look = self.state(block.state);
+        match block.custom {
+            Some(custom) => custom.looking_like(look).unwrap_or(custom).into(),
+            None => look.into(),
+        }
     }
 
     /// The state that looks like `state` turned. What the block has no state for stays as it is: a

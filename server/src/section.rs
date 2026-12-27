@@ -16,7 +16,7 @@ use simc::nbt::{Compound, Tag};
 use simc::proto::Registries;
 use simc::world::{Cell, Section};
 
-use crate::block::{Block, DataKind, state_name};
+use crate::block::Block;
 use crate::data::{Data, Sign, Stack};
 
 /// The first 16 bytes of SHA-256, as hex.
@@ -35,9 +35,7 @@ pub fn encode(section: &Section<Cell<Block>>, registries: &Registries) -> Vec<u8
     let palette: Vec<Block> = blocks.palette().iter().map(block).collect();
     let slots: Vec<usize> = blocks.slots().collect();
     let mut bytes = b"BXS1".to_vec();
-    names(&mut bytes, &slots, |slot| {
-        state_name(palette[slot].state).to_owned()
-    });
+    names(&mut bytes, &slots, |slot| palette[slot].name().to_owned());
 
     let biomes = section.biomes();
     let biome_names: Vec<String> = (biomes.palette().iter())
@@ -108,7 +106,7 @@ fn names(bytes: &mut Vec<u8>, slots: &[usize], name: impl Fn(usize) -> String) {
 pub fn shown(block: &Block) -> Option<Map<String, Value>> {
     let kind = block.state.block_entity_kind()?;
     let data = block.data.as_deref();
-    let writable = DataKind::of(block.state);
+    let writable = block.data_kind();
     // Nothing here has power, opens or rings.
     let mut shown = Map::new();
     shown.insert(

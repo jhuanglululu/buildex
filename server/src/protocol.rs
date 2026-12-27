@@ -10,12 +10,12 @@ use serde::Deserialize;
 use serde::de::{Deserializer, Error as _, SeqAccess, Visitor};
 use serde_json::value::RawValue;
 use serde_json::{Map, Value, json};
-use simc::data::{BlockPos, BlockState, SectionPos, version};
+use simc::data::{BlockPos, SectionPos, version};
 use simc::proto::Registries;
 use simc::world::{BlockBounds, Cell, Layer, Patch, Section};
 use uuid::Uuid;
 
-use crate::block::{Block, DataKind, parse_state, state_name};
+use crate::block::{Block, state_name};
 use crate::data::{Data, invalid};
 use crate::error::{Error, Result, count, existing};
 use crate::facts::{CATALOG, light};
@@ -252,9 +252,9 @@ fn read_commit(params: &str) -> Result<Commit> {
             "params.label must be 1 to 512 characters, the script or schematic file name.",
         ));
     }
-    let states: Vec<BlockState> = (params.states.iter().enumerate())
+    let states: Vec<Block> = (params.states.iter().enumerate())
         .map(|(i, name)| {
-            parse_state(name).ok_or_else(|| {
+            Block::parse(name).ok_or_else(|| {
                 let used = params
                     .cells
                     .iter()
@@ -275,7 +275,7 @@ fn read_commit(params: &str) -> Result<Commit> {
         let state = usize::try_from(index)
             .ok()
             .and_then(|index| states.get(index));
-        state.copied().ok_or_else(|| {
+        state.ok_or_else(|| {
             Error::params(format!(
                 "params.{list}[{i}] uses state index {index}, but states has {} entries.",
                 states.len()
@@ -313,7 +313,7 @@ fn read_commit(params: &str) -> Result<Commit> {
             continue;
         }
         let at = position(BlockPos::new(x, y, z));
-        let Some(kind) = DataKind::of(state("cells", index, of)?) else {
+        let Some(kind) = state("cells", index, of)?.data_kind() else {
             return Err(invalid(
                 &at,
                 "Field data is only valid on banners, heads, shelves, chiseled bookshelves and signs.",
@@ -328,10 +328,17 @@ fn read_commit(params: &str) -> Result<Commit> {
         let pos = inside(x, y, z)?;
         // A position that is there twice keeps the last block.
         let state = state("cells", i, index)?;
-        patch.set(pos, Block::new(state, data.remove(&i).flatten()));
+        let block = Block {
+            data: data.remove(&i).flatten().map(Arc::new),
+            ..state.clone()
+        };
+        patch.set(pos, block);
     }
     let reads = (params.reads.iter().enumerate())
-        .map(|(i, &[x, y, z, index])| Ok((inside(x, y, z)?, state("reads", i, index)?)))
+        .map(|(i, &[x, y, z, index])| {
+            let state = state("reads", i, index)?;
+            Ok((inside(x, y, z)?, state.state, state.custom))
+        })
         .collect::<Result<_>>()?;
     Ok(Commit {
         branch: params.branch,
@@ -881,11 +888,11 @@ fn worktree(world: &World, name: &str) -> Result<Value> {
 fn conflict_json(conflict: &Conflict) -> Value {
     let mut item = json!({
         "at": at(conflict.pos),
-        "a": state_name(conflict.a.state),
-        "b": state_name(conflict.b.state),
+        "a": conflict.a.name(),
+        "b": conflict.b.name(),
     });
     if let Some(base) = &conflict.base {
-        item["base"] = json!(state_name(base.state));
+        item["base"] = json!(base.name());
     }
     item
 }
@@ -937,8 +944,8 @@ fn diff(world: &World, params: &Params) -> Result<Value> {
         let after = shown.redo.get(pos).expect("what is undone was written");
         json!({
             "at": at(pos),
-            "before": state_name(before.state),
-            "after": state_name(after.state),
+            "before": before.name(),
+            "after": after.name(),
         })
     });
     Ok(json!({"checkpoint": record.checkpoint, "items": items, "total": total}))
@@ -1016,15 +1023,15 @@ fn redo_count(world: &World, branch: &str, params: &Params) -> Result<usize> {
 fn restored_json(key: &str, restored: &Restored) -> Value {
     let overridden = restored.overridden.iter().take(LISTED);
     let overridden: Value = overridden
-        .map(|(pos, found)| json!({"at": at(*pos), "found": state_name(found.state)}))
+        .map(|(pos, found)| json!({"at": at(*pos), "found": found.name()}))
         .collect();
     let skipped = restored.skipped.iter().take(LISTED);
     let skipped: Value = skipped
         .map(|(pos, expected, found)| {
             json!({
                 "at": at(*pos),
-                "expected": state_name(expected.state),
-                "found": state_name(found.state),
+                "expected": expected.name(),
+                "found": found.name(),
             })
         })
         .collect();
@@ -1280,6 +1287,7 @@ fn write_capture(
         }
     };
     let mut states = BTreeMap::new();
+    let mut looks = BTreeMap::new();
     let mut entries = Vec::with_capacity(sections.len());
     for (at, section) in at.iter().zip(sections) {
         let bytes = encode(section, registries);
@@ -1291,14 +1299,20 @@ fn write_capture(
         let mut used = vec![false; blocks.palette().len()];
         blocks.slots().for_each(|slot| used[slot] = true);
         for (cell, _) in blocks.palette().iter().zip(used).filter(|(_, used)| *used) {
-            let state = cell.as_block().map_or(BlockState::AIR, |block| block.state);
+            let block = cell.as_block().unwrap_or(&Block::AIR);
             states
-                .entry(state_name(state))
-                .or_insert_with(|| light(state));
+                .entry(block.name())
+                .or_insert_with(|| light(block.state));
+            if block.custom.is_some() {
+                looks.insert(block.name(), state_name(block.state));
+            }
         }
     }
     result["sections"] = Value::Array(entries);
     result["states"] = json!(states);
+    if !looks.is_empty() {
+        result["looks"] = json!(looks);
+    }
     if !entities.is_empty() {
         let bytes = Value::Array(entities).to_string().into_bytes();
         let hash = hash(&bytes);

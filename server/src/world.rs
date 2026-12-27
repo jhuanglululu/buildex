@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use rayon::prelude::*;
-use simc::data::{BiomeId, BlockPos, ChunkPos, DimensionTypeId, Ident};
+use simc::data::{BiomeId, BlockPos, BlockState, ChunkPos, DimensionTypeId, Ident};
 use simc::proto::{Dimension, Registries};
 use simc::world::{
     Applied, BlockBounds, Cell, Chunk, ChunkStore, ChunkStoreMut, Layer, ParApply, Patch,
@@ -22,6 +22,7 @@ use simc::world::{
 };
 
 use crate::block::{Block, blocks};
+use crate::custom::CustomState;
 use crate::error::{Error, Result, count, existing};
 use crate::flat::{FlatStore, Kind, chunks};
 use crate::history::{CellStep, Checkpoint, Edit, History, Record, Step, cells};
@@ -99,7 +100,7 @@ pub struct Commit {
     pub origin: [i32; 3],
     pub patch: Patch<Block>,
     /// Blocks the script read, which must still be there.
-    pub reads: Vec<(BlockPos, simc::data::BlockState)>,
+    pub reads: Vec<(BlockPos, BlockState, Option<CustomState>)>,
 }
 
 /// A cell where two branches disagree.
@@ -432,12 +433,9 @@ impl World {
     fn check_reads(&self, commit: &Commit) -> Result<()> {
         let view = self.view(&commit.branch)?;
         let mut reader = SectionReader::new(&view);
-        for &(pos, state) in &commit.reads {
-            if reader
-                .peek(pos)
-                .map_or(Block::AIR.state, |block| block.state)
-                != state
-            {
+        for &(pos, state, custom) in &commit.reads {
+            let found = reader.peek(pos).unwrap_or(&Block::AIR);
+            if (found.state, found.custom) != (state, custom) {
                 return Err(Error::new(
                     "world_changed",
                     format!(
@@ -516,15 +514,22 @@ impl World {
         let mut palette = BTreeMap::new();
         let (mut placed, mut replaced) = (0, 0);
         let mut by_block = vec![0usize; blocks().count()];
+        let mut by_custom = BTreeMap::new();
         for (pos, before) in edit.shown.undo.blocks() {
             placed += 1;
-            replaced += usize::from(!before.state.is_air());
+            replaced += usize::from(!before.is_air());
             let after = edit
                 .shown
                 .redo
                 .get(pos)
                 .expect("what is undone was written");
-            by_block[usize::from(after.state.block().id())] += 1;
+            match after.custom {
+                Some(custom) => *by_custom.entry(custom.block().name.as_str()).or_default() += 1,
+                None => by_block[usize::from(after.state.block().id())] += 1,
+            }
+        }
+        for (name, count) in by_custom {
+            palette.insert(name.to_owned(), count);
         }
         for (block, count) in blocks().zip(by_block).filter(|(_, count)| *count > 0) {
             palette.insert(block.name().to_owned(), count);

@@ -101,17 +101,17 @@ impl Player {
     }
 }
 
-/// The block that a client writes over another. A client that changes only the state of a sign, or
-/// writes it again, doesn't say what is on it, so that stays.
+/// The block that a client writes over another. A client knows only how blocks look and, when it changes
+/// the state of a sign or writes it again, doesn't say what is on it. So a custom block that is written
+/// as what it looks like stays, and so does the data of a block of the same kind.
 fn over(before: Option<&Block>, state: BlockState, data: Option<Data>) -> Block {
     let kind = DataKind::of(state);
     match before {
-        Some(before) if data.is_none() && kind.is_some() && DataKind::of(before.state) == kind => {
-            Block {
-                state,
-                data: before.data.clone(),
-            }
-        }
+        Some(before) if before.custom.is_some() && before.state == state => before.clone(),
+        Some(before) if data.is_none() && kind.is_some() && before.data_kind() == kind => Block {
+            data: before.data.clone(),
+            ..state.into()
+        },
         _ => Block::new(state, data),
     }
 }
@@ -163,16 +163,22 @@ fn as_patch(drawn: &Drawn, view: &Worlds) -> (Patch<Block>, Option<String>) {
         });
         let Ok(mut cells) = cells;
         let has_data = |state: &BlockState| *state != KEEP && DataKind::of(*state).is_some();
-        if section.states.palette().iter().any(has_data) {
+        let has_custom = view.peek_section(section.at).is_some_and(|section| {
+            let mut blocks = section.blocks().palette().iter();
+            blocks.any(|cell| cell.as_block().is_some_and(|block| block.custom.is_some()))
+        });
+        if has_custom || section.states.palette().iter().any(has_data) {
             let given: HashMap<usize, &Compound> =
                 (section.data.iter().map(|(index, nbt)| (*index, nbt))).collect();
             for (index, state) in section.states.iter().enumerate() {
-                let Some(kind) = DataKind::of(*state) else {
+                let kind = DataKind::of(*state);
+                if *state == KEEP || (kind.is_none() && !has_custom) {
                     continue;
-                };
-                let position = section.at.block(index);
-                let block = match given.get(&index) {
-                    Some(nbt) => {
+                }
+                let before = reader.peek(section.at.block(index));
+                let data = kind.zip(given.get(&index));
+                let block = match data {
+                    Some((kind, nbt)) => {
                         let data = Data::from_client(kind, (*nbt).clone());
                         let data = data.unwrap_or_else(|wrong| {
                             problem.get_or_insert(wrong);
@@ -180,7 +186,7 @@ fn as_patch(drawn: &Drawn, view: &Worlds) -> (Patch<Block>, Option<String>) {
                         });
                         Block::new(*state, data)
                     }
-                    None => over(reader.peek(position), *state, None),
+                    None => over(before, *state, None),
                 };
                 cells.set(index, PatchCell::Block(block));
             }

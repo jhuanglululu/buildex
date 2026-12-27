@@ -28,7 +28,7 @@ use simc::ui::{Frame, Inventory, Ui};
 use simc::world::{Layer, Patch, WorldHeight};
 
 use crate::axiom;
-use crate::block::{Block, state_name};
+use crate::block::Block;
 use crate::chat;
 use crate::data::Stack;
 use crate::edit::{From, Place, Session};
@@ -89,8 +89,11 @@ impl Setting {
         let view = world.view(branch).ok()?;
         let asked = edit.clone();
         let edited = world.view(branch).ok()?.with(&asked);
-        let may_change = |position, _: &Block| {
-            if asked.get(position).is_some() {
+        let may_change = |position, block: &Block| {
+            if block.custom.is_some() {
+                // The rules would make a vanilla block of it.
+                false
+            } else if asked.get(position).is_some() {
                 !force::is_loose(&self.rules, &edited, position)
             } else {
                 !freezes && !force::is_loose(&self.rules, &view, position)
@@ -496,7 +499,11 @@ impl Player {
         } else {
             GAME_MODE
         };
-        let broken = setting.rules.destroy(&view, dig.pos, mode);
+        let mut broken = setting.rules.destroy(&view, dig.pos, mode);
+        if writes_custom(&view, &broken.writes) {
+            // It may look like half a door, but it goes alone and stays when another goes.
+            broken = (setting.rules).destroy(&view, dig.pos, GameMode::Survival);
+        }
         let place = Place { world, branch };
         let Some(changed) = setting.edit(place, &broken.writes, session.freezes) else {
             return Ok(false);
@@ -538,6 +545,10 @@ impl Player {
         let Ok(view) = world.view(branch) else {
             return Ok(false);
         };
+        if is_custom(&view, placement.pos) {
+            // Somebody who sneaks doesn't use the block, but can place another beside it.
+            context.secondary_use = true;
+        }
         let rules = &setting.rules;
         let forced = if session.forces && rules.use_block(&view, &context, env).is_none() {
             force::place(rules, world, branch, &context, env)
@@ -553,6 +564,9 @@ impl Player {
             // The ack takes back what the client expected of these.
             Click::Block(BlockUse::Screen | BlockUse::Server) | Click::Nothing => return Ok(false),
         };
+        if writes_custom(&view, &used.writes) {
+            return self.refuse(placement, world, setting);
+        }
         let place = Place { world, branch };
         let Some(changed) = setting.edit(place, &used.writes, session.freezes) else {
             return self.refuse(placement, world, setting);
@@ -609,8 +623,10 @@ impl Player {
             return;
         }
         let view = world.view(self.branch()).ok();
-        let state = view.and_then(|view| Some(view.peek(position)?.state));
-        if let Some(picked) = state.and_then(pick) {
+        // No item places a custom block.
+        let block = view.and_then(|view| view.peek(position).map(|block| block.into_owned()));
+        let state = block.filter(|block| block.custom.is_none());
+        if let Some(picked) = state.and_then(|block| pick(block.state)) {
             self.inventory.pick(picked, self.avatar.entity.game_mode());
         }
     }
@@ -663,7 +679,7 @@ impl Player {
             seen["target"] = json!({
                 "at": [hit.pos.x, hit.pos.y, hit.pos.z],
                 "face": hit.face.name(),
-                "state": state_name(block.state),
+                "state": block.name(),
             });
         }
         seen
@@ -742,6 +758,16 @@ impl Player {
             },
         })
     }
+}
+
+fn is_custom(blocks: &impl Layer<Block = Block>, position: BlockPos) -> bool {
+    let block = blocks.peek(position);
+    block.is_some_and(|block| block.custom.is_some())
+}
+
+/// Whether one of the writes is where a custom block is.
+fn writes_custom(blocks: &impl Layer<Block = Block>, writes: &[(BlockPos, BlockState)]) -> bool {
+    (writes.iter()).any(|(position, _)| is_custom(blocks, *position))
 }
 
 /// Whether a packet runs or completes a command.

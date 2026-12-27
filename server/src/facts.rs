@@ -11,6 +11,7 @@ use simc::data::{
 };
 
 use crate::block::{blocks, state_name};
+use crate::custom::{CustomBlock, CustomState, custom_blocks};
 use crate::data::BANNER_PATTERNS;
 use crate::section::hash;
 
@@ -19,7 +20,7 @@ pub struct Catalog {
     pub blocks: Value,
 }
 
-/// The same for every start, so it is made once.
+/// The same as long as the server runs, so it is made once.
 pub static CATALOG: LazyLock<Catalog> = LazyLock::new(|| {
     let mut tags: Vec<Vec<&str>> = Vec::new();
     for tag in registry::tags("minecraft:block").map_or(&[][..], |tags| tags.tags()) {
@@ -31,16 +32,17 @@ pub static CATALOG: LazyLock<Catalog> = LazyLock::new(|| {
             tags[block].push(tag.name());
         }
     }
-    let mut entries: Vec<(&str, Value)> = blocks()
-        .map(|block| {
-            let mut tags = tags
-                .get(usize::from(block.id()))
-                .cloned()
-                .unwrap_or_default();
-            tags.sort_unstable();
-            (block.name(), entry(block, &tags))
-        })
-        .collect();
+    let vanilla = blocks().map(|block| {
+        let mut tags = tags
+            .get(usize::from(block.id()))
+            .cloned()
+            .unwrap_or_default();
+        tags.sort_unstable();
+        (block.name(), entry(block, &tags))
+    });
+    let own = custom_blocks().iter();
+    let own = own.map(|block| (block.name.as_str(), custom_entry(block)));
+    let mut entries: Vec<(&str, Value)> = vanilla.chain(own).collect();
     entries.sort_by_key(|(name, _)| *name);
     let blocks: Value = entries.into_iter().map(|(_, entry)| entry).collect();
     let content = json!({"blocks": blocks, "banner_patterns": *BANNER_PATTERNS});
@@ -68,16 +70,45 @@ fn entry(block: Block, tags: &[&str]) -> Value {
         "default_state": state_name(block.default_state()),
         "properties": properties,
         "tags": tags,
-        "sturdy": summary(block, sturdy),
-        "cover": summary(block, cover),
+        "sturdy": summary(named(block), sturdy),
+        "cover": summary(named(block), cover),
+    })
+}
+
+/// The names of a block's states, with their looks.
+fn named(block: Block) -> impl Iterator<Item = (&'static str, BlockState)> {
+    block.states().map(|state| (state_name(state), state))
+}
+
+fn custom_entry(block: &'static CustomBlock) -> Value {
+    let properties: BTreeMap<&str, Vec<&str>> = (block.properties.iter())
+        .map(|(name, values)| {
+            let mut values: Vec<&str> = values.iter().map(String::as_str).collect();
+            values.sort_unstable();
+            (name.as_str(), values)
+        })
+        .collect();
+    let states = || block.states().map(|state| (state.name(), state.look()));
+    let looks: BTreeMap<&str, &str> = states()
+        .map(|(name, look)| (name, state_name(look)))
+        .collect();
+    json!({
+        "id": block.name.as_str(),
+        "default_state": block.states().next().map(CustomState::name),
+        "properties": properties,
+        "tags": [],
+        "sturdy": summary(states(), sturdy),
+        "cover": summary(states(), cover),
+        "looks_like": looks,
     })
 }
 
 /// `all` or `none` when that is the mask of every state, otherwise the mask of each.
-fn summary(block: Block, mask: impl Fn(BlockState) -> String) -> Value {
-    let masks: BTreeMap<&str, String> = (block.states())
-        .map(|state| (state_name(state), mask(state)))
-        .collect();
+fn summary<'a>(
+    states: impl Iterator<Item = (&'a str, BlockState)>,
+    mask: impl Fn(BlockState) -> String,
+) -> Value {
+    let masks: BTreeMap<&str, String> = states.map(|(name, look)| (name, mask(look))).collect();
     if masks.values().all(|mask| !mask.contains('-')) {
         json!("all")
     } else if masks.values().all(|mask| !mask.contains('x')) {

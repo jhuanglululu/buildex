@@ -2,8 +2,10 @@
 
 pub mod axiom;
 pub mod block;
+pub mod block_argument;
 pub mod chat;
 pub mod commands;
+pub mod custom;
 pub mod data;
 pub mod drawing;
 pub mod edit;

@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use simc::data::{Block as Kind, BlockPos, Direction, SectionPos};
+use simc::data::{BlockPos, Direction, SectionPos};
 use simc::world::{BlockBounds, Patch, PatchCell, PatchSection, Section, SectionReader};
 use uuid::Uuid;
 
@@ -90,14 +90,14 @@ impl Command {
 #[derive(Clone)]
 pub enum Mask {
     State(Block),
-    Kind(Kind),
+    Kind(Block),
 }
 
 impl Mask {
     fn matches(&self, block: &Block) -> bool {
         match self {
-            Mask::State(wanted) => block.state == wanted.state,
-            Mask::Kind(kind) => block.state.block() == *kind,
+            Mask::State(wanted) => (block.state, block.custom) == (wanted.state, wanted.custom),
+            Mask::Kind(wanted) => block.is_same_kind(wanted),
         }
     }
 }
@@ -365,7 +365,7 @@ impl Session {
                 let patch = if skips_air {
                     let mut solid = Patch::new();
                     for (position, block) in copied.blocks() {
-                        if !block.state.is_air() {
+                        if !block.is_air() {
                             solid.set(position, block.clone());
                         }
                     }
