@@ -2,7 +2,7 @@
 
 A Minecraft 26.4.1 server made only for Buildex, on [simc](../../simc). It speaks the same protocol as
 the Paper plugin, so the `buildex` CLI works with it unchanged. It is an experiment beside the
-plugin: one flat world up to vanilla's world border, creative and spectator mode, nothing that moves
+plugin: flat or empty worlds up to vanilla's world border, creative and spectator mode, nothing that moves
 or grows by itself.
 
 It needs the simc repository next to this one, at `../../simc`.
@@ -21,15 +21,40 @@ buildex connect --url ws://127.0.0.1:25570/buildex --world world
 | `--allow PLAYER` | Let only this player join, by name or UUID. Give it once for each. Whoever joins can change everything. |
 | `--offline` | Don't check players with Mojang. Only without `--public`. |
 | `--protocol-port PORT` | Port for the CLI, 25570 by default, as the plugin's. |
-| `--data FOLDER` | Where the world is, `run` by default. |
+| `--data FOLDER` | Where the worlds are, `run` by default. |
 
 Ctrl-C saves and stops. While it runs it saves every 10 seconds if something changed, so a crash
 loses at most that much.
+
+## Worlds
+
+One server has several worlds. `world` is always there, and players join it.
+
+```sh
+buildex world create sky --void
+buildex world list
+buildex connect --world sky
+```
+
+A world is flat, or `void`: air, but for a stone platform of 5 × 5 blocks around 0 0 0. In the game,
+`/world NAME` goes to one. It takes you back to where you were in it, and to the worktree you viewed
+there, until the server stops.
+
+Worktrees, the history, regions and which of them you see, annotations, `//undo`, scratches,
+selections, light and the time belong to a world. The clipboard, `//preview`, `//freeze` and `//force`
+come along, so you can copy in one world and paste in another. Players see only those in the same
+world, in the tab list too. `buildex players`, `tell` and captures are about the world that `connect`
+picked.
+
+`world` is saved in the data folder itself, and the others in `worlds/NAME` in it. To remove one, stop
+the server and delete its folder.
 
 ## In the game
 
 | Command | |
 |---|---|
+| `/world`, `/world NAME` | List the worlds, or go to one. |
+| `/world create NAME [void]` | Make one. |
 | `/worktree view NAME`, `leave`, `list` | See a worktree and change it, by hand and with every command below. `main` stays as it is. `leave` takes you back to where you were. |
 | `/region put NAME [#tag ...] [color]` | Save the box between your corners. |
 | `/region list [#tag] [page]`, `here` | Regions, with buttons to show, hide and go there. |
@@ -50,7 +75,7 @@ loses at most that much.
 | `//force` | Place blocks by hand where they have no support, such as a torch on a slab, or stop that. There must still be room for them. |
 | `/tp X Y Z`, `/tp @s X Y Z` | Go there, without a line in the chat. `/tp ^ ^ ^20` is 20 blocks ahead, and you keep your speed. |
 | `/jump` | Go to the side you see of the block you look at, up to 256 blocks away: onto a floor, in front of a wall, under a ceiling. |
-| `/time`, `/time set TIME`, `/time add TIME` | The time of day, for everybody: `day`, `noon`, `night`, `midnight`, or a number of ticks. It stands still, at noon in a new world. |
+| `/time`, `/time set TIME`, `/time add TIME` | The time of day, for everybody in this world: `day`, `noon`, `night`, `midnight`, or a number of ticks. It stands still, at noon in a new world. |
 | `/gm` | Switch between creative and spectator mode, which flies through blocks. The other players, captures and `buildex players` don't see a spectator. |
 | `/memory` | How much memory the server and its largest parts use. |
 
@@ -86,12 +111,13 @@ be merged.
 `memory.csv` in the data folder has a line for each operation that took 1 MiB of memory or 50 ms:
 its time, what it kept, the most it had at once, and what the whole server had afterwards. Once a
 minute, if they changed, it also has the sizes of the parts: the blocks and the history of `main` and
-each worktree, scratches, and what players can undo. The file of the run before is `memory.old.csv`.
+each worktree, scratches, and what players can undo. In other worlds than `world` a name starts with
+the world's: `sky/main`. The file of the run before is `memory.old.csv`.
 
 ## Export
 
 ```sh
-cargo run --release --bin export -- OUTPUT [--data FOLDER] [--worktree NAME]
+cargo run --release --bin export -- OUTPUT [--data FOLDER] [--world NAME] [--worktree NAME]
 ```
 
 writes region files to the new folder `OUTPUT`, which is to be a vanilla world's

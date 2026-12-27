@@ -5,7 +5,7 @@ description: Build in a Minecraft world with Buildex. Use this skill whenever th
 
 # Buildex
 
-You build by writing a Python script that imports `buildex`, running it with `buildex run`, and looking at pictures rendered from a capture of the world. A Paper plugin on the server holds the world, the edit history, worktrees, regions and annotations; the `buildex` command talks to it. The owner may run the simc server instead, a small flat world with the same commands; `buildex connect` then prints a plugin version ending in `-simc`, and its few differences are at the end of [reference/cli.md](reference/cli.md).
+You build by writing a Python script that imports `buildex`, running it with `buildex run`, and looking at pictures rendered from a capture of the world. A Paper plugin on the server holds the world, the edit history, worktrees, regions and annotations; the `buildex` command talks to it. The owner may run the simc server instead, which has the same commands and can have several worlds; `buildex connect` then prints a plugin version ending in `-simc`, and its few differences are at the end of [reference/cli.md](reference/cli.md).
 
 ## The command
 

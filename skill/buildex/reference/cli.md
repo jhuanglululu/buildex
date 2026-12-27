@@ -197,7 +197,8 @@ For the player, not for the CLI:
 
 An experimental server that takes every command in this skill. `buildex connect` shows it by a plugin version ending in `-simc`. What differs from the Paper plugin:
 
-- There is one world, named `world`: flat grass with its surface block at y -61, so a build stands on y -60. The ground goes on in x and z up to the world border.
+- The world `world` is flat grass with its surface block at y -61, so a build stands on y -60. The ground goes on in x and z up to the world border.
+- There can be more worlds. `buildex world list` shows them, `buildex world create NAME [--void]` makes one, and `buildex connect --world NAME` picks the one that every other command in this directory is about. `--void` is air but for a 5 × 5 stone platform at y 0 around 0 0. Each world has its own worktrees, history, regions, annotations and time. `players`, `tell` and captures only reach players in the connected world; a player goes there with `/world NAME`.
 - Nothing moves or grows by itself: water does not flow, sand does not fall. There are no mobs or other entities, so captures and pictures show only blocks and players.
 - The player edits with built-in commands like WorldEdit's (`//set`, `//replace`, `//stack`, `//move`, `//copy`, `//cut`, `//paste`, `//rotate`, `//flip`). As on Paper, these edits are not in `buildex log`.
 - The player can change a worktree while viewing it, by hand and with those commands. Such a block is part of the worktree and is merged with it, but it is in no checkpoint. `undo` and `redo --worktree NAME` therefore list `overridden` cells there, or `skipped` ones with `--keep`, as on `main`. Capture the worktree again before you build on what you remember of it.
