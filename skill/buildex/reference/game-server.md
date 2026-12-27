@@ -14,6 +14,24 @@ Start the game server from one of simc's examples (`examples/` in the simc repos
 3. `buildex publish maps/arena`, or with `--worktree NAME` to try a worktree before it is merged.
 4. The game server reads `maps/arena` when it starts. After a change, publish again and restart it, or let it load the folder again.
 
+Several maps go in worlds of their own: `buildex world create arena --void`, then `buildex connect --world arena` in a directory for it. `publish` writes the world that the directory is connected to. Give each map its own output folder.
+
+## Blocks of the game's own
+
+A map can hold the game's own blocks where they belong, instead of code that puts them there. The owner lists them in `blocks.json` in the building server's data folder and restarts it:
+
+```json
+{
+  "arena:goal": {"looks_like": "minecraft:emerald_block"},
+  "arena:gate": {
+    "properties": {"team": ["red", "blue"]},
+    "looks_like": {"team=red": "minecraft:red_concrete", "team=blue": "minecraft:blue_concrete"}
+  }
+}
+```
+
+`place_block(x, y, z, "arena:gate[team=blue]")` builds one in a script, and the game server loads it by the same name and properties. Its block type must list every such name in `SavedBlock::IDS`, or loading fails and names the block.
+
 ## What is published
 
 `world.simc` holds the blocks by name and properties, with the data of signs, banners, heads, shelves and chiseled bookshelves. It has every chunk that something was built in, and the 512 × 512 blocks around the origin, whole from y -64 to 319. Beyond them there is no chunk. With a worktree it is `main` with the worktree over it.
@@ -143,4 +161,4 @@ for spawn in regions.tagged("spawn") {
 ```
 
 - `BlockState` has no place for a sign's text or a banner's patterns, so they load blank. To show them, give those blocks a type of your own whose `SavedBlock::load` keeps what it needs from the compound (a sign's lines are in `front_text` and `back_text`, `messages`) and whose `ClientBlock::block_entity` returns it.
-- To place a block of your own, put it where a region says after loading: `blocks.set(position, ArenaBlock::Goal(Goal))`, with `simc::world::ChunkStoreMut` in scope.
+- To place a block of your own that isn't in the map, put it where a region says after loading: `blocks.set(position, ArenaBlock::Goal(Goal))`, with `simc::world::ChunkStoreMut` in scope.
