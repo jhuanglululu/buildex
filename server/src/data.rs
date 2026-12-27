@@ -287,6 +287,36 @@ impl Data {
         }
     }
 
+    /// Reads what a client sent, which may hold what no block here has: components of items that change
+    /// more than a look are left out, and the text of signs loses its format. The error is a sentence
+    /// for the client.
+    pub fn from_client(kind: DataKind, mut nbt: Compound) -> Parsed<Option<Data>> {
+        for side in ["front_text", "back_text"] {
+            if let Some(Tag::Compound(side)) = nbt.get_mut(side) {
+                let plain = list(side, "messages").iter().map(|line| {
+                    let text = Text::from_nbt(line.clone());
+                    Tag::from(text.map_or_else(String::new, |text| text.to_plain_string()))
+                });
+                let plain: Vec<Tag> = plain.collect();
+                side.insert("messages", plain);
+            }
+        }
+        let mut data = Data::from_nbt(kind, &nbt);
+        if let Some(Data::Shelf { items, .. } | Data::Bookshelf { items, .. }) = &mut data {
+            for stack in items.iter_mut().flatten() {
+                let components = std::mem::take(&mut stack.components).into_iter();
+                let looks = components.filter(|(key, value)| {
+                    check_components(&Map::from_iter([(key.clone(), value.clone())])).is_ok()
+                });
+                stack.components = looks.collect();
+            }
+        }
+        match data {
+            Some(data) => Data::from_json(kind, &Data::json(kind, Some(&data))),
+            None => Ok(None),
+        }
+    }
+
     /// Reads what [`nbt`](Self::nbt) made. Anything else in the tag is left out.
     pub fn from_nbt(kind: DataKind, nbt: &Compound) -> Option<Data> {
         let data = match kind {
@@ -393,9 +423,7 @@ impl Side {
         };
         let mut side = Side::default();
         for (line, message) in side.lines.iter_mut().zip(list(nbt, "messages")) {
-            // A client with Axiom sends lines that have a format too.
-            let text = Text::from_nbt(message.clone());
-            *line = text.map_or_else(String::new, |text| text.to_plain_string());
+            *line = message.as_str().unwrap_or_default().to_owned();
         }
         if let Some(color) = nbt.get("color").and_then(Tag::as_str) {
             side.color = color.to_owned();

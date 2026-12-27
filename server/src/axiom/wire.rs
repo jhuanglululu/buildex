@@ -14,8 +14,10 @@ pub const KEEP: BlockState = BlockState::VOID_AIR;
 const LAST_STATE: u16 = BlockState::COUNT - 1;
 /// The bits of an entry that is a state's own id.
 const DIRECT_BITS: u8 = (u16::BITS - LAST_STATE.leading_zeros()) as u8;
-/// The most bytes of the data of one block, unpacked.
-const MOST_DATA: usize = 2 << 20;
+/// The most bytes of the data of all blocks in a packet, unpacked. A sign has some 200.
+const MOST_DATA: usize = 8 << 20;
+/// How deep the data of a block may nest.
+const DATA_DEPTH: u32 = 64;
 /// What Axiom packs the data of blocks with, from AxiomPaper (see `LICENSE-AxiomPaper`).
 const DICTIONARY: &[u8] = include_bytes!("block_entities_v1.dict");
 
@@ -27,6 +29,23 @@ const fn pack(x: i32, y: i32, z: i32) -> i64 {
 
 fn unpack(packed: i64) -> [i32; 3] {
     [packed >> 38, packed << 52 >> 52, packed << 26 >> 38].map(|side| side as i32)
+}
+
+/// Unpacks the data of the blocks in one packet.
+pub struct Unpacker {
+    zstd: Decompressor<'static>,
+    /// How many bytes it may still make.
+    left: usize,
+}
+
+impl Unpacker {
+    pub fn new() -> Parsed<Unpacker> {
+        let zstd = Decompressor::with_dictionary(DICTIONARY);
+        Ok(Unpacker {
+            zstd: zstd.map_err(|error| error.to_string())?,
+            left: MOST_DATA,
+        })
+    }
 }
 
 pub struct Reader<'a>(pub &'a [u8]);
@@ -157,24 +176,35 @@ impl<'a> Reader<'a> {
     }
 
     /// The data of a block, packed by itself.
-    pub fn data(&mut self) -> Parsed<Compound> {
+    pub fn data(&mut self, unpacker: &mut Unpacker) -> Parsed<Compound> {
         let size = usize::try_from(self.varint()?).unwrap_or(usize::MAX);
         let dictionary = self.u8()?;
         let len = self.len(1)?;
         let packed = self.bytes(len)?;
-        if dictionary != 0 || size > MOST_DATA {
+        if dictionary != 0 {
             return Err("a block's data is packed in an unknown way".to_owned());
         }
-        let unpacked = Decompressor::with_dictionary(DICTIONARY)
-            .and_then(|mut zstd| zstd.decompress(packed, size))
-            .map_err(|error| error.to_string())?;
-        read_disk(&mut &unpacked[..], Limits::NETWORK).map_err(|error| error.to_string())
+        let left = unpacker.left.checked_sub(size);
+        unpacker.left = left.ok_or("the data of its blocks is too large")?;
+        let unpacked =
+            (unpacker.zstd.decompress(packed, size)).map_err(|error| error.to_string())?;
+        let limits = Limits {
+            max_depth: DATA_DEPTH,
+            ..Limits::NETWORK
+        };
+        read_disk(&mut &unpacked[..], limits).map_err(|error| error.to_string())
     }
 }
 
 fn state(id: i64) -> Parsed<BlockState> {
     let state = u16::try_from(id).ok().and_then(BlockState::from_id);
     state.ok_or_else(|| format!("there is no block state {id}"))
+}
+
+/// Packs the data of blocks.
+pub fn packer() -> Parsed<Compressor<'static>> {
+    Compressor::with_dictionary(zstd::DEFAULT_COMPRESSION_LEVEL, DICTIONARY)
+        .map_err(|error| error.to_string())
 }
 
 #[derive(Clone, Default)]
@@ -261,16 +291,16 @@ impl Writer {
     }
 
     /// The data of a block, packed by itself.
-    pub fn data(&mut self, data: &Compound) -> &mut Writer {
+    pub fn data(&mut self, data: &Compound, packer: &mut Compressor) -> Parsed<()> {
         let mut unpacked = Vec::new();
-        write_disk(data, &mut unpacked).expect("the server made this data");
-        let packed = Compressor::with_dictionary(zstd::DEFAULT_COMPRESSION_LEVEL, DICTIONARY)
-            .and_then(|mut zstd| zstd.compress(&unpacked))
-            .expect("zstd packs everything");
+        write_disk(data, &mut unpacked).map_err(|error| error.to_string())?;
+        let packed = packer
+            .compress(&unpacked)
+            .map_err(|error| error.to_string())?;
         self.varint(unpacked.len() as i32)
             .u8(0)
             .varint(packed.len() as i32);
         self.0.extend(packed);
-        self
+        Ok(())
     }
 }

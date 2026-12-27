@@ -1,9 +1,10 @@
 //! What players do with Axiom, in the branch they see.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use simc::blocks::Env;
 use simc::data::BlockState;
+use simc::nbt::Compound;
 use simc::prelude::*;
 use simc::proto::Hand;
 use simc::rand_core::OsRng;
@@ -64,9 +65,13 @@ impl Player {
                 let Ok(view) = world.view(branch) else {
                     return Ok(false);
                 };
-                let patch = as_patch(&drawn, &view);
-                let place = Place { world, branch };
-                match session.draw(patch, drawn.operation, place) {
+                let (patch, problem) = as_patch(&drawn, &view);
+                let outcome = session.draw(patch, drawn.operation, Place { world, branch });
+                if let Some(problem) = problem {
+                    let line = format!("A block was placed without its data: {problem}");
+                    self.say(chat::failed(line))?;
+                }
+                match outcome {
                     Ok(changed) => return Ok(changed),
                     Err(problem) => self.say(chat::failed(problem))?,
                 }
@@ -135,10 +140,12 @@ fn place(
     !edit.is_empty() && world.change(branch, edit).is_ok()
 }
 
-/// The blocks of an edit with a tool, over what the branch shows.
-fn as_patch(drawn: &Drawn, view: &Worlds) -> Patch<Block> {
+/// The blocks of an edit with a tool, over what the branch shows, and what is wrong with the data of
+/// the first that had to go without.
+fn as_patch(drawn: &Drawn, view: &Worlds) -> (Patch<Block>, Option<String>) {
     let mut reader = SectionReader::new(view);
-    Patch::from_sections(drawn.sections.iter().map(|section| {
+    let mut problem = None;
+    let patch = Patch::from_sections(drawn.sections.iter().map(|section| {
         let cells = section.states.try_map(|_, state| {
             Ok::<_, std::convert::Infallible>(match *state {
                 KEEP => PatchCell::Keep,
@@ -148,15 +155,22 @@ fn as_patch(drawn: &Drawn, view: &Worlds) -> Patch<Block> {
         let Ok(mut cells) = cells;
         let has_data = |state: &BlockState| *state != KEEP && DataKind::of(*state).is_some();
         if section.states.palette().iter().any(has_data) {
+            let given: HashMap<usize, &Compound> =
+                (section.data.iter().map(|(index, nbt)| (*index, nbt))).collect();
             for (index, state) in section.states.iter().enumerate() {
                 let Some(kind) = DataKind::of(*state) else {
                     continue;
                 };
-                let given = section.data.iter().find(|(at, _)| *at == index);
-                let data = given.and_then(|(_, nbt)| Data::from_nbt(kind, nbt));
                 let position = section.at.block(index);
-                let block = match given {
-                    Some(_) => Block::new(*state, data),
+                let block = match given.get(&index) {
+                    Some(nbt) => {
+                        let data = Data::from_client(kind, (*nbt).clone());
+                        let data = data.unwrap_or_else(|wrong| {
+                            problem.get_or_insert(wrong);
+                            None
+                        });
+                        Block::new(*state, data)
+                    }
                     None => over(reader.peek(position), *state, None),
                 };
                 cells.set(index, PatchCell::Block(block));
@@ -167,7 +181,8 @@ fn as_patch(drawn: &Drawn, view: &Worlds) -> Patch<Block> {
             section.at,
             PatchSection::Masked(Section::from_parts(cells, biomes)),
         )
-    }))
+    }));
+    (patch, problem)
 }
 
 /// What a client asks for, as the branch shows it. Without a branch there is nothing.
@@ -185,7 +200,9 @@ fn answer(request: &Request, view: Option<&Worlds>) -> Answer {
             answer.data(position, &data.nbt());
         }
     }
+    let mut asked = HashSet::new();
     let sections: Vec<_> = (request.sections.iter())
+        .filter(|at| asked.insert(**at))
         .filter_map(|at| Some((*at, view.peek_section(*at)?)))
         .collect();
     let block = |cell: &simc::world::Cell<Block>| cell.as_block().cloned().unwrap_or(Block::AIR);

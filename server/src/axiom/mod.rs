@@ -6,11 +6,12 @@ use simc::nbt::Compound;
 use simc::prelude::*;
 use simc::proto::RawPacket;
 use simc::world::{BlockContainer, BlockLayout, Layout};
+use zstd::bulk::Compressor;
 
 pub mod wire;
 
 pub use wire::KEEP;
-use wire::{END, Parsed, Reader, Writer};
+use wire::{END, Parsed, Reader, Unpacker, Writer};
 
 /// The version of the protocol, which client and server must share.
 const VERSION: i32 = 10;
@@ -27,6 +28,9 @@ const MOST_ANSWER: usize = (1 << 20) - 64;
 /// How many sections of blocks a client may write each second.
 const SECTIONS_PER_SECOND: i32 = 1024;
 const TICKS_PER_SECOND: i32 = 20;
+const FULL_ALLOWANCE: i32 = SECTIONS_PER_SECOND * TICKS_PER_SECOND;
+/// The most blocks, and the most sections, that a request may name.
+const MOST_ASKED: usize = 1024;
 
 /// What a client may send.
 const CHANNELS: [&str; 11] = [
@@ -154,9 +158,8 @@ impl Link {
             return send(conn, "axiom:hello", Writer::default().i64(greeting));
         }
         if self.is_active {
-            let full = SECTIONS_PER_SECOND * TICKS_PER_SECOND;
             let before = self.allowance / TICKS_PER_SECOND;
-            self.allowance = full.min(self.allowance + SECTIONS_PER_SECOND);
+            self.allowance = FULL_ALLOWANCE.min(self.allowance + SECTIONS_PER_SECOND);
             let more = self.allowance / TICKS_PER_SECOND - before;
             if more > 0 {
                 return allow(conn, more);
@@ -262,7 +265,7 @@ impl Link {
             .strings(&CHANNELS);
         send(conn, "axiom:enable", &enable)?;
         self.is_active = true;
-        self.allowance = SECTIONS_PER_SECOND * TICKS_PER_SECOND;
+        self.allowance = FULL_ALLOWANCE;
         allow(conn, SECTIONS_PER_SECOND)?;
         let mut restrictions = Writer::default();
         restrictions
@@ -375,14 +378,23 @@ impl Link {
             }
             kind => return Err(format!("there is no buffer of kind {kind}")),
         }
+        // As AxiomPaper, it bears a second more than it allowed.
+        let most = (self.allowance + FULL_ALLOWANCE) / TICKS_PER_SECOND;
+        let mut unpacker = Unpacker::new()?;
         let mut sections = Vec::new();
         while let Some(at) = body.section_pos()? {
+            if sections.len() as i32 >= most {
+                return Err("it writes more than the server allowed".to_owned());
+            }
             let states = body.states()?;
             let count = body.len(5)?;
+            if count > BlockLayout::ENTRIES {
+                return Err("a section has data for more blocks than it holds".to_owned());
+            }
             let data = (0..count).map(|_| {
                 let packed = usize::from(u16::from_be_bytes([body.u8()?, body.u8()?]));
                 let (x, y, z) = (packed & 15, packed >> 4 & 15, packed >> 8 & 15);
-                Ok((BlockLayout::index(x, y, z), body.data()?))
+                Ok((BlockLayout::index(x, y, z), body.data(&mut unpacker)?))
             });
             sections.push(Section {
                 at,
@@ -390,9 +402,9 @@ impl Link {
                 data: data.collect::<Parsed<_>>()?,
             });
         }
-        let left = body.varint()?;
+        let left = body.varint()?.clamp(0, SECTIONS_PER_SECOND);
         let after = self.allowance - sections.len() as i32 * TICKS_PER_SECOND;
-        self.allowance = after.min(left.saturating_mul(TICKS_PER_SECOND));
+        self.allowance = after.min(left * TICKS_PER_SECOND);
         Ok(Message::Draw(Drawn {
             world,
             operation,
@@ -434,15 +446,24 @@ fn read_place(body: &mut Reader) -> Parsed<Place> {
     })
 }
 
+/// The length of a list of what a client asks for.
+fn asked(body: &mut Reader) -> Parsed<usize> {
+    let count = body.len(8)?;
+    if count > MOST_ASKED {
+        return Err(format!("it asks for more than {MOST_ASKED} at once"));
+    }
+    Ok(count)
+}
+
 fn read_request(body: &mut Reader) -> Parsed<Request> {
     let id = body.i64()?;
     let world = body.string()?.to_owned();
     let with_data = body.bool()?;
-    let count = body.len(8)?;
+    let count = asked(body)?;
     let blocks = (0..count)
         .map(|_| body.block_pos())
         .collect::<Parsed<_>>()?;
-    let count = body.len(8)?;
+    let count = asked(body)?;
     let sections = (0..count).filter_map(|_| body.section_pos().transpose());
     Ok(Request {
         id,
@@ -461,6 +482,8 @@ pub struct Answer {
     body: Writer,
     /// Whether the data of blocks is over in the last packet.
     has_sections: bool,
+    /// Made for the first block with data.
+    packer: Option<Compressor<'static>>,
 }
 
 impl Answer {
@@ -470,6 +493,7 @@ impl Answer {
             full: Vec::new(),
             body: Writer::default(),
             has_sections: false,
+            packer: None,
         };
         answer.body.i64(answer.id);
         answer
@@ -490,11 +514,18 @@ impl Answer {
         self.body.0.extend(entry.0);
     }
 
+    /// Adds the data of a block, or leaves it out if it has no form in a packet.
     pub fn data(&mut self, at: BlockPos, data: &Compound) {
         debug_assert!(!self.has_sections, "the data of blocks comes first");
-        self.add(|entry| {
-            entry.block_pos(at).data(data);
-        });
+        let mut entry = Writer::default();
+        entry.block_pos(at);
+        let written = match &mut self.packer {
+            Some(packer) => entry.data(data, packer),
+            none => wire::packer().and_then(|packer| entry.data(data, none.insert(packer))),
+        };
+        if written.is_ok() {
+            self.add(|body| body.0.extend(entry.0));
+        }
     }
 
     /// Adds a section with these blocks, or one of air.
