@@ -45,6 +45,8 @@ loses at most that much.
 | `//undo [COUNT]`, `//redo [COUNT]` | Your own edits on the branch you see, also after you left and came back. They are not in Buildex's log. |
 | `//scratch` | Start marking things: the second time, every block that any player changed on this branch in between is put back. Every command here works in it. |
 | `//scratch apply` | Close the scratch and keep its blocks on this branch. `//undo` still takes back the commands in it one by one. |
+| `//freeze` | What you place or break by hand leaves the blocks beside it as they are, or stop that. The block itself still takes its shape: a fence joins what is there, but nothing joins it. Of a door or a bed, only the half you break goes. |
+| `//force` | Place blocks by hand where they have no support, such as a torch on a slab, or stop that. There must still be room for them. |
 | `/tp X Y Z`, `/tp @s X Y Z` | Go there, without a line in the chat. `/tp ^ ^ ^20` is 20 blocks ahead, and you keep your speed. |
 | `/jump` | Go to the side you see of the block you look at, up to 256 blocks away: onto a floor, in front of a wall, under a ceiling. |
 | `/time`, `/time set TIME`, `/time add TIME` | The time of day, for everybody: `day`, `noon`, `night`, `midnight`, or a number of ticks. It stands still, at noon in a new world. |
@@ -54,6 +56,9 @@ loses at most that much.
 Edits are made at once. The selection and the preview are display entities that only you see. A
 preview draws up to 8,000 blocks, those that can be seen from outside; a larger clipboard shows its
 box.
+
+A block without support stays when something beside it changes, whoever placed it, until somebody
+breaks it. One that loses its support breaks as in vanilla, but not with `//freeze`.
 
 What `//scratch` puts back can be brought back with `//undo`, by who cleared it. Blocks that an agent
 wrote over since stay. An open scratch survives a restart, and a worktree with scratch blocks can't

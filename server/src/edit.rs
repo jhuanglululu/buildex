@@ -49,6 +49,10 @@ pub enum Command {
     Redo(i32),
     /// Whether the clipboard is shown where a paste would put it.
     TogglePreview,
+    /// Whether what the player places and breaks leaves the blocks beside it as they are.
+    ToggleFreeze,
+    /// Whether the player places blocks where they have no support.
+    ToggleForce,
 }
 
 impl Command {
@@ -68,6 +72,8 @@ impl Command {
             Command::Undo(_) => "//undo",
             Command::Redo(_) => "//redo",
             Command::TogglePreview => "//preview",
+            Command::ToggleFreeze => "//freeze",
+            Command::ToggleForce => "//force",
         }
     }
 }
@@ -155,6 +161,8 @@ pub struct Session {
     pub selection: Selection,
     clipboard: Option<Arc<Clipboard>>,
     previews: bool,
+    pub freezes: bool,
+    pub forces: bool,
     edits: HashMap<String, Edits>,
     /// The edits from before a scratch was opened, by its branch.
     before_scratch: HashMap<String, Edits>,
@@ -327,6 +335,22 @@ impl Session {
                     (false, _) => "Preview is off".into(),
                     (true, None) => "Preview is on; //copy something".into(),
                     (true, Some(_)) => "Preview is on".into(),
+                })
+            }
+            Command::ToggleFreeze => {
+                self.freezes = !self.freezes;
+                Ok(if self.freezes {
+                    "Freeze is on, neighbors stay".into()
+                } else {
+                    "Freeze is off".into()
+                })
+            }
+            Command::ToggleForce => {
+                self.forces = !self.forces;
+                Ok(if self.forces {
+                    "Force is on, no support needed".into()
+                } else {
+                    "Force is off".into()
                 })
             }
         }

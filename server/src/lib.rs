@@ -9,6 +9,7 @@ pub mod edit;
 pub mod error;
 pub mod facts;
 pub mod flat;
+pub mod force;
 pub mod game;
 pub mod ghost;
 pub mod history;

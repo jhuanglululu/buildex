@@ -474,6 +474,8 @@ fn edits(commands: &mut Dispatcher, registries: &Arc<Registries>) {
         ("/copy", Edit::Copy),
         ("/cut", Edit::Cut),
         ("/preview", Edit::TogglePreview),
+        ("/freeze", Edit::ToggleFreeze),
+        ("/force", Edit::ToggleForce),
     ];
     for (name, edit) in simple {
         all.push(

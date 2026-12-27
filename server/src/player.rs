@@ -30,6 +30,7 @@ use crate::block::{Block, state_name};
 use crate::chat;
 use crate::data::Stack;
 use crate::edit::{From, Place, Session};
+use crate::force;
 use crate::protocol::Teleport;
 use crate::section::appearance;
 use crate::world::{MAIN, Main, World, Worlds};
@@ -61,10 +62,14 @@ pub struct Setting {
 impl Setting {
     /// Makes the changes of a use or a break on a branch, and what they lead to. Returns the positions
     /// that changed, or `None` if the world has no place for all of it and nothing happened.
+    ///
+    /// With `freezes`, only the blocks written react to what is beside them. A block without support
+    /// stays as it is until somebody breaks it, or what `//force` placed would be gone at once.
     fn edit(
         &mut self,
         Place { world, branch }: Place,
         writes: &[(BlockPos, BlockState)],
+        freezes: bool,
     ) -> Option<Vec<BlockPos>> {
         let mut edit = Patch::new();
         for &(position, state) in writes {
@@ -77,7 +82,16 @@ impl Setting {
         let (mut random, mut ticks) = (OsRng, Vec::new());
         let env = &mut Env::new(&mut random, &mut ticks);
         let view = world.view(branch).ok()?;
-        let settled = (self.rules).settle(&view, &mut edit, |_, _| true, env);
+        let asked = edit.clone();
+        let edited = world.view(branch).ok()?.with(&asked);
+        let may_change = |position, _: &Block| {
+            if asked.get(position).is_some() {
+                !force::is_loose(&self.rules, &edited, position)
+            } else {
+                !freezes && !force::is_loose(&self.rules, &view, position)
+            }
+        };
+        let settled = (self.rules).settle(&view, &mut edit, may_change, env);
         world.change(branch, edit).ok()?;
         self.broken.extend(settled.shown_near());
         Some(settled.written)
@@ -383,8 +397,15 @@ impl Player {
         let Ok(view) = world.view(branch) else {
             return Ok(false);
         };
-        let broken = setting.rules.destroy(&view, dig.pos, GAME_MODE);
-        let Some(changed) = setting.edit(Place { world, branch }, &broken.writes) else {
+        // In creative mode the other half of a door goes too.
+        let mode = if session.freezes {
+            GameMode::Survival
+        } else {
+            GAME_MODE
+        };
+        let broken = setting.rules.destroy(&view, dig.pos, mode);
+        let place = Place { world, branch };
+        let Some(changed) = setting.edit(place, &broken.writes, session.freezes) else {
             return Ok(false);
         };
         (self.user()).finish_break(&broken, changed, &mut OsRng)?;
@@ -424,12 +445,23 @@ impl Player {
         let Ok(view) = world.view(branch) else {
             return Ok(false);
         };
-        let used = match setting.rules.use_item_on(&view, &[], &context, env) {
+        let rules = &setting.rules;
+        let forced = if session.forces && rules.use_block(&view, &context, env).is_none() {
+            force::place(rules, world, branch, &context, env)
+        } else {
+            None
+        };
+        let click = match forced {
+            Some(placed) => Click::Item(placed.used),
+            None => rules.use_item_on(&view, &[], &context, env),
+        };
+        let used = match click {
             Click::Block(BlockUse::Changed(used)) | Click::Item(used) => used,
             // The ack takes back what the client expected of these.
             Click::Block(BlockUse::Screen | BlockUse::Server) | Click::Nothing => return Ok(false),
         };
-        let Some(changed) = setting.edit(Place { world, branch }, &used.writes) else {
+        let place = Place { world, branch };
+        let Some(changed) = setting.edit(place, &used.writes, session.freezes) else {
             return self.refuse(placement, world, setting);
         };
         // Nothing lies on the ground here, so what blocks drop is gone.
