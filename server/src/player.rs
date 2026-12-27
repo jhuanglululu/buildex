@@ -26,6 +26,7 @@ use simc::sync::{
 use simc::ui::{Frame, Inventory, Ui};
 use simc::world::{Layer, Patch, WorldHeight};
 
+use crate::axiom;
 use crate::block::{Block, state_name};
 use crate::chat;
 use crate::data::Stack;
@@ -123,6 +124,7 @@ pub struct Player {
     pub commands: CommandTreeView,
     /// The packets about commands since the last tick.
     pub typed: Vec<Serverbound>,
+    pub axiom: axiom::Link,
     info: ClientInfo,
     joined: Instant,
 }
@@ -143,6 +145,7 @@ impl Player {
             time: None,
             commands: CommandTreeView::new(),
             typed: Vec::new(),
+            axiom: axiom::Link::default(),
             joined: Instant::now(),
         };
         player.join_world(&login, SPAWN, Rotation::ZERO)?;
@@ -204,12 +207,20 @@ impl Player {
         bodies: &[(EntityId, Aabb)],
     ) -> Result<bool, ConnError> {
         let mut changed = false;
+        self.axiom.tick(&mut self.link.conn)?;
         while let Some(event) = self.next_input()? {
             match event {
                 Event::Did(input) => {
                     changed |= self.apply(input, world, session, setting, bodies)?
                 }
                 Event::Other(packet) if is_command(&packet) => self.typed.push(*packet),
+                Event::Other(packet) if matches!(*packet, Serverbound::Raw(_)) => {
+                    if let Serverbound::Raw(raw) = &*packet
+                        && let Some(message) = self.axiom.read(raw, &mut self.link.conn)?
+                    {
+                        changed |= self.use_axiom(message, world, session, setting)?;
+                    }
+                }
                 Event::Other(packet) => self.read_inventory(&packet, setting),
                 // It can be a stack that simc doesn't read, which the client shows already.
                 Event::Refused(refused) => self.ui.refused(&refused),
@@ -300,9 +311,14 @@ impl Player {
         } else {
             (GameMode::Spectator, "Spectator")
         };
+        self.set_mode(mode)?;
+        self.say(chat::done(format!("{name} mode")))
+    }
+
+    pub fn set_mode(&mut self, mode: GameMode) -> Result<(), ConnError> {
         self.link.conn.send(&self.avatar.set_game_mode(mode))?;
         (self.avatar.entity).set_hidden(mode == GameMode::Spectator);
-        self.say(chat::done(format!("{name} mode")))
+        Ok(())
     }
 
     /// Takes the player to stand with the eyes at a place, if there is room.

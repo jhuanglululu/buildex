@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use simc::data::{Block as Kind, BlockPos, Direction, SectionPos};
 use simc::world::{BlockBounds, Patch, PatchCell, PatchSection, Section, SectionReader};
+use uuid::Uuid;
 
 use crate::block::Block;
 use crate::error::Error;
@@ -141,17 +142,37 @@ impl Selection {
     }
 }
 
+/// What one undo takes back: the ways back from the parts of an edit, in the order they were made.
+#[derive(Clone)]
+struct Step {
+    /// The operation of Axiom that made it, which may go on.
+    operation: Option<Uuid>,
+    ways: Vec<Arc<Way>>,
+}
+
 /// What a player can undo and redo on one branch.
 #[derive(Clone, Default)]
 struct Edits {
-    undo: Vec<Arc<Way>>,
-    redo: Vec<Arc<Way>>,
+    undo: Vec<Step>,
+    redo: Vec<Step>,
 }
 
 impl Edits {
-    fn add(&mut self, way: Way) {
+    /// Adds an edit, or a part of the last one if both are of one operation.
+    fn add(&mut self, way: Way, operation: Option<Uuid>) {
         self.redo.clear();
-        self.undo.push(Arc::new(way));
+        let way = Arc::new(way);
+        if let Some(last) = self.undo.last_mut()
+            && operation.is_some()
+            && last.operation == operation
+        {
+            last.ways.push(way);
+            return;
+        }
+        self.undo.push(Step {
+            operation,
+            ways: vec![way],
+        });
         if self.undo.len() > KEPT_UNDOS {
             self.undo.remove(0);
         }
@@ -439,8 +460,26 @@ impl Session {
         if count == 0 {
             return Err(format!("Nothing changed{outside}"));
         }
-        self.edits.entry(branch.to_owned()).or_default().add(way);
+        let edits = self.edits.entry(branch.to_owned()).or_default();
+        edits.add(way, None);
         Ok(format!("Changed {}{outside}", blocks(count)))
+    }
+
+    /// Writes a part of an operation of Axiom, which is undone as a whole. Returns whether it changed
+    /// anything.
+    pub fn draw(
+        &mut self,
+        patch: Patch<Block>,
+        operation: Uuid,
+        Place { world, branch }: Place,
+    ) -> Result<bool, String> {
+        let (way, _) = world.change(branch, patch).map_err(told)?;
+        let changed = way.shown.blocks().next().is_some();
+        if changed {
+            let edits = self.edits.entry(branch.to_owned()).or_default();
+            edits.add(way, Some(operation));
+        }
+        Ok(changed)
     }
 
     /// Takes edits back, or makes them again.
@@ -453,11 +492,18 @@ impl Session {
         };
         let (mut edits, mut changed) = (0, 0);
         while edits < count
-            && let Some(way) = from.pop()
+            && let Some(step) = from.pop()
         {
-            let back = world.go_back(branch, &way).map_err(told)?;
-            changed += back.shown.blocks().count();
-            to.push(Arc::new(back));
+            let mut ways = Vec::with_capacity(step.ways.len());
+            for way in step.ways.iter().rev() {
+                let back = world.go_back(branch, way).map_err(told)?;
+                changed += back.shown.blocks().count();
+                ways.push(Arc::new(back));
+            }
+            to.push(Step {
+                operation: None,
+                ways,
+            });
             edits += 1;
         }
         match edits {
@@ -478,7 +524,7 @@ impl Session {
     pub fn close_scratch(&mut self, branch: &str, way: Option<Way>) {
         let mut edits = self.before_scratch.remove(branch).unwrap_or_default();
         if let Some(way) = way {
-            edits.add(way);
+            edits.add(way, None);
         }
         self.edits.insert(branch.to_owned(), edits);
     }
@@ -496,7 +542,8 @@ impl Session {
 
     /// The patches this holds, but for those that only an open scratch still needs.
     pub fn patches(&self) -> impl Iterator<Item = &Patch<Block>> {
-        let ways = (self.edits.values()).flat_map(|edits| edits.undo.iter().chain(&edits.redo));
+        let steps = (self.edits.values()).flat_map(|edits| edits.undo.iter().chain(&edits.redo));
+        let ways = steps.flat_map(|step| &step.ways);
         let patches = ways.flat_map(|way| [&way.shown, &way.layer, &way.base]);
         patches.chain(self.clipboard.iter().map(|clipboard| &clipboard.blocks))
     }

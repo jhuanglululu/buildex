@@ -8,7 +8,7 @@ use serde_json::{Map, Value, json};
 use simc::data::{BlockState, Item, registry};
 use simc::nbt::{Compound, Tag};
 use simc::prelude::ItemStack;
-use simc::proto::Registries;
+use simc::proto::{Registries, Text};
 
 use crate::block::DataKind;
 use crate::error::Error;
@@ -393,7 +393,9 @@ impl Side {
         };
         let mut side = Side::default();
         for (line, message) in side.lines.iter_mut().zip(list(nbt, "messages")) {
-            *line = message.as_str().unwrap_or_default().to_owned();
+            // A client with Axiom sends lines that have a format too.
+            let text = Text::from_nbt(message.clone());
+            *line = text.map_or_else(String::new, |text| text.to_plain_string());
         }
         if let Some(color) = nbt.get("color").and_then(Tag::as_str) {
             side.color = color.to_owned();

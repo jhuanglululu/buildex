@@ -122,6 +122,12 @@ fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
         online_mode: arguments.online_mode,
         safety: Arc::new(Safety {
             commands: COMMANDS,
+            // A large edit with Axiom comes as thousands of packets.
+            packets_per_second: Some(4000),
+            read_bytes: Rate {
+                at_once: 64 << 20,
+                per_second: 32 << 20,
+            },
             ..Safety::default()
         }),
         ..JoinConfig::new(registries)

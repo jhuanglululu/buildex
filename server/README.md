@@ -64,6 +64,19 @@ breaks it. One that loses its support breaks as in vanilla, but not with `//free
 Light is vanilla's: a room without a lamp is dark, and so is the night. Each worktree has its own.
 Pictures are lit by `buildex picture --time` instead. Large edits are written and lit on all cores.
 
+## Axiom
+
+The client mod Axiom works here as it does with AxiomPaper: its editor, tools, builder mode,
+blueprints from your own computer, flying speed, teleports and time. It edits the worktree that you
+see. `//undo` takes back an operation of a tool as a whole, and Axiom's own undo works too, as another
+edit. Axiom remembers blocks and not worktrees, so don't use its undo for an edit from before you
+switched to another one.
+
+Biomes, entities, blueprints and annotations on the server, and ticking blocks aren't there. Its game
+modes are creative and spectator mode.
+
+## Scratches
+
 What `//scratch` puts back can be brought back with `//undo`, by who cleared it. Blocks that an agent
 wrote over since stay. An open scratch survives a restart, and a worktree with scratch blocks can't
 be merged.
@@ -89,3 +102,6 @@ and, in a world made by this server, the 512 × 512 blocks around the origin. Va
 
 Import of worlds, entities other than players, terrain generation, flowing water, falling sand,
 redstone that takes time, and editing signs by hand.
+
+The file `src/axiom/block_entities_v1.dict` is from AxiomPaper, under the MIT license in
+`src/axiom/LICENSE-AxiomPaper`.
