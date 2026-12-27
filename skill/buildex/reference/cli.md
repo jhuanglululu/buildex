@@ -72,6 +72,16 @@ tower-taller  taller  7x9x7  2 sections (1 new)
 - `capture remove`, `view remove`, `worktree remove` and `annotate remove` take several names, quoted glob patterns or `--all`.
 - `capture list` shows each capture's branch, box and time. `capture remove` deletes captures and the stored sections no remaining capture uses.
 
+## publish
+
+```
+$ buildex publish maps/arena --worktree red-base
+red-base  1031 chunks  4 regions  maps/arena
+```
+
+- Writes `maps/arena/world.simc` and `maps/arena/regions.json` for a game server on simc, and replaces those of an earlier publish. See [game-server.md](game-server.md).
+- Only the simc server has it.
+
 ## view
 
 - `view put NAME` replaces a view of that name. It takes `--eye X Y Z` with `--look-at` or `--yaw --pitch`, or `--from-player PLAYER` for where that player stands and looks at the moment. `--fov` counts for pictures only.
