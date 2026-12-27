@@ -314,10 +314,13 @@ impl Game {
         self.leave_removed();
         let (world, setting) = (&mut self.site.world, &mut self.setting);
         let unsaved = &mut self.unsaved;
+        let records = &self.records;
         let mut sessions = take(&mut self.crowd.sessions);
         self.crowd.each(|id, player| {
             let session = sessions.entry(*id).or_default();
-            *unsaved |= player.read(world, session, setting, &bodies)?;
+            *unsaved |= records.during("by hand", "", || {
+                player.read(world, session, setting, &bodies)
+            })?;
             Ok(())
         });
         self.crowd.sessions = sessions;

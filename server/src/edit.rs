@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use simc::data::{Block as Kind, BlockPos, Direction};
 use simc::world::{BlockBounds, Patch, SectionReader};
@@ -14,6 +15,8 @@ use crate::world::{Way, World};
 /// The most blocks one command writes or copies.
 const MOST: u64 = 2_000_000;
 const KEPT_UNDOS: usize = 50;
+/// A client that holds a mouse button clicks again after 4 or 5 ticks.
+const HELD: Duration = Duration::from_millis(400);
 
 #[derive(Clone)]
 pub enum Command {
@@ -159,6 +162,9 @@ impl Edits {
 #[derive(Default)]
 pub struct Session {
     pub selection: Selection,
+    /// When the axe filled a box between two corners and let go of it, or clicked last since then, and
+    /// whether that was a click for the second corner.
+    filled: Option<(bool, Instant)>,
     clipboard: Option<Arc<Clipboard>>,
     previews: bool,
     pub freezes: bool,
@@ -217,6 +223,54 @@ impl Session {
         Some(Ok(format!("{which} {} {} {}{size}", at.x, at.y, at.z)))
     }
 
+    /// Takes a block into the selection as [`choose`](Self::choose), and fills the box with `block` once
+    /// it has both corners, or each time it gets larger. A box between two corners is let go of then.
+    pub fn choose_to_fill(
+        &mut self,
+        second: bool,
+        at: BlockPos,
+        block: &Block,
+        place: Place,
+    ) -> Option<Outcome> {
+        // The button that made the last corner can be down still. It starts no new box.
+        if let Some((side, last)) = &mut self.filled
+            && *side == second
+            && last.elapsed() < HELD
+        {
+            *last = Instant::now();
+            return None;
+        }
+        self.filled = None;
+        let before = self.selection;
+        let had_box = before.bounds().is_some();
+        if had_box && !before.extends {
+            // That box was not chosen to be filled.
+            self.selection.corners = [None; 2];
+        }
+        let chosen = self.choose(second, at, place.world)?;
+        if chosen.is_err() {
+            self.selection = before;
+            return Some(chosen);
+        }
+        let fills = if before.extends {
+            second && had_box
+        } else {
+            self.selection.bounds().is_some()
+        };
+        if !fills {
+            return Some(chosen);
+        }
+        let bounds = match self.selected() {
+            Ok(bounds) => bounds,
+            Err(problem) => return Some(Err(problem)),
+        };
+        if !before.extends {
+            self.selection.corners = [None; 2];
+            self.filled = Some((second, Instant::now()));
+        }
+        Some(self.write(filled(bounds, block), place))
+    }
+
     pub fn run(&mut self, command: Command, from: &From, place: Place) -> Outcome {
         match command {
             Command::Corner { second, at } => {
@@ -239,11 +293,8 @@ impl Session {
                 Ok("Nothing is selected".into())
             }
             Command::Set(block) => {
-                let mut patch = Patch::new();
-                for position in self.selected()?.positions() {
-                    patch.set(position, block.clone());
-                }
-                self.write(patch, place)
+                let bounds = self.selected()?;
+                self.write(filled(bounds, &block), place)
             }
             Command::Replace(mask, block) => {
                 let bounds = self.selected()?;
@@ -283,7 +334,7 @@ impl Session {
                 let [dx, dy, dz] = step(direction.unwrap_or(from.facing));
                 let blocks = copy(&place, bounds, BlockPos::new(0, 0, 0))?;
                 let moved = blocks.offset(dx * count, dy * count, dz * count);
-                self.write(cleared(bounds).then(moved), place)
+                self.write(filled(bounds, &Block::AIR).then(moved), place)
             }
             Command::Copy => {
                 let copied = Clipboard::new(copy(&place, self.selected()?, from.at)?);
@@ -295,7 +346,7 @@ impl Session {
                 let bounds = self.selected()?;
                 let copied = Clipboard::new(copy(&place, bounds, from.at)?);
                 let count = copied.count;
-                self.write(cleared(bounds), place)?;
+                self.write(filled(bounds, &Block::AIR), place)?;
                 self.clipboard = Some(Arc::new(copied));
                 Ok(format!("Cut {}", blocks(count)))
             }
@@ -469,11 +520,11 @@ fn copy(place: &Place, bounds: BlockBounds, origin: BlockPos) -> Result<Patch<Bl
     Ok(patch.offset(-origin.x, -origin.y, -origin.z))
 }
 
-/// A box of air.
-fn cleared(bounds: BlockBounds) -> Patch<Block> {
+/// A box of one block.
+fn filled(bounds: BlockBounds, block: &Block) -> Patch<Block> {
     let mut patch = Patch::new();
     for position in bounds.positions() {
-        patch.set(position, Block::AIR);
+        patch.set(position, block.clone());
     }
     patch
 }

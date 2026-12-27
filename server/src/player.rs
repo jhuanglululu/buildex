@@ -358,19 +358,33 @@ impl Player {
         held.is_some_and(|held| held.item() == Item::WOODEN_AXE)
     }
 
-    /// Selects a block with the axe.
+    /// Selects a block with the axe. With a block in the off hand, that fills the selection. Returns
+    /// whether it changed the world.
     fn select(
         &mut self,
         second: bool,
         at: BlockPos,
-        world: &World,
+        world: &mut World,
         session: &mut Session,
-    ) -> Result<(), ConnError> {
-        match session.choose(second, at, world) {
-            Some(Ok(line)) => self.say(chat::done(line)),
-            Some(Err(problem)) => self.say(chat::failed(problem)),
-            None => Ok(()),
+    ) -> Result<bool, ConnError> {
+        let block = self
+            .inventory
+            .off_hand()
+            .and_then(|held| held.item().block());
+        let chosen = match block {
+            Some(block) => {
+                let branch = self.branch();
+                let place = Place { world, branch };
+                session.choose_to_fill(second, at, &block.default_state().into(), place)
+            }
+            None => session.choose(second, at, world),
+        };
+        match chosen {
+            Some(Ok(line)) => self.say(chat::done(line))?,
+            Some(Err(problem)) => self.say(chat::failed(problem))?,
+            None => return Ok(false),
         }
+        Ok(block.is_some())
     }
 
     /// Breaks a block. For a dig that is refused, the ack puts the client's block back.
@@ -385,8 +399,7 @@ impl Player {
             return Ok(false);
         }
         if self.holds_axe() {
-            self.select(false, dig.pos, world, session)?;
-            return Ok(false);
+            return self.select(false, dig.pos, world, session);
         }
         let tool = self.inventory.main_hand().and_then(ItemFacts::tool);
         if tool.is_some_and(|tool| !tool.can_destroy_blocks_in_creative) {
@@ -432,10 +445,10 @@ impl Player {
         };
         if self.holds_axe() {
             // The client clicks with the other hand too when this one did nothing.
-            if placement.hand == Hand::MainHand {
-                self.select(true, placement.pos, world, session)?;
-            }
-            return self.refuse(placement, world, setting);
+            let changed = placement.hand == Hand::MainHand
+                && self.select(true, placement.pos, world, session)?;
+            self.refuse(placement, world, setting)?;
+            return Ok(changed);
         }
         // In creative mode a player eats cake without being hungry.
         context.can_eat = true;

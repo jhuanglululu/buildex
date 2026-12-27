@@ -36,6 +36,7 @@ loses at most that much.
 | `/region show`, `hide` with a name, `#tag` or `all` | For you only. |
 | `/region tag NAME +tag -tag`, `remove`, `tp` | |
 | Wooden axe, `//sel cuboid` or `expand` | Select a box. In `cuboid`, the default, a left click sets pos1 and a right click pos2. In `expand`, a left click starts a box and right clicks make it larger. `//sel` alone selects nothing. |
+| Wooden axe with a block in the off hand | Fill the box with that block as you select it. In `cuboid`, the second of the two corners fills it and selects nothing again; a box selected before is not used. In `expand`, each right click that makes the box larger fills all of it, and it stays selected. |
 | `//pos1`, `//pos2` `[x y z]` | The same as a left and a right click, where you stand by default. |
 | `//set BLOCK`, `//replace FROM TO`, `//stack [COUNT] [DIRECTION]` | |
 | `//move [COUNT] [DIRECTION]` | Move the blocks in the box, by default one block along where you look, and leave air. The selection stays where it is. |
