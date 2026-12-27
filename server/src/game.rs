@@ -17,7 +17,7 @@ use simc::world::{BlockBounds, ChangeLog, ChunkStore, Patch};
 
 use crate::block::Block;
 use crate::chat;
-use crate::commands::{Command, Dispatcher, Names, Region as OnRegion, Source as Typed};
+use crate::commands::{Command, Dispatcher, Names, Region as OnRegion, Source as Typed, Time};
 use crate::drawing::{Drawing, PASTED, SELECTED, Viewer};
 use crate::edit::{Place, Selection, Session};
 use crate::error::{Error, Result, count};
@@ -322,6 +322,8 @@ impl Game {
         });
         self.crowd.sessions = sessions;
         self.run_commands();
+        let time = self.site.world.time;
+        self.crowd.each(|_, player| player.show_time(time));
         let records = self.records.clone();
         records.during("send blocks", "", || self.send_blocks());
         records.during("//preview", "", || self.show_pastes());
@@ -609,7 +611,7 @@ fn warn_of_scratch(player: &mut Player, world: &World) -> std::result::Result<()
 
 fn scratch_line(line: &str) -> Text {
     Text::from(line.to_owned()).on_hover(text!(
-        "<gray>//scratch takes back every block that<newline>players changed here since it was opened"
+        "<gray>//scratch takes back every block that<newline>players changed here since it was opened;<newline>//scratch apply keeps them"
     ))
 }
 
@@ -655,14 +657,45 @@ fn scratch(player: &mut Player, id: Uuid, of: &mut Of) -> std::result::Result<()
     }
 }
 
+/// Closes the scratch that is open on the player's branch, and keeps what players built in it.
+fn apply_scratch(player: &mut Player, of: &mut Of) -> std::result::Result<(), ConnError> {
+    let branch = player.branch().to_owned();
+    if of.site.world.scratches.remove(&branch).is_none() {
+        return player.say(chat::failed("No scratch is open here"));
+    }
+    let sessions = of.sessions.values_mut();
+    sessions.for_each(|session| session.apply_scratch(&branch));
+    let line = format!("{} applied the scratch", player.name());
+    of.news.push(chat::notice(line));
+    player.say(chat::done("Scratch applied, its blocks stay"))
+}
+
+/// Says the time of day, or changes it for everybody.
+fn on_time(time: Time, player: &mut Player, of: &mut Of) -> std::result::Result<(), ConnError> {
+    let now = &mut of.site.world.time;
+    match time {
+        Time::Say => {}
+        Time::Set(to) => *now = i64::from(to),
+        Time::Add(ticks) => *now += i64::from(ticks),
+    }
+    let line = format!("Time is {}", now.rem_euclid(24000));
+    if !matches!(time, Time::Say) {
+        of.news.push(chat::notice(line.clone()));
+    }
+    player.say(chat::done(line))
+}
+
 fn run(
     command: Command,
     id: Uuid,
     player: &mut Player,
     of: &mut Of,
 ) -> std::result::Result<(), ConnError> {
-    if let Command::Scratch = command {
-        return scratch(player, id, of);
+    match command {
+        Command::Scratch => return scratch(player, id, of),
+        Command::ApplyScratch => return apply_scratch(player, of),
+        Command::Time(time) => return on_time(time, player, of),
+        _ => {}
     }
     let Of {
         site,
@@ -686,7 +719,8 @@ fn run(
                 Err(problem) => chat::failed(problem),
             })
         }
-        Command::Scratch => Ok(()),
+        // These were run above.
+        Command::Scratch | Command::ApplyScratch | Command::Time(_) => Ok(()),
         Command::Memory => {
             let edits = sessions.iter().map(|(other, session)| {
                 let name = if *other == id {
@@ -700,6 +734,7 @@ fn run(
             player.say(chat::memory(&parts))
         }
         Command::Fly(to) => player.fly(to),
+        Command::Jump => player.jump(&site.world),
         Command::SwitchMode => player.switch_mode(),
         Command::View(name) => {
             let Some(worktree) = site.world.worktrees.get(&name) else {

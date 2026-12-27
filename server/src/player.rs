@@ -6,9 +6,9 @@ use std::time::Instant;
 use serde_json::{Map, Value, json};
 use simc::blocks::{BlockBehavior, BlockUse, Click, Env, pick};
 use simc::commands::CommandTreeView;
-use simc::data::{Aabb, Direction, EquipmentSlot, Item};
+use simc::data::{Aabb, BlockHit, Direction, EquipmentSlot, Item};
 use simc::entity::{Avatar, Pose};
-use simc::physics::{Clip, ClipFluid, ClipShape, CollisionContext, clip};
+use simc::physics::{Clip, ClipFluid, ClipShape, CollisionContext, clip, no_collision};
 use simc::prelude::*;
 use simc::proto::packets::play::clientbound::{SetTime, SystemChat};
 use simc::proto::packets::play::serverbound::Serverbound;
@@ -40,9 +40,10 @@ const SPAWN: Vec3 = Vec3::new(0.5, -60.0, 0.5);
 const LOWEST_Y: f64 = -80.0;
 /// The mode a player joins in.
 const GAME_MODE: GameMode = GameMode::Creative;
-const NOON: i64 = 6000;
 /// How far a player's view is followed to the block it is on.
 const TARGET_DISTANCE: f64 = 128.0;
+/// How far away the block can be that a player jumps to.
+const JUMP_DISTANCE: f64 = 256.0;
 /// A standing player's eyes above its feet.
 pub const EYE_HEIGHT: f64 = 1.62;
 
@@ -99,6 +100,8 @@ pub struct Player {
     pub view: Option<View>,
     /// The worktree whose blocks the client was sent.
     pub sent: Option<String>,
+    /// The time of day that the client was sent.
+    time: Option<i64>,
     pub commands: CommandTreeView,
     /// The packets about commands since the last tick.
     pub typed: Vec<Serverbound>,
@@ -119,12 +122,12 @@ impl Player {
             ui: Ui::new(),
             view: None,
             sent: None,
+            time: None,
             commands: CommandTreeView::new(),
             typed: Vec::new(),
             joined: Instant::now(),
         };
         player.join_world(&login, SPAWN, Rotation::ZERO)?;
-        player.link.conn.send(&SetTime::stopped(NOON))?;
         Ok(player)
     }
 
@@ -163,6 +166,14 @@ impl Player {
             content,
             overlay: false,
         })
+    }
+
+    /// Shows the client the time of day, if it shows another.
+    pub fn show_time(&mut self, time: i64) -> Result<(), ConnError> {
+        if self.time.replace(time) == Some(time) {
+            return Ok(());
+        }
+        self.link.conn.send(&SetTime::stopped(time))
     }
 
     /// Reads what the client sent. `bodies` are the boxes of all players, by entity id, which no
@@ -287,6 +298,40 @@ impl Player {
         rotation.pitch = to.pitch.unwrap_or(rotation.pitch);
         let [x, y, z] = to.eye;
         self.teleport(Vec3::new(x, feet(y), z), rotation)
+    }
+
+    /// Takes the player to the side it sees of the block it looks at: onto a floor, in front of a
+    /// wall, or under a ceiling.
+    pub fn jump(&mut self, world: &World) -> Result<(), ConnError> {
+        let Some(hit) = self.target(world, JUMP_DISTANCE) else {
+            return self.say(chat::failed("No block in sight"));
+        };
+        let Ok(view) = world.view(self.branch()) else {
+            return Ok(());
+        };
+        let beside = hit.pos.relative(hit.face);
+        let below = beside.relative(Direction::Down);
+        // The blocks to stand on or in, the best first.
+        let places = match hit.face {
+            Direction::Up => vec![hit.pos],
+            Direction::Down => vec![below],
+            _ => vec![beside, below],
+        };
+        let mut feet = places.into_iter().map(|pos| {
+            let shape = view.peek(pos).map(|block| block.state.collision_shape());
+            let top = shape.and_then(|shape| shape.bounds());
+            let top = top.map_or(0.0, |bounds| bounds.max().y);
+            let middle = |side: i32| f64::from(side) + 0.5;
+            Vec3::new(middle(pos.x), f64::from(pos.y) + top, middle(pos.z))
+        });
+        let fits = |feet: &Vec3| {
+            let body = Aabb::entity(*feet, 0.6, 1.8);
+            no_collision(&view, &body, &CollisionContext::default())
+        };
+        match feet.find(fits) {
+            Some(feet) => self.teleport(feet, self.rotation()),
+            None => self.say(chat::failed("No room there")),
+        }
     }
 
     fn reaches(&self, position: BlockPos) -> bool {
@@ -461,6 +506,20 @@ impl Player {
         self.finish_chores(world, now, encoder)
     }
 
+    /// The block the player looks at, up to `distance` away.
+    fn target(&self, world: &World, distance: f64) -> Option<BlockHit> {
+        let (eye, way) = (self.eye(), direction(self.rotation()));
+        let far = |from: f64, way: f64| from + way * distance;
+        let ray = Clip {
+            from: eye,
+            to: Vec3::new(far(eye.x, way.x), far(eye.y, way.y), far(eye.z, way.z)),
+            shape: ClipShape::Outline,
+            fluid: ClipFluid::None,
+            ctx: CollisionContext::default(),
+        };
+        clip(&world.view(self.branch()).ok()?, &ray)
+    }
+
     /// The player as the protocol lists it.
     pub fn seen(&self, world: &World) -> Value {
         let (eye, feet, rotation) = (self.eye(), self.position(), self.rotation());
@@ -471,17 +530,8 @@ impl Player {
             "pitch": rotation.pitch,
             "feet": [feet.x, feet.y, feet.z],
         });
-        let way = direction(rotation);
-        let far = |from: f64, way: f64| from + way * TARGET_DISTANCE;
-        let ray = Clip {
-            from: eye,
-            to: Vec3::new(far(eye.x, way.x), far(eye.y, way.y), far(eye.z, way.z)),
-            shape: ClipShape::Outline,
-            fluid: ClipFluid::None,
-            ctx: CollisionContext::default(),
-        };
-        if let Ok(view) = world.view(self.branch())
-            && let Some(hit) = clip(&view, &ray)
+        if let Some(hit) = self.target(world, TARGET_DISTANCE)
+            && let Ok(view) = world.view(self.branch())
             && let Some(block) = view.peek(hit.pos)
         {
             seen["target"] = json!({

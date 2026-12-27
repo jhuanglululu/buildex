@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use simc::commands::arguments::Coordinates;
 use simc::commands::arguments::{
-    block, block_pos, greedy_string, integer, suggest, suggest_into, vec3, word,
+    block, block_pos, greedy_string, integer, suggest, suggest_into, time, vec3, word,
 };
 use simc::commands::{
     ArgKey, CommandContext, CommandDispatcher, CommandError, Suggestions, SuggestionsBuilder,
@@ -82,9 +82,22 @@ pub enum Command {
     Fly(Vec3),
     /// Go from creative to spectator mode, or back.
     SwitchMode,
-    /// Open a scratch, or close it.
+    /// Go to the side of the block looked at that is seen.
+    Jump,
+    /// Open a scratch, or close it and take back what is in it.
     Scratch,
+    /// Close the scratch and keep what is in it.
+    ApplyScratch,
+    Time(Time),
     Memory,
+}
+
+/// Times are in ticks.
+#[derive(Clone, Copy)]
+pub enum Time {
+    Say,
+    Set(i32),
+    Add(i32),
 }
 
 #[derive(Clone)]
@@ -126,6 +139,14 @@ const DIRECTION: ArgKey<String> = ArgKey::new("direction");
 const NAME: ArgKey<String> = ArgKey::new("name");
 const REST: ArgKey<String> = ArgKey::new("rest");
 const PAGE: ArgKey<i32> = ArgKey::new("page");
+const TIME: ArgKey<i32> = ArgKey::new("time");
+/// The times with a name, as vanilla has them.
+const TIMES: [(&str, i32); 4] = [
+    ("day", 1000),
+    ("noon", 6000),
+    ("night", 13000),
+    ("midnight", 18000),
+];
 const DIRECTIONS: [&str; 6] = ["north", "east", "south", "west", "up", "down"];
 
 fn wrong<T>(message: String) -> Result<T, CommandError> {
@@ -316,11 +337,30 @@ pub fn dispatcher(registries: &Arc<Registries>) -> Dispatcher {
     // A client reads real selectors only with an operator's permission level, so `@s` is a word.
     let fly = (c.literal("tp").then(fly())).then(c.literal("@s").then(fly()));
     let mode = c.literal("gm").executes(|_| Ok(Command::SwitchMode));
+    let jump = c.literal("jump").executes(|_| Ok(Command::Jump));
     let memory = c.literal("memory").executes(|_| Ok(Command::Memory));
+    let ticks = |run: fn(i32) -> Time| {
+        c.argument(TIME, time(0))
+            .executes(move |context| Ok(Command::Time(run(context.get(TIME)))))
+    };
+    let mut set = c.literal("set").then(ticks(Time::Set));
+    for (name, at) in TIMES {
+        set = set.then(
+            c.literal(name)
+                .executes(move |_| Ok(Command::Time(Time::Set(at)))),
+        );
+    }
+    let time = c
+        .literal("time")
+        .executes(|_| Ok(Command::Time(Time::Say)))
+        .then(set)
+        .then(c.literal("add").then(ticks(Time::Add)));
 
     commands.register(fly);
     commands.register(mode);
+    commands.register(jump);
     commands.register(memory);
+    commands.register(time);
     commands.register(worktree);
     commands.register(region);
     commands.register(to);
@@ -365,19 +405,20 @@ fn edits(commands: &mut Dispatcher, registries: &Arc<Registries>) {
             found => Ok(found),
         },
     };
-    let stack = move |context: &Context| {
-        let direction = given_direction(context)?;
-        let count = context.try_get(COUNT).unwrap_or(1);
-        Ok(Command::Edit(Edit::Stack { count, direction }))
-    };
     let direction = || {
         c.argument(DIRECTION, word())
             .suggests(|_, builder| suggest(DIRECTIONS, builder))
     };
-    let count = c
-        .argument(COUNT, integer(1, 1000))
-        .executes(stack)
-        .then(direction().executes(stack));
+    let along = |name: &'static str, edit: fn(i32, Option<Direction>) -> Edit| {
+        let run = move |context: &Context| {
+            let direction = given_direction(context)?;
+            let count = context.try_get(COUNT).unwrap_or(1);
+            Ok(Command::Edit(edit(count, direction)))
+        };
+        let count = c.argument(COUNT, integer(1, 1000)).executes(run);
+        let count = count.then(direction().executes(run));
+        c.literal(name).executes(run).then(count)
+    };
     let flip = move |context: &Context| {
         let direction = given_direction(context)?;
         Ok(Command::Edit(Edit::Flip(direction)))
@@ -407,7 +448,11 @@ fn edits(commands: &mut Dispatcher, registries: &Arc<Registries>) {
         corner("/pos2", true),
         c.literal("/set").then(set),
         c.literal("/replace").then(replace),
-        c.literal("/stack").executes(stack).then(count),
+        along("/stack", |count, direction| Edit::Stack {
+            count,
+            direction,
+        }),
+        along("/move", |count, direction| Edit::Move { count, direction }),
         c.literal("/sel")
             .executes(|_| Ok(Command::Edit(Edit::Deselect)))
             .then(c.literal("cuboid").executes(select(false)))
@@ -421,7 +466,9 @@ fn edits(commands: &mut Dispatcher, registries: &Arc<Registries>) {
             .then(direction().executes(flip)),
         steps("/undo", Edit::Undo),
         steps("/redo", Edit::Redo),
-        c.literal("/scratch").executes(|_| Ok(Command::Scratch)),
+        c.literal("/scratch")
+            .executes(|_| Ok(Command::Scratch))
+            .then(c.literal("apply").executes(|_| Ok(Command::ApplyScratch))),
     ];
     let simple = [
         ("/copy", Edit::Copy),

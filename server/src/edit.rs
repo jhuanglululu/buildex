@@ -32,6 +32,11 @@ pub enum Command {
         count: i32,
         direction: Option<Direction>,
     },
+    /// Moves the selected blocks, and leaves air. The selection stays.
+    Move {
+        count: i32,
+        direction: Option<Direction>,
+    },
     Copy,
     Cut,
     Paste {
@@ -54,6 +59,7 @@ impl Command {
             Command::Set(_) => "//set",
             Command::Replace(..) => "//replace",
             Command::Stack { .. } => "//stack",
+            Command::Move { .. } => "//move",
             Command::Copy => "//copy",
             Command::Cut => "//cut",
             Command::Paste { .. } => "//paste",
@@ -264,6 +270,13 @@ impl Session {
                 }
                 self.write(patch, place)
             }
+            Command::Move { count, direction } => {
+                let bounds = self.selected()?;
+                let [dx, dy, dz] = step(direction.unwrap_or(from.facing));
+                let blocks = copy(&place, bounds, BlockPos::new(0, 0, 0))?;
+                let moved = blocks.offset(dx * count, dy * count, dz * count);
+                self.write(cleared(bounds).then(moved), place)
+            }
             Command::Copy => {
                 let copied = Clipboard::new(copy(&place, self.selected()?, from.at)?);
                 let count = copied.count;
@@ -273,12 +286,8 @@ impl Session {
             Command::Cut => {
                 let bounds = self.selected()?;
                 let copied = Clipboard::new(copy(&place, bounds, from.at)?);
-                let mut patch = Patch::new();
-                for position in bounds.positions() {
-                    patch.set(position, Block::AIR);
-                }
                 let count = copied.count;
-                self.write(patch, place)?;
+                self.write(cleared(bounds), place)?;
                 self.clipboard = Some(Arc::new(copied));
                 Ok(format!("Cut {}", blocks(count)))
             }
@@ -399,6 +408,11 @@ impl Session {
         self.edits.insert(branch.to_owned(), edits);
     }
 
+    /// Keeps the edits made since the scratch on the branch was opened, which can be undone still.
+    pub fn apply_scratch(&mut self, branch: &str) {
+        self.before_scratch.remove(branch);
+    }
+
     /// Forgets the edits of a worktree that is gone.
     pub fn branch_removed(&mut self, branch: &str) {
         self.edits.remove(branch);
@@ -429,6 +443,15 @@ fn copy(place: &Place, bounds: BlockBounds, origin: BlockPos) -> Result<Patch<Bl
         }
     }
     Ok(patch.offset(-origin.x, -origin.y, -origin.z))
+}
+
+/// A box of air.
+fn cleared(bounds: BlockBounds) -> Patch<Block> {
+    let mut patch = Patch::new();
+    for position in bounds.positions() {
+        patch.set(position, Block::AIR);
+    }
+    patch
 }
 
 fn volume(bounds: BlockBounds) -> u64 {

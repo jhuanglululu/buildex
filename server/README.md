@@ -38,12 +38,16 @@ loses at most that much.
 | Wooden axe, `//sel cuboid` or `expand` | Select a box. In `cuboid`, the default, a left click sets pos1 and a right click pos2. In `expand`, a left click starts a box and right clicks make it larger. `//sel` alone selects nothing. |
 | `//pos1`, `//pos2` `[x y z]` | The same as a left and a right click, where you stand by default. |
 | `//set BLOCK`, `//replace FROM TO`, `//stack [COUNT] [DIRECTION]` | |
+| `//move [COUNT] [DIRECTION]` | Move the blocks in the box, by default one block along where you look, and leave air. The selection stays where it is. |
 | `//copy`, `//cut`, `//paste [-a]` | Around where you stand. `-a` pastes no air. |
 | `//rotate 90`, `//flip [DIRECTION]` | Turn the clipboard clockwise, or mirror it, by default along where you look. Stairs, doors, signs and the like turn too. |
 | `//preview` | Show the clipboard where `//paste` would put it, wherever you go, or stop that. |
 | `//undo [COUNT]`, `//redo [COUNT]` | Your own edits on the branch you see, also after you left and came back. They are not in Buildex's log. |
-| `//scratch` | Start marking things: the second time, every block that any player changed on this branch in between is put back. |
+| `//scratch` | Start marking things: the second time, every block that any player changed on this branch in between is put back. Every command here works in it. |
+| `//scratch apply` | Close the scratch and keep its blocks on this branch. `//undo` still takes back the commands in it one by one. |
 | `/tp X Y Z`, `/tp @s X Y Z` | Go there, without a line in the chat. `/tp ^ ^ ^20` is 20 blocks ahead, and you keep your speed. |
+| `/jump` | Go to the side you see of the block you look at, up to 256 blocks away: onto a floor, in front of a wall, under a ceiling. |
+| `/time`, `/time set TIME`, `/time add TIME` | The time of day, for everybody: `day`, `noon`, `night`, `midnight`, or a number of ticks. It stands still, at noon in a new world. |
 | `/gm` | Switch between creative and spectator mode, which flies through blocks. The other players, captures and `buildex players` don't see a spectator. |
 | `/memory` | How much memory the server and its largest parts use. |
 

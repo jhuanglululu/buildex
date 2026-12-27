@@ -69,6 +69,13 @@ struct State {
     /// The branches with an open scratch.
     #[serde(default)]
     scratches: Vec<String>,
+    #[serde(default = "noon")]
+    time: i64,
+}
+
+/// The time in a new world.
+fn noon() -> i64 {
+    6000
 }
 
 /// Everything of one moment, to write on another thread.
@@ -153,6 +160,7 @@ pub fn copy(world: &World, regions: &Regions, rules: &AllRules) -> Copy {
             regions: regions.clone(),
             rules: rules.clone(),
             scratches: world.scratches.keys().cloned().collect(),
+            time: world.time,
         },
     }
 }
@@ -201,6 +209,7 @@ impl Saves {
                 worktrees: BTreeMap::new(),
                 removed: Vec::new(),
                 scratches: BTreeMap::new(),
+                time: noon(),
                 last_checkpoint: 0,
             };
             return Ok((world, Regions::default(), AllRules::new()));
@@ -266,6 +275,7 @@ impl Saves {
             worktrees,
             removed: Vec::new(),
             scratches,
+            time: state.time,
             last_checkpoint: state.last_checkpoint,
             registries,
         };

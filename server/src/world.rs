@@ -41,6 +41,8 @@ pub struct World {
     pub removed: Vec<(String, Worktree)>,
     /// The scratches that are open, by branch.
     pub scratches: BTreeMap<String, Scratch>,
+    /// The time of day that every player sees, in ticks. It stands still.
+    pub time: i64,
     /// The number of the last checkpoint made. They are shared by all branches.
     pub last_checkpoint: u64,
 }
@@ -849,7 +851,8 @@ impl World {
                 "scratch_open",
                 format!(
                     "Worktree \"{name}\" has scratch blocks that a player put there to take back; \
-                     merge after somebody viewing it in the game ran //scratch."
+                     merge after somebody viewing it in the game ran //scratch, or //scratch apply \
+                     to keep them."
                 ),
             ));
         }
