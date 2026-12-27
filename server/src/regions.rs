@@ -313,6 +313,11 @@ fn expiry(ttl: Option<i64>, problem: impl Fn(String) -> Error) -> Result<Option<
 }
 
 impl Regions {
+    /// The regions that somebody made, by name.
+    pub fn stored(&self) -> impl Iterator<Item = &Region> {
+        self.stored.values()
+    }
+
     /// Every region of the world by name, the last changes among them.
     pub fn list(&self, world: &World) -> Vec<Region> {
         let mut regions: Vec<Region> = self.stored.values().cloned().collect();

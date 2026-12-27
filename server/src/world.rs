@@ -351,6 +351,18 @@ impl World {
         Ok(view.with(&self.worktree(branch)?.layer))
     }
 
+    /// The chunks that something was built in on `branch`, sorted. In a world that this server
+    /// made, those around the origin are among them.
+    pub fn built(&self, branch: &str) -> Result<Vec<ChunkPos>> {
+        let mut chunks: Vec<ChunkPos> = self.main.held().chunk_positions().collect();
+        if branch != MAIN {
+            chunks.extend(self.worktree(branch)?.layer.chunk_positions());
+        }
+        chunks.sort_unstable();
+        chunks.dedup();
+        Ok(chunks)
+    }
+
     pub fn worktree(&self, name: &str) -> Result<&Worktree> {
         self.worktrees
             .get(name)

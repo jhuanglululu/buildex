@@ -20,6 +20,7 @@ use crate::data::{Data, invalid};
 use crate::error::{Error, Result, count, existing};
 use crate::facts::{CATALOG, light};
 use crate::flat::Kind;
+use crate::publish::publish;
 use crate::regions::{
     Annotation, Annotations, Draft, Regions, Source, Target, check_name, check_tag,
 };
@@ -116,6 +117,7 @@ impl Request {
                 | "catalog"
                 | "get_sections"
                 | "capture"
+                | "publish"
                 | "log"
                 | "diff"
                 | "worktree_list"
@@ -634,6 +636,7 @@ pub fn answer(site: &mut Site, players: &mut dyn Players, request: Request) -> R
         }
         "get_sections" => return sections(world, params),
         "capture" => return capture(site, players, params),
+        "publish" => return publish(site, string(params, "branch")?),
         "log" => {
             let page = Page::of(params)?;
             let history = world.history(string(params, "branch")?)?;
@@ -1130,7 +1133,8 @@ fn collect(
         .collect())
 }
 
-fn frame(hash: &str, bytes: &[u8]) -> Vec<u8> {
+/// A hash and the bytes it is of, as clients get them.
+pub fn frame(hash: &str, bytes: &[u8]) -> Vec<u8> {
     [hash.as_bytes(), bytes].concat()
 }
 

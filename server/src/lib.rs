@@ -18,6 +18,7 @@ pub mod lights;
 pub mod memory;
 pub mod player;
 pub mod protocol;
+pub mod publish;
 pub mod regions;
 pub mod saving;
 pub mod section;

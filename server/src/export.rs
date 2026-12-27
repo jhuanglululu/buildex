@@ -14,7 +14,7 @@ use buildex_server::error::existing;
 use buildex_server::saving::{Saves, worlds};
 use buildex_server::world::{MAIN, WORLD};
 use simc::anvil::{self, AnvilBlockOut, SavedBlockEntity};
-use simc::data::{ChunkPos, Ident};
+use simc::data::Ident;
 use simc::proto::RegistriesBuilder;
 use simc::world::{ChunkStore, ClientBlock};
 
@@ -51,12 +51,8 @@ fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
     let (world, ..) = Saves::open(&data, &name)?.load(registries.clone())?;
     let view = world.view(&branch).map_err(|error| error.message)?;
     // `export` makes a region of the chunks of it that follow each other.
-    let mut chunks: Vec<ChunkPos> = world.main.held().chunk_positions().collect();
-    if let Some(worktree) = world.worktrees.get(&branch) {
-        chunks.extend(worktree.layer.chunk_positions());
-    }
+    let mut chunks = world.built(&branch).map_err(|error| error.message)?;
     chunks.sort_by_key(|chunk| (chunk.x >> 5, chunk.z >> 5, chunk.x, chunk.z));
-    chunks.dedup();
     for region in anvil::export(&view, world.main.height(), chunks, saved) {
         anvil::write(&output, &region?)?;
     }

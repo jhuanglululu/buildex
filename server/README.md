@@ -114,6 +114,13 @@ minute, if they changed, it also has the sizes of the parts: the blocks and the 
 each worktree, scratches, and what players can undo. In other worlds than `world` a name starts with
 the world's: `sky/main`. The file of the run before is `memory.old.csv`.
 
+## Publish
+
+`buildex publish OUTPUT [--worktree NAME]` writes a map for another simc server while this one runs:
+`OUTPUT/world.simc` has the blocks in the format of `simc::save`, by name, so a server with another
+block type loads it, and `OUTPUT/regions.json` the regions. It has the same chunks as an export.
+[The skill](../skill/buildex/reference/game-server.md) has the code that loads both.
+
 ## Export
 
 ```sh

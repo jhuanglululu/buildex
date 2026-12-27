@@ -32,7 +32,7 @@ use crate::regions::{Regions, Rules};
 use crate::world::{NOON, Scratch, WORLD, Way, Worktree, World, check_world_name, height};
 
 /// zstd's level, which `simc::save` advises for a server that runs.
-const COMPRESSION: i32 = 3;
+pub const COMPRESSION: i32 = 3;
 const MAIN_FILE: &str = "main";
 const STATE_FILE: &str = "state.json";
 const WORLDS_FOLDER: &str = "worlds";
