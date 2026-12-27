@@ -65,6 +65,19 @@ final class CaptureStore {
     return file
   }
 
+  // The section of an entry with its custom states as what they look like, and the hash of that,
+  // which is the entry's own without any. The same file can look otherwise in another capture.
+  private func looking(_ hash: String, in manifest: CaptureManifest, path: String) throws
+    -> (file: SectionFile, hash: String)
+  {
+    var file = try section(hash, manifest: path)
+    guard let looks = manifest.looks, file.states.contains(where: { looks[$0] != nil }) else {
+      return (file, hash)
+    }
+    file.states = file.states.map { looks[$0] ?? $0 }
+    return (file, SectionFile.hash(try file.encoded()))
+  }
+
   /// The capture of a manifest as a record, lit by the light engine, without what `cut` leaves
   /// out. `path` names the manifest in errors.
   func record(
@@ -97,15 +110,14 @@ final class CaptureStore {
       throw Failure(reason: "The box of the manifest \(path) is outside its sections.")
     }
 
-    let files = try manifest.sections.map { try section($0.hash, manifest: path) }
-    let domain = try adopt(manifest, files: files)
+    let files = try manifest.sections.map { try looking($0.hash, in: manifest, path: path) }
+    let domain = try adopt(manifest, files: files.map(\.file))
     let uncaptured = uncapturedSection()
     var grid = [(BlockSection, BiomeSection, TileSet?)](repeating: uncaptured, count: dims.x * dims.y * dims.z)
-    for (offset, entry) in manifest.sections.enumerated() {
+    for (offset, section) in files.enumerated() {
       let p: SIMD3<Int> = at[offset] &- low
       let index: Int = (p.y * dims.z + p.z) * dims.x + p.x
-      grid[index] = try convert(
-        files[offset], hash: entry.hash, into: domain)
+      grid[index] = try convert(section.file, hash: section.hash, into: domain)
     }
     let input = LightInput(
       origin: origin, dims: dims, blocks: grid.map { $0.0 }, states: domain.states)
@@ -142,8 +154,10 @@ final class CaptureStore {
   // The domain the manifest's states and biomes go into: the shared one, unless a state's
   // render properties there differ from the manifest's.
   private func adopt(_ manifest: CaptureManifest, files: [SectionFile]) throws -> PaletteDomain {
-    let listed = manifest.states.keys.sorted()
-    let properties = listed.map { manifest.states[$0]!.light }
+    let looking = manifest.states.map { (manifest.looks?[$0.key] ?? $0.key, $0.value) }
+    let states = Dictionary(looking, uniquingKeysWith: { first, _ in first })
+    let listed = states.keys.sorted()
+    let properties = listed.map { states[$0]!.light }
     var named = Set<String>()
     var biomes: [String] = []
     var seenBiomes = Set<String>()

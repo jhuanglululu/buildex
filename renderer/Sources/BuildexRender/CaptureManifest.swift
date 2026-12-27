@@ -80,13 +80,16 @@ public struct CaptureManifest: Codable, Equatable {
   public var minecraftVersion: String
   public var sections: [Section]
   public var states: [String: StateProperties]
+  /// The vanilla state that each state of a custom block looks like, and is drawn as; nil when no
+  /// section has one.
+  public var looks: [String: String]?
   /// The hash of the entities' JSON array in the store; nil when there are none.
   public var entities: String?
 
   public init(
     name: String?, world: String, branch: String, box: [Int], capturedAt: String,
     minecraftVersion: String, sections: [Section], states: [String: StateProperties],
-    entities: String? = nil
+    looks: [String: String]? = nil, entities: String? = nil
   ) {
     self.name = name
     self.world = world
@@ -96,11 +99,12 @@ public struct CaptureManifest: Codable, Equatable {
     self.minecraftVersion = minecraftVersion
     self.sections = sections
     self.states = states
+    self.looks = looks
     self.entities = entities
   }
 
   enum CodingKeys: String, CodingKey {
-    case name, world, branch, box, sections, states, entities
+    case name, world, branch, box, sections, states, looks, entities
     case capturedAt = "captured_at"
     case minecraftVersion = "minecraft_version"
   }
