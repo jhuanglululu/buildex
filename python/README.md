@@ -40,6 +40,7 @@ buildex check before                                   # floating blocks, leaks,
 buildex walk before --from gate --to 124 70 -40        # can a player get there
 buildex schematic save gate.schem --box 120 64 -30 126 70 -30
 buildex schematic place gate.schem --origin 200 64 -30
+buildex publish maps/arena                             # a map for a game server on simc; simc server only
 buildex players                                        # eye positions and the block looked at
 buildex region put courtyard --box 100 64 -50 140 64 -10
 buildex capture yard --region courtyard                # --region NAME wherever --box goes

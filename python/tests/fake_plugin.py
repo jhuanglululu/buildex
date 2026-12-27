@@ -103,6 +103,8 @@ class FakePlugin:
         self.entities = []
         self.corrupt_next_capture = False
         self._captures = 0
+        # What `publish` sends as world.simc; None is a server without it, as the Paper plugin.
+        self.map = None
         # Named regions: name -> region record as the protocol gives it.
         self.regions = {}
         self._server = serve(self._handle, "127.0.0.1", 0, max_size=None)
@@ -222,6 +224,16 @@ class FakePlugin:
             frames[0] = frames[0][:-1] + bytes([frames[0][-1] ^ 1])
         result["sent"] = len(frames)
         return result, frames
+
+    def _publish(self, params):
+        if self.map is None:
+            raise _Refused("unknown_op", 'Unknown op "publish"; update the older side.')
+        self._check_branch(params["branch"])
+        regions = [{key: region[key] for key in ("name", "box", "tags", "color", "description")}
+                   for _, region in sorted(self.regions.items())]
+        hash = hashlib.sha256(self.map).digest()[:16].hex()
+        return ({"world": self.world_name, "branch": params["branch"], "regions": regions,
+                 "chunks": 2, "sent": 1}, [hash.encode() + self.map])
 
     def _commit(self, params):
         self._check_branch(params["branch"])

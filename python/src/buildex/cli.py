@@ -318,6 +318,16 @@ def _parser():
     place.add_argument("--skip-air", action="store_true", help="leave the file's air cells out")
     _worktree(place)
 
+    publish = commands.add_parser(
+        "publish", help="write a branch as a map for a game server on simc",
+        usage="buildex publish OUTPUT [--worktree NAME]",
+        description="Write a branch as a map that a game server on simc loads: OUTPUT/world.simc "
+                    "with the blocks of every chunk that something was built in, and "
+                    "OUTPUT/regions.json with the world's regions. OUTPUT is made if needed, and "
+                    "the files of an earlier publish are replaced. Only the simc server has it.")
+    publish.add_argument("output", metavar="OUTPUT", help="the folder to write")
+    _worktree(publish)
+
     commands.add_parser(
         "players", help="list the players in the world",
         description="List the players in the world with their eye position, yaw and pitch, "
@@ -687,6 +697,9 @@ def main(argv=None):
                 return _schematic.info(options.file)
             return _schematic.place(options.file, tuple(options.origin), options.worktree,
                                     options.skip_air)
+        if options.command == "publish":
+            from ._publish import publish
+            return publish(options.output, options.worktree)
         if options.command == "picture":
             return _picture(parser, options)
         if options.command == "slice":

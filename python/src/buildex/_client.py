@@ -170,6 +170,20 @@ class Client:
                 yield hash, data
         return result, frames()
 
+    def publish(self, branch):
+        """The branch as a map: returns ({world, branch, regions, chunks}, the bytes of its
+        world.simc), checked against their hash."""
+        result = self.request("publish", {"branch": branch})
+        if result.get("sent") != 1:
+            raise BuildexError(f"The plugin's publish reply has sent={result.get('sent')!r}; "
+                               f"expected 1")
+        frame = self._binary("publish")
+        hash, data = frame[:32].decode("ascii", "replace"), bytes(frame[32:])
+        if _section.section_hash(data) != hash:
+            raise BuildexError(f"The map's frame names hash {hash}, but its bytes hash to "
+                               f"{_section.section_hash(data)}; nothing was written")
+        return result, data
+
     def commit(self, branch, kind, label, origin, states, cells, reads, data=None, request_id=None):
         """Commit staged cells as one checkpoint and return it, or None when no cell changed
         (the plugin then makes no checkpoint).
