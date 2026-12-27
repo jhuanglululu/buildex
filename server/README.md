@@ -103,6 +103,9 @@ another worktree, or of one that `//undo` took back before and blocks changed si
 and the chat has a button to write it anyway (`/axiom apply`). Blocks placed one by one aren't compared,
 nor are edits in another world.
 
+Axiom sees a [custom block](#custom-blocks) as what it looks like, so it copies only the look. A custom
+block stays when an edit writes its look over it, and the undo above brings it back.
+
 Biomes, entities, blueprints and annotations on the server, and ticking blocks aren't there. Its game
 modes are creative and spectator mode.
 

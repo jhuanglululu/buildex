@@ -138,8 +138,9 @@ fn place(
         let except: HashSet<&BlockPos> = except.iter().collect();
         let (mut random, mut ticks) = (OsRng, Vec::new());
         let env = &mut Env::new(&mut random, &mut ticks);
-        let may_change = |position, _: &Block| {
-            !written.contains(&position)
+        let may_change = |position, block: &Block| {
+            block.custom.is_none()
+                && !written.contains(&position)
                 && !except.contains(&position)
                 && !force::is_loose(&setting.rules, &view, position)
         };
@@ -176,7 +177,9 @@ fn as_patch(drawn: &Drawn, view: &Worlds) -> (Patch<Block>, Option<String>) {
                     continue;
                 }
                 let before = reader.peek(section.at.block(index));
-                let data = kind.zip(given.get(&index));
+                let keeps =
+                    before.is_some_and(|block| block.custom.is_some() && block.state == *state);
+                let data = kind.zip(given.get(&index)).filter(|_| !keeps);
                 let block = match data {
                     Some((kind, nbt)) => {
                         let data = Data::from_client(kind, (*nbt).clone());
