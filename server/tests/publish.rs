@@ -11,6 +11,7 @@ use buildex_server::protocol::{
 };
 use buildex_server::regions::{Annotations, Target};
 use buildex_server::saving::Saves;
+use buildex_server::world::WORLD;
 use serde_json::{Value, json};
 use simc::data::Properties;
 use simc::nbt::Compound;
@@ -154,7 +155,7 @@ fn load<B: SavedBlock + Clone + Eq + std::hash::Hash>(
 fn another_block_type_loads_what_the_branch_shows() {
     let folder = Folder::new();
     let (registries, _) = RegistriesBuilder::vanilla().build();
-    let saves = Saves::open(&folder.0).unwrap();
+    let saves = Saves::open(&folder.0, WORLD).unwrap();
     let (world, regions, _) = saves.load(registries).unwrap();
     let mut site = Site {
         world,
@@ -213,7 +214,7 @@ fn another_block_type_loads_what_the_branch_shows() {
 fn only_the_regions_that_somebody_made_are_published() {
     let folder = Folder::new();
     let (registries, _) = RegistriesBuilder::vanilla().build();
-    let saves = Saves::open(&folder.0).unwrap();
+    let saves = Saves::open(&folder.0, WORLD).unwrap();
     let (world, regions, _) = saves.load(registries).unwrap();
     let mut site = Site {
         world,

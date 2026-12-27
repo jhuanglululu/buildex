@@ -17,7 +17,7 @@ use crate::protocol::{Answer, Reply, Site, frame, new_id};
 use crate::regions::Region;
 use crate::saving::COMPRESSION;
 use crate::section::hash;
-use crate::world::{WORLD, Worlds};
+use crate::world::Worlds;
 
 /// What a branch shows, as a store to take a snapshot of.
 struct Shown<'a> {
@@ -57,7 +57,7 @@ pub fn publish(site: &Site, branch: &str) -> Result<Reply> {
     let chunks = world.built(branch)?;
     let regions: Vec<Value> = site.regions.stored().map(region_json).collect();
     let result = json!({
-        "world": WORLD,
+        "world": world.name,
         "branch": branch,
         "regions": regions,
         "chunks": chunks.len(),
