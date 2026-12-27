@@ -12,7 +12,8 @@ SIDES = {"north": (0, 0, -1), "east": (1, 0, 0), "south": (0, 0, 1), "west": (-1
 
 class Loaded:
     """cells[x, y, z] indexes states; cells[0, 0, 0] is the block at `low`. States are listed
-    once each, with their ids without the namespace in `names` and their properties in `props`."""
+    once each, with their ids without the minecraft: namespace in `names` and their properties in
+    `props`. `looks` has what each looks like: the state itself, but for custom blocks."""
 
     def __init__(self, name):
         import numpy as np
@@ -40,6 +41,8 @@ class Loaded:
             found = files[hash]
             self.cells[inside] = found[cut] if found.ndim else found
         self.states = list(numbers)
+        looks = self.manifest.get("looks", {})
+        self.looks = [looks.get(state, state) for state in self.states]
         parsed = [_parse(state) for state in self.states]
         self.names = [name for name, _ in parsed]
         self.props = [props for _, props in parsed]
@@ -58,11 +61,12 @@ class Loaded:
 
     @cached_property
     def tags(self):
-        """The tags of each state's block, without the namespace."""
+        """The tags of the block that each state looks like, without the namespace: what the
+        blocks beside it go by."""
         known = {entry["id"].removeprefix("minecraft:"):
                  {tag.removeprefix("minecraft:") for tag in entry["tags"]}
                  for entry in self.catalog["blocks"]}
-        return [known.get(name, set()) for name in self.names]
+        return [known.get(_parse(look)[0], set()) for look in self.looks]
 
     def where(self, test):
         """The cells whose state passes test(name, props, tags), as an array of booleans."""
@@ -73,6 +77,12 @@ class Loaded:
     def at(self, cell):
         """The world position of a cell of the array."""
         return tuple(int(n) + low for n, low in zip(cell, self.low))
+
+
+def is_custom(name):
+    """Whether a name of `Loaded.names` is a custom block, which reacts to nothing: it doesn't fall,
+    break or open."""
+    return ":" in name
 
 
 def beside(mask, side, outside):

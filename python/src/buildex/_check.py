@@ -3,9 +3,9 @@ rules read tags and shapes from the server's catalog, and nothing is changed."""
 from collections import Counter
 
 from . import _core, _update, directions
-from ._loaded import SIDES, Loaded, beside
+from ._loaded import SIDES, Loaded, beside, is_custom
 from ._worktree import _count
-from .blocks import Block
+from .blocks import Block, _namespaced
 from .errors import BuildexError
 
 AIR = {"air", "cave_air", "void_air"}
@@ -109,7 +109,7 @@ def leak(loaded):
         source = loaded.where(lambda name, props, tags: name == fluid and level(props) == 0)
         spreads = loaded.where(lambda name, props, tags: name == fluid
                                and (level(props) < reach or level(props) >= 8))
-        open_ = loaded.where(lambda name, props, tags: name not in wetted and
+        open_ = loaded.where(lambda name, props, tags: name not in wetted and not is_custom(name) and
                              (name in AIR or "washed_away_by_fluids" in tags))
         wet = loaded.where(lambda name, props, tags: name in wetted)
         down = beside(open_, "down", False)
@@ -125,7 +125,8 @@ def leak(loaded):
 
 def falling(loaded):
     """Sand, gravel, concrete powder and anvils with nothing below."""
-    falls = loaded.where(lambda name, props, tags: bool(tags & {"sand", "concrete_powders", "anvil"})
+    falls = loaded.where(lambda name, props, tags: not is_custom(name) and
+                         bool(tags & {"sand", "concrete_powders", "anvil"})
                          or name in ("gravel", "suspicious_gravel", "dragon_egg"))
     return _lines(loaded, falls & beside(_yielding(loaded), "down", False), "would fall")
 
@@ -164,6 +165,8 @@ def half(loaded):
     """Doors, beds and tall plants without their other part."""
     lines = []
     for number, (name, props) in enumerate(zip(loaded.names, loaded.props)):
+        if is_custom(name):
+            continue
         if props.get("half") in ("lower", "upper"):
             other, missing = (("up", "upper half") if props["half"] == "lower"
                               else ("down", "lower half"))
@@ -191,7 +194,7 @@ def unconnected(loaded):
     _update.reset()
     _core._reads.clear()
     try:
-        kinds = np.array([_update._family("minecraft:" + name) in families for name in loaded.names])
+        kinds = np.array([_update._family(_namespaced(name)) in families for name in loaded.names])
         lines = []
         for cell in _cells(kinds[loaded.cells]):
             if any(n in (0, size - 1) for n, size in zip(cell, loaded.cells.shape)):
@@ -199,7 +202,7 @@ def unconnected(loaded):
             for step in ((0, 0, 0), *SIDES.values()):
                 near = tuple(a + b for a, b in zip(cell, step))
                 if near not in _core._reads:
-                    _core._reads[near] = (loaded.states[loaded.cells[near]], None)
+                    _core._reads[near] = (loaded.looks[loaded.cells[near]], None)
             block = Block.parse(loaded.states[loaded.cells[cell]], validate=False)
             fitting = _update._own(_update._family(block.id), block, cell)
             if str(fitting) != str(block):
@@ -235,8 +238,8 @@ _BELOW = {"hanging_roots", "spore_blossom"}
 
 def _need(name, props, tags):
     """(side, tag of the blocks that will do or None for any, names that will do too), or None."""
-    if props.get("half") == "upper":
-        return None         # the half rule looks after it
+    if is_custom(name) or props.get("half") == "upper":
+        return None         # the half rule looks after an upper half
     ground = ("supports_crops" if name in _CROPS else
               "supports_dry_vegetation" if name in _DRY else
               "supports_azalea" if name == "flowering_azalea" else

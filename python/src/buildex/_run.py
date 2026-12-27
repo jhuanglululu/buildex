@@ -100,7 +100,9 @@ def _merge_face_colors(version):
     except BuildexError:
         faces = None
     for id, entry in _core.catalog["blocks"].items() if faces else ():
-        found = faces.get(id)
+        # A custom block has the faces of what it looks like.
+        look = entry.get("looks_like", {}).get(entry["default_state"], id)
+        found = faces.get(look.split("[", 1)[0])
         if isinstance(found, dict) and found:
             entry["faces"] = found
 

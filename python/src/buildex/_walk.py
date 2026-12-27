@@ -3,7 +3,7 @@ import heapq
 import math
 
 from . import _views
-from ._loaded import Loaded
+from ._loaded import Loaded, is_custom
 from .errors import BuildexError
 
 EYES = 1.62
@@ -119,7 +119,7 @@ class _Ground:
         self.trapdoor = [False] * len(self.shapes)
         self.climbable = ["climbable" in tags for tags in loaded.tags]
         for number, (name, tags) in enumerate(zip(loaded.names, loaded.tags)):
-            opens = not name.startswith("iron_")
+            opens = not name.startswith("iron_") and not is_custom(name)
             if opens and ("doors" in tags or "fence_gates" in tags):
                 self.shapes[number] = []
             self.trapdoor[number] = opens and "trapdoors" in tags

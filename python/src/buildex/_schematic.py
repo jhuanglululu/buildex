@@ -52,8 +52,9 @@ def save(file, box, branch, overwrite, region=None):
                 cell = ((y & 15) * 16 + (z & 15)) * 16 + (x & 15)
                 state = section.state(cell)
                 data = section.block_entities.get(cell)
-                if isinstance(data, dict):
-                    # The raw section data: the client tag and the written fields.
+                if isinstance(data, dict) and state.startswith("minecraft:"):
+                    # The raw section data: the client tag and the written fields. That of a custom
+                    # block is only of its look.
                     entities[len(states)] = schematics.nbt_from_section(_block_id(state), data)
                 states.append(state)
     version = schematics.DATA_VERSIONS.get(hello.get("minecraft_version"),

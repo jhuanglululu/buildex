@@ -225,6 +225,8 @@ def _signed16(n):
 # Block entities ----------------------------------------------------------------------------
 
 def _kind(block_id):
+    if not block_id.startswith("minecraft:"):
+        return None
     if block_id.endswith("_banner"):
         return "banner"
     if block_id in _HEAD_IDS:

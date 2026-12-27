@@ -3,7 +3,7 @@ from collections import deque
 from contextlib import contextmanager
 
 from . import _core
-from .blocks import Block, _parse_state
+from .blocks import Block, _is_custom, _parse_state
 from .errors import BuildexError
 
 _STEP = {"north": (0, 0, -1), "east": (1, 0, 0), "south": (0, 0, 1), "west": (-1, 0, 0),
@@ -128,6 +128,10 @@ def _family(id):
     family = _families.get(id, 0)
     if family != 0:
         return family
+    if _is_custom(id):
+        # It doesn't react to the blocks beside it.
+        _families[id] = None
+        return None
     tags = set(_tags(id))
     entry = _entry(id) or {}
     properties = entry.get("properties", {})
@@ -231,7 +235,8 @@ def _block(entry):
 
 
 def _at(pos, direction):
-    return _block(_state(_step(pos, direction)))
+    """The block beside a position, as what it looks like: that is what others connect to."""
+    return _block(_state(_step(pos, direction)))._look
 
 
 def _with(block, **props):

@@ -38,14 +38,23 @@ _AIR = {"minecraft:air", "minecraft:cave_air", "minecraft:void_air"}
 
 
 def _namespaced(name, what="block id"):
+    """The name with its namespace. Only blocks can have another than minecraft: a server's custom
+    blocks."""
     if not isinstance(name, str) or not name:
         raise BlockError(f"{what} must be a non-empty string")
     if ":" in name:
         namespace, _, rest = name.partition(":")
-        if namespace != "minecraft" or not rest:
+        if not namespace or not rest:
+            raise BlockError(f"{what} must be namespace:name: {name}")
+        if namespace != "minecraft" and what != "block id":
             raise BlockError(f"Only minecraft: {what}s are supported: {name}")
         return name
     return "minecraft:" + name
+
+
+def _is_custom(id):
+    """Whether a block id is one of a server's custom blocks, which look like a vanilla one."""
+    return not id.startswith("minecraft:")
 
 
 def _canonical_props(entry, props):
@@ -113,7 +122,8 @@ class Block(str):
         else:
             values = {k: _value_text(v) for k, v in props.items()}
         target = cls
-        if cls is Block:
+        # A custom block has no data, whatever its name ends with.
+        if cls is Block and not _is_custom(id):
             if id.endswith("_banner"):
                 target = Banner
             elif id in _HEAD_IDS:
@@ -176,6 +186,33 @@ class Block(str):
     def is_air(self):
         return self._id in _AIR
 
+    @property
+    def _look(self):
+        """The vanilla block that a custom block looks like to players and in pictures. Any other
+        block is its own look."""
+        if not _is_custom(self._id):
+            return self
+        looks = (_core.catalog["blocks"].get(self._id) or {}).get("looks_like")
+        if looks is None:
+            raise BlockError(f"What {self._id} looks like is known only in a script that "
+                             f"`buildex run` runs")
+        return Block.parse(looks[str(self)], validate=False)
+
+    def _looking(self, turned):
+        """The state of this custom block that looks as turned(look). Of several it is the one with
+        the most properties as here, and without one the block stays as it is."""
+        if not self._props:
+            return self
+        look = self._look
+        wanted = turned(look)
+        if wanted == look:
+            return self
+        looks = _core.catalog["blocks"][self._id]["looks_like"]
+        fitting = [Block.parse(state, validate=False) for state, other in sorted(looks.items())
+                   if Block.parse(other, validate=False) == wanted]
+        return max(fitting, default=self, key=lambda block: sum(
+            block._props[name] == value for name, value in self._props.items()))
+
     def is_(self, id):
         return self._id == _namespaced(id)
 
@@ -209,6 +246,8 @@ class Block(str):
     def rotated(self, turns):
         """Rotate directional properties by 90-degree clockwise steps around the vertical axis."""
         turns = _core.check_int(turns, "turns") % 4
+        if _is_custom(self._id):
+            return self._looking(lambda look: look.rotated(turns)) if turns else self
         props = dict(self._props)
         for _ in range(turns):
             props = _rotate_once(props)
@@ -218,6 +257,8 @@ class Block(str):
         """Mirror directional properties across the plane perpendicular to axis ("x" or "z")."""
         if axis not in ("x", "z"):
             raise ValueError("axis must be 'x' or 'z'")
+        if _is_custom(self._id):
+            return self._looking(lambda look: look.mirrored(axis))
         props = dict(self._props)
         if "facing" in props:
             props["facing"] = _MIRROR_FACING[axis].get(props["facing"], props["facing"])

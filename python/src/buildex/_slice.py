@@ -61,8 +61,9 @@ def _marks(names):
     for name in names:
         if name in marks:
             continue
-        words = name.split("_")
-        wanted = [word[0] for word in words] + [word[0].upper() for word in words] + list(name)
+        own = name.split(":")[-1]
+        words = [word for word in own.split("_") if word]
+        wanted = [word[0] for word in words] + [word[0].upper() for word in words] + list(own)
         mark = next((c for c in [*wanted, *SPARE] if c not in used and c != "_"), "?")
         marks[name] = mark
         used.add(mark)
