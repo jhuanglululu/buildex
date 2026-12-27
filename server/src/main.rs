@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use buildex_server::commands::dispatcher;
 use buildex_server::game::{Game, Guests};
+use buildex_server::lights::Lights;
 use buildex_server::memory::{Counting, Records};
 use buildex_server::player::Setting;
 use buildex_server::protocol::Site;
@@ -18,6 +19,7 @@ use buildex_server::saving::{Saves, Writer};
 use buildex_server::socket::listen;
 use simc::blocks::BlockBehavior;
 use simc::data::BiomeId;
+use simc::light::LightEngine;
 use simc::proto::{Dimension, JoinConfig, LoginSettings, RegistriesBuilder};
 use simc::safety::{Limit, Over, Rate, Safety};
 use simc::sync::ChunkEncoder;
@@ -100,8 +102,11 @@ fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
         annotations: Annotations::default(),
     };
     let dimension = Dimension::overworld();
+    let engine = LightEngine::new(&dimension, &registries)?;
+    let lit = ChunkEncoder::lit(&dimension, &registries, BiomeId::PLAINS, engine)?;
     let setting = Setting {
         encoder: ChunkEncoder::new(&dimension, &registries, BiomeId::PLAINS)?,
+        lights: Lights::new(lit),
         rules: BlockBehavior::new(&registries, &tags)?,
         login: LoginSettings::default(),
         broken: Vec::new(),

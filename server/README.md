@@ -61,6 +61,9 @@ box.
 A block without support stays when something beside it changes, whoever placed it, until somebody
 breaks it. One that loses its support breaks as in vanilla, but not with `//freeze`.
 
+Light is vanilla's: a room without a lamp is dark, and so is the night. Each worktree has its own.
+Pictures are lit by `buildex picture --time` instead. Large edits are written and lit on all cores.
+
 What `//scratch` puts back can be brought back with `//undo`, by who cleared it. Blocks that an agent
 wrote over since stay. An open scratch survives a restart, and a worktree with scratch blocks can't
 be merged.

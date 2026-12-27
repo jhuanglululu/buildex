@@ -13,6 +13,7 @@ pub mod force;
 pub mod game;
 pub mod ghost;
 pub mod history;
+pub mod lights;
 pub mod memory;
 pub mod player;
 pub mod protocol;

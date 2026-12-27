@@ -18,10 +18,11 @@ path = "src/export.rs"
 [workspace]
 
 [dependencies]
-simc = { path = "../../simc/crates/simc", features = ["anvil", "blocks", "commands", "entity", "save", "survival", "tokio", "ui"] }
+simc = { path = "../../simc/crates/simc", features = ["anvil", "blocks", "commands", "entity", "light", "save", "survival", "tokio", "ui"] }
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 humantime = "2"
 libc = "0.2"
+rayon = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order", "raw_value"] }
 sha2 = "0.11"

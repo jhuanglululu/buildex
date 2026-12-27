@@ -11,9 +11,9 @@ use simc::data::{Aabb, EntityId};
 use simc::entity::{EntityIds, EntityTracker, show_avatars};
 use simc::prelude::*;
 use simc::proto::{DUPLICATE_LOGIN, GameProfile, NetworkTags, Text};
-use simc::sync::{ChunkChange, change_packets};
+use simc::sync::{ChunkChange, LightChanges, change_packets_from};
 use simc::tokio::Logins;
-use simc::world::{BlockBounds, ChangeLog, ChunkStore, Patch};
+use simc::world::{BlockBounds, ChangeLog, ChunkStore, TrackedLayer};
 
 use crate::block::Block;
 use crate::chat;
@@ -28,13 +28,15 @@ use crate::protocol::{Blocked, Players, Reply, Request, Site, Teleport, answer};
 use crate::regions::{Draft, Region, Source, Target};
 use crate::saving::{AllRules, Writer};
 use crate::socket::Call;
-use crate::world::{Scratch, WORLD, World, Worlds};
+use crate::world::{MAIN, Scratch, WORLD, World, Worlds};
 
 const TICK: Duration = Duration::from_millis(50);
 /// How often what is drawn is brought to the regions there are and to where the players are.
 const DRAWN_EVERY: u64 = 5;
 /// How often the sizes of the parts are written down, in ticks.
 const SIZED_EVERY: u64 = 1200;
+/// How often the light of chunks that nobody sees is let go, in ticks.
+const UNLOADED_EVERY: u64 = 200;
 
 pub struct Game {
     pub site: Site,
@@ -329,6 +331,9 @@ impl Game {
         self.crowd.each(|_, player| player.show_time(time));
         let records = self.records.clone();
         records.during("send blocks", "", || self.send_blocks());
+        if ticks.is_multiple_of(UNLOADED_EVERY) {
+            self.unload_light();
+        }
         records.during("//preview", "", || self.show_pastes());
         let selected = self.selections();
         if ticks.is_multiple_of(DRAWN_EVERY) || selected != self.selected {
@@ -455,23 +460,45 @@ impl Game {
         });
     }
 
-    /// Sends every player the blocks that changed in what it sees: `main`, and the worktree it views as
-    /// a layer over it.
+    /// Sends every player the blocks that changed in what it sees, and their light: `main`, and the
+    /// worktree it views as a layer over it.
     fn send_blocks(&mut self) {
         let world = &mut self.site.world;
         let main_log = world.main.take_changes();
-        let logs: BTreeMap<String, ChangeLog> = (world.worktrees.iter_mut())
+        let mut logs: BTreeMap<String, ChangeLog> = (world.worktrees.iter_mut())
             .map(|(name, worktree)| (name.clone(), worktree.layer.take_changes()))
             .collect();
         let removed = take(&mut world.removed);
         let world = &*world;
-        let encoder = &self.setting.encoder;
+        let (lights, records) = (&mut self.setting.lights, &self.records);
+        for (name, _) in &removed {
+            lights.forget(name);
+        }
+        // What changed in each branch that somebody sees, and where its light did.
+        let mut changed: HashMap<String, (ChangeLog, LightChanges)> = HashMap::new();
+        for branch in lights.branches().cloned().collect::<Vec<_>>() {
+            let mut layers = Worlds::new(Block::AIR, simc::data::BiomeId::PLAINS)
+                .with_log(&world.main, main_log.clone());
+            if let Some(worktree) = world.worktrees.get(&branch) {
+                let log = logs.remove(&branch).unwrap_or_default();
+                layers = layers.with_log(&worktree.layer, log);
+            }
+            let changes = layers.take_changes();
+            let light = records.during("light", &branch, || {
+                lights.relight(world, &branch, &changes)
+            });
+            changed.insert(branch, (changes, light));
+        }
         // The players of a branch share its packets.
-        let mut shared: HashMap<Option<String>, Vec<ChunkChange>> = HashMap::new();
+        let mut shared: HashMap<String, Vec<ChunkChange>> = HashMap::new();
         let now = Instant::now();
         self.crowd.each(|_, player| {
             let next = player.view.as_ref().map(|view| view.worktree.clone());
             let before = std::mem::replace(&mut player.sent, next.clone());
+            let branch = next.as_deref().unwrap_or(MAIN);
+            let Ok(view) = world.view(branch) else {
+                return Ok(());
+            };
             // What this player alone sees change: a layer that was added or taken away.
             let mut own = ChangeLog::new();
             if before != next {
@@ -488,25 +515,46 @@ impl Game {
                     .flatten()
                     .for_each(|name| own.append(cells(name)));
             }
-
-            let mut layers = Worlds::new(Block::AIR, simc::data::BiomeId::PLAINS)
-                .with_log(&world.main, main_log.clone());
-            if let Some(name) = &next
-                && let Some(worktree) = world.worktrees.get(name)
-            {
-                layers = layers.with_log(&worktree.layer, logs[name].clone());
+            let change = || changed.get(branch).cloned().unwrap_or_default();
+            if before == next {
+                let changes = shared.entry(branch.to_owned()).or_insert_with(|| {
+                    let (changes, light) = change();
+                    change_packets_from(&view, lights.encoder(branch), changes, light)
+                });
+                return player.update(&view, changes, lights.encoder(branch), now);
             }
-            if own.is_empty() {
-                let changes = shared
-                    .entry(next)
-                    .or_insert_with(|| change_packets(&mut layers, encoder));
-                return player.update(&layers, changes, encoder, now);
-            }
-            let none = Patch::new();
-            let mut layers = layers.with_log(&none, own);
-            let changes = change_packets(&mut layers, encoder);
-            player.update(&layers, &changes, encoder, now)
+            let from = before.as_deref().unwrap_or(MAIN);
+            let link = &player.link;
+            let sent = link
+                .view
+                .chunks()
+                .filter(|chunk| !link.pacer.is_pending(*chunk));
+            let mut entered = records.during("light", branch, || {
+                lights.enter(world, (from, branch), &own, sent)
+            });
+            let (changes, light) = change();
+            entered.chunks.extend(light.chunks);
+            own.append(changes);
+            let encoder = lights.encoder(branch);
+            let changes = change_packets_from(&view, encoder, own, entered);
+            player.update(&view, &changes, encoder, now)
         });
+        let players = &self.crowd.players;
+        let is_seen = |branch: &str| {
+            let mut players = players.values();
+            players.any(|player| player.sent.as_deref() == Some(branch))
+        };
+        lights.retain(is_seen);
+    }
+
+    fn unload_light(&mut self) {
+        let lights = &mut self.setting.lights;
+        for branch in lights.branches().cloned().collect::<Vec<_>>() {
+            let players = self.crowd.players.values();
+            let here = players.filter(|player| player.sent.as_deref().unwrap_or(MAIN) == branch);
+            let views = here.map(|player| &player.link.view);
+            lights.unload_outside(&branch, views);
+        }
     }
 
     fn draw(&mut self) {

@@ -31,6 +31,7 @@ use crate::chat;
 use crate::data::Stack;
 use crate::edit::{From, Place, Session};
 use crate::force;
+use crate::lights::{Encoder, Lights};
 use crate::protocol::Teleport;
 use crate::section::appearance;
 use crate::world::{MAIN, Main, World, Worlds};
@@ -54,7 +55,10 @@ pub struct Setting {
     pub dimension: Dimension,
     pub login: LoginSettings,
     pub rules: BlockBehavior,
+    /// For blocks alone.
     pub encoder: ChunkEncoder,
+    /// For chunks.
+    pub lights: Lights,
     /// What blocks that broke by themselves in this tick show to everyone near them.
     pub broken: Vec<ShownPacket>,
 }
@@ -539,7 +543,7 @@ impl Player {
         &mut self,
         world: &Worlds,
         changes: &[ChunkChange],
-        encoder: &ChunkEncoder,
+        encoder: &Encoder,
         now: Instant,
     ) -> Result<(), ConnError> {
         (self.inventory).equip(&mut self.avatar.entity.client.equipment);
