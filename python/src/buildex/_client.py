@@ -24,7 +24,7 @@ class Client:
     """One connection to the plugin. `hello` must be the first request."""
 
     MAX_SECTIONS_PER_REQUEST = 4096
-    REGIONS_PER_PAGE = 500
+    ITEMS_PER_PAGE = 500
 
     def __init__(self, url=DEFAULT_URL, token=None, open_timeout=10):
         self.url = url
@@ -287,15 +287,16 @@ class Client:
     def region_list(self, tags=None):
         """Every region, or those with any of the tags, by name: [{name, box, tags, color,
         description, expires?, script?, branch?}]."""
+        return self._every_item("region_list", {"tags": list(tags)} if tags else {})
+
+    def _every_item(self, op, params):
+        """The items of every page of a list."""
         items = []
         while True:
-            params = {"page": len(items) // self.REGIONS_PER_PAGE + 1,
-                      "limit": self.REGIONS_PER_PAGE}
-            if tags:
-                params["tags"] = list(tags)
-            result = self.request("region_list", params)
+            page = {"page": len(items) // self.ITEMS_PER_PAGE + 1, "limit": self.ITEMS_PER_PAGE}
+            result = self.request(op, {**page, **params})
             items += result["items"]
-            if len(result["items"]) < self.REGIONS_PER_PAGE:
+            if len(result["items"]) < self.ITEMS_PER_PAGE:
                 return items
 
     def region_remove(self, names=None, tags=None, all=False):
@@ -330,7 +331,7 @@ class Client:
         return self.request("annotation_put", params)["annotation"]
 
     def annotation_list(self):
-        return self.request("annotation_list")["items"]
+        return self._every_item("annotation_list", {})
 
     def annotation_remove(self, id):
         return self.request("annotation_remove", {"id": id})
