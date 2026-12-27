@@ -19,8 +19,8 @@ from .errors import FileError, LimitError
 MAX_BLOCKS = 2_000_000
 MAX_INFLATED = 256 * 1024 * 1024
 # Minecraft's data version per release, written as the file's DataVersion.
-DATA_VERSIONS = {"26.3": 5023}
-DEFAULT_DATA_VERSION = DATA_VERSIONS["26.3"]
+DATA_VERSIONS = {"26.3": 5023, "26.4": 5136, "26.4.1": 5141}
+DEFAULT_DATA_VERSION = DATA_VERSIONS["26.4.1"]
 # Minecraft 1.21.5, the first release that saves text components as NBT; files from before it
 # hold sign text as JSON strings.
 _NBT_TEXT_DATA_VERSION = 4325

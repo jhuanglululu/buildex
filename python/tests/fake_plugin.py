@@ -154,7 +154,7 @@ class FakePlugin:
         if params.get("world") != self.world_name:
             raise _Refused("world_not_found",
                            f"No world is named {params.get('world')!r}; worlds: {self.world_name}.")
-        return {"plugin_version": "0.0.0-test", "minecraft_version": "26.3",
+        return {"plugin_version": "0.0.0-test", "minecraft_version": "26.4.1",
                 "world": {"name": self.world_name, "min_y": self.min_y, "max_y": self.max_y},
                 "worlds": [self.world_name], "limits": {}}, []
 
@@ -202,7 +202,7 @@ class FakePlugin:
         self._captures += 1
         result = {
             "world": self.world_name, "branch": params["branch"], "box": params["box"],
-            "captured_at": f"2026-11-16T07:{self._captures:02d}:00Z", "minecraft_version": "26.3",
+            "captured_at": f"2026-11-16T07:{self._captures:02d}:00Z", "minecraft_version": "26.4.1",
             "sections": sections,
             "states": {state: {"shade_brightness": 1.0, "collision_full": state != AIR,
                                "solid_render": state != AIR, "light_dampening": 0 if state == AIR else 15,

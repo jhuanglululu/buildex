@@ -32,14 +32,14 @@ sys.exit(int(os.environ.get("STAND_IN_STATUS", "0")))
 
 @pytest.fixture
 def renderer(plugin, home, tmp_path, monkeypatch):
-    """A capture named `before`, complete 26.3 assets, and the stand-in renderer; returns the
+    """A capture named `before`, complete 26.4.1 assets, and the stand-in renderer; returns the
     file its argument lists are logged to and the assets folder."""
     assert main(["capture", "before", *BOX]) == 0
-    assets = home / "Library" / "Application Support" / "buildex" / "assets" / "26.3"
+    assets = home / "Library" / "Application Support" / "buildex" / "assets" / "26.4.1"
     (assets / "assets").mkdir(parents=True)
     (assets / "assets" / "pack.png").write_bytes(b"png")
     (assets / "manifest.json").write_text(json.dumps(
-        {"version": "26.3", "sha256": "0" * 64, "files": 1, "extraction_version": 11}))
+        {"version": "26.4.1", "sha256": "0" * 64, "files": 1, "extraction_version": 11}))
     script = tmp_path / "stand-in"
     script.write_text(STAND_IN)
     script.chmod(0o755)

@@ -47,7 +47,7 @@ def check_version(version):
     file, and is used in paths, so anything that could leave the assets folder is refused."""
     if not isinstance(version, str) or not _VERSION.fullmatch(version) or ".." in version:
         raise BuildexError(f"Minecraft version {version!r} is not usable as a folder name; "
-                           f"expected something like 26.3")
+                           f"expected something like 26.4.1")
     return version
 
 

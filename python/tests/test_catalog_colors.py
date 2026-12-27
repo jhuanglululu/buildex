@@ -16,9 +16,9 @@ def _face(color, variation=0.1):
 
 
 def test_run_merges_face_colors_for_the_server_version(plugin, run, home, capsys):
-    folder = home / "Library" / "Application Support" / "buildex" / "assets" / "26.3"
+    folder = home / "Library" / "Application Support" / "buildex" / "assets" / "26.4.1"
     folder.mkdir(parents=True)
-    (folder / "face-colors.json").write_text(json.dumps({"version": 1, "minecraft_version": "26.3", "blocks": {
+    (folder / "face-colors.json").write_text(json.dumps({"version": 1, "minecraft_version": "26.4.1", "blocks": {
         "minecraft:stone": {"all": _face([0, 0, 0])},
         "minecraft:glass": {"all": _face([220, 235, 240])},
         # Planks are brown on every side; the oak fence only on its sides, pure red on top here.
@@ -41,6 +41,6 @@ def test_run_merges_face_colors_for_the_server_version(plugin, run, home, capsys
 def test_without_face_colors_the_error_says_how_to_make_them(plugin, run, home, capsys):
     assert run(QUERY, *ORIGIN) == 1
     err = capsys.readouterr().err
-    assert ("BuildexError: Color search is not available: there are no face colors for Minecraft 26.3"
+    assert ("BuildexError: Color search is not available: there are no face colors for Minecraft 26.4.1"
             in err)
     assert "Run `buildex assets extract` with the renderer built" in err
