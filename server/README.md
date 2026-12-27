@@ -1,6 +1,6 @@
 # Buildex server
 
-A Minecraft 26.3 server made only for Buildex, on [simc](../../simc). It speaks the same protocol as
+A Minecraft 26.4.1 server made only for Buildex, on [simc](../../simc). It speaks the same protocol as
 the Paper plugin, so the `buildex` CLI works with it unchanged. It is an experiment beside the
 plugin: one flat world up to vanilla's world border, creative and spectator mode, nothing that moves
 or grows by itself.

@@ -43,7 +43,12 @@ pub fn encode(section: &Section<Cell<Block>>, registries: &Registries) -> Vec<u8
     let biome_names: Vec<String> = (biomes.palette().iter())
         .map(|cell| biome_name(cell.unwrap_or(BiomeId::PLAINS), registries))
         .collect();
-    let biome_slots: Vec<usize> = biomes.slots().collect();
+    // The format has one biome for each 4x4x4 blocks: that of their lowest corner.
+    let every: Vec<usize> = biomes.slots().collect();
+    let corners = (0..64).map(|quart| (quart >> 4, quart >> 2 & 3, quart & 3));
+    let biome_slots: Vec<usize> = corners
+        .map(|(y, z, x)| every[(y * 4) << 8 | (z * 4) << 4 | (x * 4)])
+        .collect();
     names(&mut bytes, &biome_slots, |slot| biome_names[slot].clone());
 
     let shown: Vec<Option<Value>> = palette

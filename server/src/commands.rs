@@ -340,7 +340,7 @@ pub fn dispatcher(registries: &Arc<Registries>) -> Dispatcher {
     let jump = c.literal("jump").executes(|_| Ok(Command::Jump));
     let memory = c.literal("memory").executes(|_| Ok(Command::Memory));
     let ticks = |run: fn(i32) -> Time| {
-        c.argument(TIME, time(0))
+        c.argument(TIME, time(0, i32::MAX))
             .executes(move |context| Ok(Command::Time(run(context.get(TIME)))))
     };
     let mut set = c.literal("set").then(ticks(Time::Set));

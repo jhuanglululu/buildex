@@ -508,8 +508,9 @@ impl Player {
         };
         let body = &self.avatar.entity.body;
         let players = SoundSource::Players;
-        let sound = entity_sound(body, equipped.sound, players, 1.0, 1.0, &mut OsRng);
-        (self.avatar.entity).send_shown(Shown::to_all([sound]), &mut self.link.conn)
+        let sound =
+            (equipped.sound).map(|sound| entity_sound(body, sound, players, 1.0, 1.0, &mut OsRng));
+        (self.avatar.entity).send_shown(Shown::to_all(sound), &mut self.link.conn)
     }
 
     /// Shows the client again what is where it clicked.
