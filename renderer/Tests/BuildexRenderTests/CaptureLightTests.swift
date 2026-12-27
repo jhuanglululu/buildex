@@ -54,4 +54,51 @@ final class CaptureLightTests: XCTestCase {
     XCTAssertEqual(block(2, 2, 5), 12)
     XCTAssertEqual(block(5, 4, 3), 9)
   }
+
+  // Two captures list the same section file, in which a custom block is the lamp of one and the
+  // stone of the other. Each is drawn and lit as its own manifest says.
+  func testACustomBlockIsWhatItsCaptureSaysItLooksLike() throws {
+    let folder = FileManager.default.temporaryDirectory
+      .appendingPathComponent("buildex-looks-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    var cells = [UInt16](repeating: 0, count: 4096)
+    cells[2 << 8 | 2 << 4 | 2] = 1
+    let file = SectionFile(
+      states: ["minecraft:air", "rpg:lamp"], cells: cells, biomes: ["minecraft:plains"],
+      quarts: nil, blockEntities: [:])
+    let hash = try DevelopmentScenes.store(try file.encoded(), in: folder)
+    let store = CaptureStore(directory: folder)
+    func record(_ look: String, emission: Int) throws -> SnapshotRecord {
+      func state(solid: Bool, emission: Int) -> String {
+        """
+        {"shade_brightness": 1, "collision_full": \(solid), "solid_render": \(solid), \
+        "light_dampening": \(solid ? 15 : 0), "light_emission": \(emission), \
+        "emissive_rendering": false, "dynamic_shape": false}
+        """
+      }
+      let manifest = """
+        {"world": "world", "branch": "main", "box": [0, 0, 0, 15, 15, 15],
+         "captured_at": "2026-01-01T00:00:00Z", "minecraft_version": "26.4.1",
+         "sections": [{"at": [0, 0, 0], "hash": "\(hash)"}],
+         "states": {"minecraft:air": \(state(solid: false, emission: 0)),
+                    "rpg:lamp": \(state(solid: true, emission: emission))},
+         "looks": {"rpg:lamp": "\(look)"}}
+        """
+      let url = folder.appendingPathComponent("lamp.json")
+      try Data(manifest.utf8).write(to: url)
+      return try store.record(try CaptureManifest.read(url), name: "lamp", path: url.path)
+    }
+    let lamp = try record("minecraft:glowstone", emission: 15)
+    let stone = try record("minecraft:stone", emission: 0)
+
+    func name(_ record: SnapshotRecord) -> String {
+      record.domain.states[Int(record.state(2, 2, 2))].name
+    }
+    XCTAssertEqual(name(lamp), "minecraft:glowstone")
+    XCTAssertEqual(lamp.light(2, 2, 5) & 15, 12)
+    XCTAssertEqual(name(stone), "minecraft:stone")
+    XCTAssertEqual(stone.light(2, 2, 5) & 15, 0)
+    // Meshes are shared between sections of the same hash.
+    XCTAssertNotEqual(lamp.sections[0].blocks.hash, stone.sections[0].blocks.hash)
+  }
 }
