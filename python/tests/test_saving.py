@@ -2,6 +2,8 @@
 fake plugin."""
 import pytest
 
+from buildex.cli import main
+
 ORIGIN = ["--origin", "100", "64", "-20"]
 
 TOWER = """
@@ -33,7 +35,7 @@ def edits(plugin):
 def test_a_run_commits_and_then_replaces_the_scripts_regions(plugin, run, capsys):
     plugin.regions["old"] = region("old", script="build.py")
     # The script's own region from its last run may be saved again.
-    plugin.regions["shed"] = region("shed", script="build.py", branch="roof")
+    plugin.regions["shed"] = region("shed", script="build.py")
     assert run(TOWER, *ORIGIN) == 0
     assert edits(plugin) == ["commit", "region_save_script"]
     assert plugin.ops("region_save_script") == [
@@ -119,6 +121,50 @@ def test_a_name_of_another_owner_stops_the_run_before_the_commit(plugin, run, ca
     assert run(TOWER, *ORIGIN) == 1
     assert f"RegionError: The region 'tower' belongs to {owner}" in capsys.readouterr().err
     assert edits(plugin) == []
+
+
+SPOT = """
+    import sys
+    from buildex import Box, save_region
+    x = int(sys.argv[1])
+    save_region(Box(x, 0, 0, x, 0, 0), "gate")
+"""
+
+
+def test_a_run_on_a_worktree_leaves_the_regions_of_main(plugin, run, capsys):
+    plugin.worktrees = {"other", "third"}
+    assert run(SPOT, "--origin", "0", "64", "0", "--preview", "--", "5") == 0
+    assert run(SPOT, "--origin", "0", "64", "0", "--preview", "--worktree", "other", "--", "9") == 0
+
+    def captured(*argv):
+        assert main(["capture", "spot", *argv]) == 0
+        return plugin.ops("capture")[-1]["box"][0]
+    assert captured("--region", "gate") == 5
+    assert captured("--region", "gate", "--worktree", "other") == 9
+    assert captured("--region", "gate", "--worktree", "third") == 5
+    assert captured("--region", "gate+other") == 9
+
+    assert main(["worktree", "remove", "other"]) == 0
+    assert captured("--region", "gate") == 5
+    capsys.readouterr()
+    assert main(["capture", "spot", "--region", "gate+other"]) == 1
+    assert "Known regions: gate." in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("taken, refused", [
+    (region("tower", tags=["from_player"]), True),
+    (region("tower", script="castle.py"), True),
+    (region("tower+other", script="castle.py", branch="other"), True),
+    (region("tower", script="build.py"), False),
+    (region("tower+third", script="castle.py", branch="third"), False),
+])
+def test_which_names_are_free_on_a_worktree(plugin, run, capsys, taken, refused):
+    plugin.worktrees = {"other", "third"}
+    plugin.regions[taken["name"]] = taken
+    assert run(TOWER, *ORIGIN, "--preview", "--worktree", "other") == int(refused)
+    assert ("The region 'tower' belongs to" in capsys.readouterr().err) == refused
+    assert plugin.regions[taken["name"]] == taken
+    assert ("shed+other" in plugin.regions) != refused
 
 
 @pytest.mark.parametrize("call, error", [

@@ -240,6 +240,36 @@ def test_capture_region_resolves_and_unknown_names_the_known_ones(plugin, capsys
     assert [op for op, _ in plugin.requests] == ["hello", "region_list"]
 
 
+@pytest.mark.parametrize("argv, box", [
+    (["roof", "main", "--region", "gate"], [9, 0, 0, 9, 0, 0]),
+    (["wall", "roof", "--region", "gate"], [5, 0, 0, 5, 0, 0]),
+    (["wall", "roof", "--region", "gate+roof"], [9, 0, 0, 9, 0, 0]),
+])
+def test_yield_takes_the_region_of_the_worktree_that_gives_way(plugin, argv, box):
+    plugin.regions["gate"] = {"name": "gate", "box": [5, 0, 0, 5, 0, 0]}
+    plugin.regions["gate+roof"] = {"name": "gate+roof", "box": [9, 0, 0, 9, 0, 0]}
+    plugin.script("worktree_yield", {"dropped": 0})
+    assert main(["worktree", "yield", *argv]) == 0
+    assert plugin.ops("worktree_yield")[0]["box"] == box
+
+
+def test_a_run_sees_the_regions_of_its_branch(plugin, run, capsys):
+    plugin.worktrees = {"other"}
+    for name, x in (("gate", 5), ("gate+other", 9), ("gate+third", 7), ("hall+other", 1),
+                    ("yard", 2)):
+        plugin.regions[name] = {"name": name, "box": [x, 0, 0, x, 0, 0], "tags": ["spot"]}
+    source = """
+        from buildex import regions
+        print([(r.name, r.box.min[0]) for r in regions.list("spot")])
+        print(regions.get("gate").min[0], regions.get("gate+third").min[0])
+    """
+    origin = ["--origin", "0", "0", "0"]
+    assert run(source, *origin) == 0
+    assert _out(capsys)[:2] == ["[('gate', 5), ('yard', 2)]", "5 7"]
+    assert run(source, *origin, "--worktree", "other") == 0
+    assert _out(capsys)[:2] == ["[('gate', 9), ('hall', 1), ('yard', 2)]", "9 7"]
+
+
 def test_regions_in_a_run_are_in_the_script_frame(plugin, run, capsys):
     plugin.regions["yard"] = {"name": "yard", "box": [110, 64, -10, 120, 70, 0],
                               "tags": ["garden", "from_player"], "color": "lime",

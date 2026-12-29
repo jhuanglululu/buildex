@@ -47,6 +47,10 @@ come along, so you can copy in one world and paste in another. Players see only 
 world, in the tab list too. `buildex players`, `tell` and captures are about the world that `connect`
 picked.
 
+A region that a script saves on a worktree is one of that worktree: `gate` saved on `other` is
+`gate+other` in lists, commands and what is drawn, beside the `gate` of `main`. It goes away with the
+worktree. A merge doesn't move it: run the script on `main` after, `--preview` is enough.
+
 `world` is saved in the data folder itself, and the others in `worlds/NAME` in it. To remove one, stop
 the server and delete its folder.
 
@@ -158,7 +162,8 @@ the world's: `sky/main`. The file of the run before is `memory.old.csv`.
 
 `buildex publish OUTPUT [--worktree NAME]` writes a map for another simc server while this one runs:
 `OUTPUT/world.simc` has the blocks in the format of `simc::save`, by name, so a server with another
-block type loads it, and `OUTPUT/regions.json` the regions. It has the same chunks as an export.
+block type loads it, and `OUTPUT/regions.json` the regions that the branch shows: a worktree's own go
+by their plain names there, in place of others of the same name. It has the same chunks as an export.
 [The skill](../skill/buildex/reference/game-server.md) has the code that loads both.
 
 ## Export

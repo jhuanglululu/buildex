@@ -49,7 +49,7 @@ A map can hold the game's own blocks where they belong, instead of code that put
 }
 ```
 
-It lists every region of the world by name, whoever made it and on whichever branch, but no `last_change`. Look places up by a tag of your own, so a new spawn needs no new code.
+It lists the regions as the published branch shows them, whoever made them, but no `last_change`. For a worktree that is what scripts saved on it, by plain name (`gate`, not `gate+other`), and every region of `main` whose name it does not have itself. Nothing of other worktrees is in it, so after a merge run the scripts that save regions on `main` (`--preview` is enough) before you publish `main`. Look places up by a tag of your own, so a new spawn needs no new code.
 
 The game server only reads this folder: the next `publish` replaces both files. Save what players do somewhere else.
 

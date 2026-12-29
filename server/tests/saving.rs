@@ -6,9 +6,10 @@ use buildex_server::block::Block;
 use buildex_server::flat::Kind;
 use buildex_server::memory::Records;
 use buildex_server::protocol::Site;
-use buildex_server::regions::Regions;
+use buildex_server::regions::{Regions, Target};
 use buildex_server::saving::{AllRules, Writer, load_all};
 use buildex_server::world::{MAIN, WORLD, World};
+use serde_json::{Value, json};
 use simc::data::{BlockPos, BlockState};
 use simc::proto::RegistriesBuilder;
 use simc::world::{Layer, Patch};
@@ -70,4 +71,46 @@ fn worlds_come_back_from_folders_of_their_own() {
             ),
         ]
     );
+}
+
+#[test]
+fn a_region_that_an_earlier_version_saved_on_a_worktree_gets_its_full_name() {
+    let folder =
+        Folder(std::env::temp_dir().join(format!("buildex-regions-{}", std::process::id())));
+    let data = &folder.0;
+    let (registries, _) = RegistriesBuilder::vanilla().build();
+    let site = Site {
+        world: World::new(WORLD, Kind::Flat, registries.clone()),
+        regions: Regions::default(),
+        annotations: Default::default(),
+    };
+    let rules = AllRules::new();
+    let writer = Writer::new(data.clone(), Vec::new(), Records::create(data).unwrap());
+    writer.finish([(&site, &rules)].into_iter()).unwrap();
+
+    let region = |name: &str, source: Value| {
+        json!({
+            "name": name, "bounds": [0, 0, 0, 1, 1, 1], "tags": [], "color": null,
+            "description": "", "expires": null, "source": source,
+        })
+    };
+    let script = |branch: &str| json!({"Script": {"script": "a.py", "branch": branch}});
+    let saves = std::fs::read_dir(data.join("saves")).unwrap();
+    let mut states = saves.map(|save| save.unwrap().path().join("state.json"));
+    let path = states.find(|path| path.exists()).unwrap();
+    let mut state: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    state["regions"] = json!({"stored": {
+        "gate": region("gate", script("other")),
+        "spawn": region("spawn", script("main")),
+        "well": region("well", json!("Player")),
+    }});
+    std::fs::write(&path, state.to_string()).unwrap();
+
+    let (loaded, _) = load_all(data, &registries).unwrap();
+    let (world, regions, _) = &loaded[0];
+    let listed = regions.list(world);
+    let names: Vec<&str> = listed.iter().map(|region| region.name.as_str()).collect();
+    assert_eq!(names, ["gate+other", "spawn", "well"]);
+    let gate = Target::Name("gate+other".into());
+    assert_eq!(regions.find(world, &[gate]).unwrap().len(), 1);
 }

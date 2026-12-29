@@ -55,7 +55,9 @@ pub fn publish(site: &Site, branch: &str) -> Result<Reply> {
         height: world.main.height(),
     };
     let chunks = world.built(branch)?;
-    let regions: Vec<Value> = site.regions.stored().map(region_json).collect();
+    let regions: Vec<Value> = (site.regions.shown_on(branch).into_iter())
+        .map(|(name, region)| region_json(name, region))
+        .collect();
     let result = json!({
         "world": world.name,
         "branch": branch,
@@ -79,10 +81,10 @@ pub fn publish(site: &Site, branch: &str) -> Result<Reply> {
     })))
 }
 
-/// Without what only Buildex uses, such as when it expires.
-fn region_json(region: &Region) -> Value {
+/// Under its plain name, and without what only Buildex uses, such as when it expires.
+fn region_json(name: &str, region: &Region) -> Value {
     json!({
-        "name": region.name,
+        "name": name,
         "box": region.bounds,
         "tags": region.all_tags(),
         "color": region.shown_color(),

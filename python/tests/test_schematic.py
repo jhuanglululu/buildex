@@ -170,3 +170,11 @@ def test_save_reads_the_box_and_refuses_an_existing_file(plugin, tmp_path, capsy
     assert main(["schematic", "save", "gate.schem", *box]) == 1
     assert "--overwrite" in capsys.readouterr().err
     assert main(["schematic", "save", "gate.schem", *box, "--overwrite"]) == 0
+
+
+def test_save_takes_the_region_as_the_worktree_shows_it(plugin):
+    plugin.worktrees = {"other"}
+    plugin.regions["gate"] = {"name": "gate", "box": [5, 0, 0, 5, 0, 0]}
+    plugin.regions["gate+other"] = {"name": "gate+other", "box": [20, 0, 0, 20, 0, 0]}
+    assert main(["schematic", "save", "gate.schem", "--region", "gate", "--worktree", "other"]) == 0
+    assert plugin.ops("get_sections") == [{"branch": "other", "at": [[1, 0, 0]]}]

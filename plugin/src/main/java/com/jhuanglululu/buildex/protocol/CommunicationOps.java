@@ -200,7 +200,7 @@ final class CommunicationOps {
                 "params." + (names ? "names" : "tags") + " must be a list of at least one string."
             );
         }
-        if (values.size() > Regions.MAX_PER_WORLD) {
+        if (values.size() > Regions.MAX_PER_BRANCH) {
             throw new ProtocolError(
                 "limit_exceeded",
                 "params."
@@ -208,7 +208,7 @@ final class CommunicationOps {
                     + " has "
                     + values.size()
                     + " entries; give at most "
-                    + Regions.MAX_PER_WORLD
+                    + Regions.MAX_PER_BRANCH
                     + "."
             );
         }

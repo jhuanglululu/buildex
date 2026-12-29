@@ -9,7 +9,8 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * A named box of a world. {@code box} is {@code [x1, y1, z1, x2, y2, z2]}, lower corner first.
+ * A named box of a world. {@code name} is unique in it: of what a script saved on a worktree it is
+ * {@code <name>+<worktree>}. {@code box} is {@code [x1, y1, z1, x2, y2, z2]}, lower corner first.
  * {@code tags} are the manual ones only; {@code color} is null when none was given;
  * {@code expires} is null for a permanent region; {@code source} is null for a region saved
  * before protocol 2. {@code script} and {@code branch} are set on script regions, {@code branch}

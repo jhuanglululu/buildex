@@ -788,9 +788,9 @@ class ProtocolServerTest {
         );
         assertEquals(List.of("attic", "house", "mine", "theirs"), regions("{}"));
 
-        // On another branch the script takes over a name and leaves its others.
+        // On a worktree the script saves its own region of the name and leaves the one of main.
         assertEquals(
-            json("{\"saved\":[\"house\"],\"removed\":[]}"),
+            json("{\"saved\":[\"house+wall\"],\"removed\":[]}"),
             done(
                 "region_save_script",
                 "{\"script\":\"My House.py\",\"branch\":\"wall\",\"regions\":[{\"name\":\"house\","
@@ -798,16 +798,19 @@ class ProtocolServerTest {
                     + "]}"
             )
         );
+        assertEquals(List.of("attic", "house", "house+wall", "mine", "theirs"), regions("{}"));
         assertEquals(
-            json("{\"saved\":[],\"removed\":[\"attic\"]}"),
+            json("{\"saved\":[\"house\"],\"removed\":[\"attic\"]}"),
             done(
                 "region_save_script",
-                "{\"script\":\"My House.py\",\"branch\":\"main\",\"regions\":[]}"
+                "{\"script\":\"My House.py\",\"branch\":\"main\",\"regions\":[{\"name\":\"house\","
+                    + box
+                    + "]}"
             )
         );
-        assertEquals(List.of("house", "mine", "theirs"), regions("{}"));
+        assertEquals(List.of("house", "house+wall", "mine", "theirs"), regions("{}"));
         done("worktree_remove", "{\"name\":\"wall\"}");
-        assertEquals(List.of("mine", "theirs"), regions("{}"));
+        assertEquals(List.of("house", "mine", "theirs"), regions("{}"));
     }
 
     @Test

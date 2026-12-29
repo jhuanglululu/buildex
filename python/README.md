@@ -58,7 +58,8 @@ script's frame; `run` fetches the list once when it starts. They keep boxes as r
 players see in the world, with `save_region(box, name=...)` and `save_layout(plan)`. After a
 successful run these replace the regions the same script saved on the branch before. `--preview`
 saves them without committing blocks; `--no-regions` commits, saves none and removes the earlier
-ones.
+ones. A `gate` saved on the worktree `other` is stored as `gate+other`; scripts on `other` and
+`--region gate --worktree other` find it as `gate`. Merging leaves regions where they are.
 
 `picture` runs `buildex-render` from `BUILDEX_RENDER`, `PATH`, or this checkout's
 `renderer/.build/`; the checkout is found only from an editable install, as above. Before

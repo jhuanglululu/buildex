@@ -341,7 +341,8 @@ class Client:
         return {"tags": list(tags)} if tags else {"names": list(names)}
 
     def region_save_script(self, script, branch, regions):
-        """Replace the regions this script saved on the branch by these: {saved, removed}."""
+        """Replace the regions this script saved on the branch by these: {saved, removed}, both
+        full names (`gate+other` for a `gate` saved on the worktree `other`)."""
         return self.request("region_save_script",
                             {"script": script, "branch": branch, "regions": regions})
 

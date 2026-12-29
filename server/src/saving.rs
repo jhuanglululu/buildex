@@ -227,7 +227,8 @@ impl Saves {
     }
 
     fn read(&self, save: &Path, registries: Arc<Registries>) -> Result<Saved, Failure> {
-        let state: State = serde_json::from_slice(&fs::read(save.join(STATE_FILE))?)?;
+        let mut state: State = serde_json::from_slice(&fs::read(save.join(STATE_FILE))?)?;
+        state.regions.upgrade();
         let height = height();
         let mut main = FlatStore::new(height, state.kind);
         let path = save.join(format!("{MAIN_FILE}.simc"));

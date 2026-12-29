@@ -1,4 +1,7 @@
 //! Regions and annotations: what players see drawn in the world beside its blocks.
+//!
+//! What a script saves as `gate` on the worktree `other` is stored under its full name, `gate+other`.
+//! Everything else is stored under its plain name.
 
 use std::collections::BTreeMap;
 use std::time::{Duration, SystemTime};
@@ -49,6 +52,7 @@ pub enum Source {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Region {
+    /// Its full name.
     pub name: String,
     pub bounds: [i32; 6],
     /// The tags that were given. The automatic ones come from the source.
@@ -150,6 +154,21 @@ impl Region {
     pub fn is_last_change(&self) -> bool {
         matches!(self.source, Source::Run { .. })
     }
+}
+
+/// What a script saves as `name` on `branch` is stored under. No name that is given holds a `+`.
+fn full_name(name: &str, branch: &str) -> String {
+    if branch == MAIN {
+        name.to_owned()
+    } else {
+        format!("{name}+{branch}")
+    }
+}
+
+/// The plain name in a full one, and the worktree if it is a region of one.
+fn split(full: &str) -> (&str, Option<&str>) {
+    full.split_once('+')
+        .map_or((full, None), |(name, worktree)| (name, Some(worktree)))
 }
 
 /// `house.py` is `house`.
@@ -313,9 +332,44 @@ fn expiry(ttl: Option<i64>, problem: impl Fn(String) -> Error) -> Result<Option<
 }
 
 impl Regions {
-    /// The regions that somebody made, by name.
-    pub fn stored(&self) -> impl Iterator<Item = &Region> {
-        self.stored.values()
+    /// The regions that somebody made, as `branch` shows them, by their plain names. One of the
+    /// branch's own is in place of any other of its name.
+    pub fn shown_on(&self, branch: &str) -> BTreeMap<&str, &Region> {
+        let mut shown = BTreeMap::new();
+        for (full, region) in &self.stored {
+            match split(full) {
+                (name, None) => {
+                    shown.entry(name).or_insert(region);
+                }
+                (name, Some(worktree)) if worktree == branch => {
+                    shown.insert(name, region);
+                }
+                _ => {}
+            }
+        }
+        shown
+    }
+
+    /// How many are stored under plain names, or on this worktree.
+    fn count(&self, worktree: Option<&str>) -> usize {
+        let names = self.stored.keys();
+        names.filter(|full| split(full).1 == worktree).count()
+    }
+
+    /// Gives what scripts saved on worktrees its full name. Earlier versions stored it under the
+    /// plain one.
+    pub fn upgrade(&mut self) {
+        let stored = std::mem::take(&mut self.stored).into_values();
+        self.stored = stored
+            .map(|mut region| {
+                if let Source::Script { branch, .. } = &region.source
+                    && split(&region.name).1.is_none()
+                {
+                    region.name = full_name(&region.name, branch);
+                }
+                (region.name.clone(), region)
+            })
+            .collect();
     }
 
     /// Every region of the world by name, the last changes among them.
@@ -376,7 +430,7 @@ impl Regions {
         draft.check()?;
         let expires = expiry(ttl, invalid)?;
         let old = self.stored.get(&draft.name);
-        if old.is_none() && self.stored.len() >= MAX_REGIONS {
+        if old.is_none() && self.count(None) >= MAX_REGIONS {
             return Err(limit());
         }
         let region = draft.store(old, expires, source);
@@ -427,7 +481,7 @@ impl Regions {
     }
 
     /// Puts what a run saved in the place of what the script saved on the branch before. Returns
-    /// the names stored and the names that are gone.
+    /// the full names stored and those that are gone.
     pub fn save_script(
         &mut self,
         script: &str,
@@ -442,14 +496,18 @@ impl Regions {
                     draft.name
                 )));
             }
-            let owner = match self.stored.get(&draft.name).map(|region| &region.source) {
-                Some(Source::Player) => "a player".to_owned(),
-                Some(Source::Agent) => "the CLI".to_owned(),
-                Some(Source::Script { script: other, .. }) if other != script => {
-                    format!("the script {other}")
+            // On a worktree a plain name is in use too: there the two would be one name.
+            let names = [draft.name.clone(), full_name(&draft.name, branch)];
+            let mut found = names.iter().filter_map(|name| self.stored.get(name));
+            let owner = found.find_map(|region| match &region.source {
+                Source::Player => Some("a player".to_owned()),
+                Source::Agent => Some("the CLI".to_owned()),
+                Source::Script { script: other, .. } if other != script => {
+                    Some(format!("the script {other}"))
                 }
-                _ => continue,
-            };
+                _ => None,
+            });
+            let Some(owner) = owner else { continue };
             return Err(Error::new(
                 "region_name_taken",
                 format!(
@@ -462,22 +520,25 @@ impl Regions {
             script: script.to_owned(),
             branch: branch.to_owned(),
         };
-        let mut stored = self.stored.clone();
-        stored.retain(|_, region| region.source != source);
-        for draft in &drafts {
-            let region = draft.clone().store(None, None, source.clone());
-            stored.insert(region.name.clone(), region);
+        let mut regions = self.clone();
+        regions.stored.retain(|_, region| region.source != source);
+        let mut saved = Vec::with_capacity(drafts.len());
+        for mut draft in drafts {
+            draft.name = full_name(&draft.name, branch);
+            saved.push(draft.name.clone());
+            let region = draft.store(None, None, source.clone());
+            regions.stored.insert(region.name.clone(), region);
         }
-        if stored.len() > MAX_REGIONS {
+        if regions.count((branch != MAIN).then_some(branch)) > MAX_REGIONS {
             return Err(limit());
         }
         let gone = self
             .stored
             .keys()
-            .filter(|name| !stored.contains_key(*name));
+            .filter(|name| !regions.stored.contains_key(*name));
         let gone = gone.cloned().collect();
-        self.stored = stored;
-        Ok((drafts.into_iter().map(|draft| draft.name).collect(), gone))
+        *self = regions;
+        Ok((saved, gone))
     }
 
     /// Removes what scripts saved on a worktree that is gone.
@@ -496,7 +557,7 @@ impl Regions {
 fn limit() -> Error {
     Error::new(
         "region_limit",
-        format!("A world has at most {MAX_REGIONS} regions; remove some first."),
+        format!("A branch has at most {MAX_REGIONS} regions; remove some first."),
     )
 }
 

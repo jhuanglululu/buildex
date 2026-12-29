@@ -18,12 +18,12 @@ def normalized(box):
     return [min(box[i], box[i + 3]) for i in range(3)] + [max(box[i], box[i + 3]) for i in range(3)]
 
 
-def resolve_box(client, box, region):
-    """The box given with --box, or the box of the region named with --region, looked up on
-    this connection. None when neither was given."""
+def resolve_box(client, box, region, branch):
+    """The box given with --box, or the box of the region that --region names on the branch,
+    looked up on this connection. None when neither was given."""
     if region is None:
         return None if box is None else normalized(box)
-    return normalized(_find(client.region_list(), region)["box"])
+    return normalized(_find(client.region_list(), region, branch)["box"])
 
 
 # Players -----------------------------------------------------------------------------------

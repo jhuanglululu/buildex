@@ -253,3 +253,83 @@ fn only_the_regions_that_somebody_made_are_published() {
         json!([region("goal"), region("spawn-red")])
     );
 }
+
+#[test]
+fn a_worktree_has_its_own_region_of_a_name() {
+    let folder = Folder::new();
+    let (registries, _) = RegistriesBuilder::vanilla().build();
+    let saves = Saves::open(&folder.0, WORLD).unwrap();
+    let (world, regions, _) = saves.load(registries).unwrap();
+    let mut site = Site {
+        world,
+        regions,
+        annotations: Annotations::default(),
+    };
+    let (first, second) = ([0, -60, 0, 2, -58, 2], [8, -60, 8, 9, -59, 9]);
+    let save = |site: &mut Site, branch: &str, regions: &[(&str, [i32; 6])]| {
+        let regions = regions.iter();
+        let regions: Vec<Value> = regions
+            .map(|(name, bounds)| json!({"name": name, "box": bounds}))
+            .collect();
+        let params = json!({"script": "arena.py", "branch": branch, "regions": regions});
+        ask(site, "region_save_script", params).result
+    };
+    let boxes = |regions: &Value| -> Vec<(String, Value)> {
+        let regions = regions.as_array().unwrap().iter();
+        regions
+            .map(|region| {
+                (
+                    region["name"].as_str().unwrap().to_owned(),
+                    region["box"].clone(),
+                )
+            })
+            .collect()
+    };
+    let published = |site: &mut Site, branch: &str| {
+        let answer = ask(site, "publish", json!({"branch": branch}));
+        boxes(&answer.result["regions"])
+    };
+    let listed = |site: &mut Site| {
+        let answer = ask(site, "region_list", json!({"limit": 100, "offset": 0}));
+        boxes(&answer.result["items"])
+    };
+    let named = |name: &str, bounds: [i32; 6]| (name.to_owned(), json!(bounds));
+
+    ask(&mut site, "worktree_create", json!({"name": "other"}));
+    ask(&mut site, "worktree_create", json!({"name": "third"}));
+    save(&mut site, "main", &[("gate", first), ("spawn", first)]);
+    let saved = save(&mut site, "other", &[("gate", second), ("well", second)]);
+    assert_eq!(
+        saved,
+        json!({"saved": ["gate+other", "well+other"], "removed": []})
+    );
+    assert_eq!(
+        listed(&mut site),
+        [
+            named("gate", first),
+            named("gate+other", second),
+            named("spawn", first),
+            named("well+other", second),
+        ]
+    );
+
+    let main = [named("gate", first), named("spawn", first)];
+    assert_eq!(published(&mut site, "main"), main);
+    assert_eq!(published(&mut site, "third"), main);
+    assert_eq!(
+        published(&mut site, "other"),
+        [
+            named("gate", second),
+            named("spawn", first),
+            named("well", second)
+        ]
+    );
+
+    let saved = save(&mut site, "other", &[("gate", second)]);
+    assert_eq!(
+        saved,
+        json!({"saved": ["gate+other"], "removed": ["well+other"]})
+    );
+    ask(&mut site, "worktree_remove", json!({"name": "other"}));
+    assert_eq!(listed(&mut site), main);
+}

@@ -323,8 +323,9 @@ def _parser():
         usage="buildex publish OUTPUT [--worktree NAME]",
         description="Write a branch as a map that a game server on simc loads: OUTPUT/world.simc "
                     "with the blocks of every chunk that something was built in, and "
-                    "OUTPUT/regions.json with the world's regions. OUTPUT is made if needed, and "
-                    "the files of an earlier publish are replaced. Only the simc server has it.")
+                    "OUTPUT/regions.json with the regions the branch shows. OUTPUT is made if "
+                    "needed, and the files of an earlier publish are replaced. Only the simc "
+                    "server has it.")
     publish.add_argument("output", metavar="OUTPUT", help="the folder to write")
     _worktree(publish)
 
@@ -465,7 +466,8 @@ def _box(command, help="two inclusive corners in absolute world coordinates", re
 
 
 def _region(command):
-    command.add_argument("--region", metavar="NAME", help="the box of a named region, in place of --box")
+    command.add_argument("--region", metavar="NAME", help="the box of a named region, as the "
+                         "command's branch shows it, in place of --box")
 
 
 def _number(text):

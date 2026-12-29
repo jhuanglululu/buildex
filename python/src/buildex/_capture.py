@@ -40,7 +40,7 @@ def capture(name, box, branch, region=None):
 
     def download(client):
         nonlocal box
-        box = resolve_box(client, box, region)
+        box = resolve_box(client, box, region, branch)
         return _download(client, config["world"], name, branch, box)
 
     with _locked():

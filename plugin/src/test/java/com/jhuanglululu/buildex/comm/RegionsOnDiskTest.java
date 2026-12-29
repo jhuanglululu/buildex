@@ -30,7 +30,15 @@ class RegionsOnDiskTest {
     }
 
     private static Regions.Draft draft(String name) {
-        return new Regions.Draft(name, BOX, null, null, null);
+        return draft(name, BOX);
+    }
+
+    private static Regions.Draft draft(String name, List<Integer> box) {
+        return new Regions.Draft(name, box, null, null, null);
+    }
+
+    private static List<String> names(Regions regions) {
+        return regions.list("world").stream().map(Region::name).toList();
     }
 
     private void file(String text) throws Exception {
@@ -61,10 +69,7 @@ class RegionsOnDiskTest {
         regions.remove("world", List.of(RegionTarget.name("old")));
 
         Regions reopened = open();
-        assertEquals(
-            List.of("gate", "house.hall", "tower"),
-            reopened.list("world").stream().map(Region::name).toList()
-        );
+        assertEquals(List.of("gate", "house.hall+wall", "tower"), names(reopened));
         assertEquals(regions.list("world"), reopened.list("world"));
         assertEquals(regions.list("world_nether"), reopened.list("world_nether"));
         assertTrue(warnings.isEmpty(), warnings.toString());
@@ -107,6 +112,70 @@ class RegionsOnDiskTest {
             ))
             .code()
         );
+    }
+
+    @Test
+    void aScriptHasItsOwnRegionOfANameOnEachBranch() {
+        List<Integer> there = List.of(20, 64, 20, 24, 70, 24);
+        Regions regions = open();
+        regions.saveScript("world", "spots.py", "main", List.of(draft("gate"), draft("well")));
+        assertEquals(
+            new Regions.Saved(List.of("gate+other"), List.of()),
+            regions.saveScript("world", "spots.py", "other", List.of(draft("gate", there)))
+        );
+        assertEquals(BOX, regions.get("world", "gate").box());
+        assertEquals(there, regions.get("world", "gate+other").box());
+
+        // A run replaces only what the script saved on that branch.
+        assertEquals(
+            new Regions.Saved(List.of("well+other"), List.of("gate+other")),
+            regions.saveScript("world", "spots.py", "other", List.of(draft("well")))
+        );
+        assertEquals(List.of("gate", "well", "well+other"), names(regions));
+
+        regions.removeBranch("world", "other");
+        assertEquals(List.of("gate", "well"), names(regions));
+        assertEquals(BOX, regions.get("world", "gate").box());
+    }
+
+    @Test
+    void onAWorktreeAScriptMayNotSaveANameOfAnyoneElseThere() {
+        Regions regions = open();
+        regions.put("world", draft("mine"), null, Region.Source.PLAYER);
+        regions.saveScript("world", "a.py", "main", List.of(draft("on_main")));
+        regions.saveScript("world", "a.py", "wall", List.of(draft("on_wall")));
+        for (String taken : List.of("mine", "on_main", "on_wall")) {
+            assertEquals(
+                "region_name_taken",
+                assertThrows(
+                    ProtocolError.class,
+                    () -> regions.saveScript("world", "b.py", "wall", List.of(draft(taken))),
+                    taken
+                )
+                .code()
+            );
+        }
+        // What is on another worktree does not matter.
+        regions.saveScript("world", "b.py", "other", List.of(draft("on_wall")));
+        assertEquals(List.of("mine", "on_main", "on_wall+other", "on_wall+wall"), names(regions));
+    }
+
+    @Test
+    void aWorktreesRegionUnderAPlainNameGetsTheOneOfItsBranchWhenRead() throws Exception {
+        file(
+            """
+                {"regions":[{"name":"gate","box":[0,64,0,9,90,9],"tags":["a"],"description":"",
+                             "source":"script","script":"spots.py","branch":"other"},
+                            {"name":"well","box":[0,64,0,9,90,9],"tags":[],"description":"",
+                             "source":"script","script":"spots.py","branch":"main"}]}"""
+        );
+        assertEquals(List.of("gate+other", "well"), names(open()));
+        // Reading the file this version writes does not add the branch again.
+        open().saveScript("world", "spots.py", "main", List.of(draft("gate")));
+        Regions reopened = open();
+        assertEquals(List.of("gate", "gate+other"), names(reopened));
+        assertEquals(List.of("a"), reopened.get("world", "gate+other").tags());
+        assertTrue(warnings.isEmpty(), warnings.toString());
     }
 
     @Test
@@ -155,7 +224,7 @@ class RegionsOnDiskTest {
     }
 
     @Test
-    void aWorldHoldsAtMost1024StoredRegionsAndReplacingDoesNotCount() {
+    void aBranchHoldsAtMost1024StoredRegionsAndReplacingDoesNotCount() {
         Regions regions = new Regions(
             null,
             () -> now,
@@ -180,6 +249,21 @@ class RegionsOnDiskTest {
         );
         regions.put("world", draft("r0"), null, Region.Source.AGENT);
         assertEquals(1024, regions.list("world").size());
+        // Each worktree counts by itself.
+        List<Regions.Draft> full =
+            java.util.stream.IntStream.range(0, 1024).mapToObj(i -> draft("w" + i)).toList();
+        regions.saveScript("world", "a.py", "wall", full);
+        assertEquals(2048, regions.list("world").size());
+        assertEquals(
+            "region_limit",
+            assertThrows(ProtocolError.class, () -> regions.saveScript(
+                "world",
+                "b.py",
+                "wall",
+                List.of(draft("extra"))
+            ))
+            .code()
+        );
     }
 
     @Test

@@ -50,5 +50,5 @@ All derive from `BuildexError`, importable from `buildex`.
 - A run: 2,000,000 unique placed positions and 2,000,000 unique read positions. `update()` raises when one placement causes more than 4096 rewrites.
 - Coordinates: the world height from the server (`world_height()`); `|x|` and `|z|` at most 29,999,984.
 - A capture box: 400 × 384 × 400. A schematic: 65535 per side and 2,000,000 blocks.
-- `tell`: 45 characters. An annotation label: 256 characters. A world: 128 annotations and 1,024 regions.
+- `tell`: 45 characters. An annotation label: 256 characters. A world: 128 annotations. Regions: 1,024 under plain names and 1,024 for each worktree.
 - History: the newest 200 checkpoints per branch.

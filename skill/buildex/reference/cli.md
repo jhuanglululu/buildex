@@ -79,7 +79,7 @@ $ buildex publish maps/arena --worktree red-base
 red-base  1031 chunks  4 regions  maps/arena
 ```
 
-- Writes `maps/arena/world.simc` and `maps/arena/regions.json` for a game server on simc, and replaces those of an earlier publish. See [game-server.md](game-server.md).
+- Writes `maps/arena/world.simc` and `maps/arena/regions.json` for a game server on simc, and replaces those of an earlier publish. The regions are those the branch shows. See [game-server.md](game-server.md).
 - Only the simc server has it.
 
 ## view
@@ -164,7 +164,11 @@ $ buildex region show --tag plan
 shown to Alex, Steve
 ```
 
-- Regions are stored by the plugin and kept across restarts, unless `--ttl` gives them an end. Names are 1 to 64 of `a-z`, `0-9`, `_`, `-`, `.`, starting with a letter or digit. `last_change` and names starting with `last_change.` are reserved.
+- Regions are stored by the plugin and kept across restarts, unless `--ttl` gives them an end. Names are 1 to 64 of `a-z`, `0-9`, `_`, `-`, `.`, `:`, starting with a letter or digit. `last_change` and names starting with `last_change.` are reserved.
+- What a script saves as `gate` on the worktree `other` is stored as `gate+other`. On `other`, `gate` means that one; elsewhere it means the `gate` of `main`. This goes for `--region` with `--worktree other` (or `worktree yield other ...`) and for `regions` in scripts. Written in full, `gate+other` works everywhere. `region tag`, `show`, `hide` and `remove` belong to no branch and take only full names. What you `put` belongs to every branch.
+- Removing a worktree removes the regions scripts saved on it. Merging moves none: run the script on `main` afterwards, where `--preview` is enough.
+- `region list --json` prints an array of `{name, box, tags, color, description}`, with `expires` where there is an end and `script` and `branch` where a script saved it. It is `[]` when there are none, and `--tag` works with it.
+- At most 1,024 regions are stored under plain names, and 1,024 more for each worktree.
 - `region put` with an existing name replaces its box, keeps the tags, color and description you do not give, and makes the region yours (`from_agent`). Without `--ttl` it becomes permanent. It takes only `--box`.
 - Tags are 1 to 32 of `a-z`, `0-9`, `_`, `-`, at most 16 per region. Tags starting with `from_` or `script_` are set by Buildex: they work in `--tag` and cannot be added or removed. Several tags mean regions with any of them.
 - Without `--color`, the first tag you gave picks the color, the same one every time for a tag.

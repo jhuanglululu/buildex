@@ -492,7 +492,9 @@ public final class RegionCommand {
                     switch (failure.code()) {
                         case "region_not_found" -> RegionMessages.notFound(name, world);
                         case "region_reserved" -> RegionMessages.lastChange(name);
-                        case "region_limit" -> RegionMessages.tooManyRegions(Regions.MAX_PER_WORLD);
+                        case "region_limit" -> RegionMessages.tooManyRegions(
+                            Regions.MAX_PER_BRANCH
+                        );
                         // Everything else a region can have wrong was checked before.
                         case "invalid_region" -> RegionMessages.tooManyTags(Regions.MAX_TAGS);
                         default -> RegionMessages.saveFailed();

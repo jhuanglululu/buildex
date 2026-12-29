@@ -26,7 +26,8 @@ def save_region(box, name, *, tags=(), color=None, description=None):
     the same script saved on the branch before. `buildex run --preview` saves them without
     committing blocks, and `--no-regions` commits without saving them.
 
-    name is 1 to 64 of a-z 0-9 _ - . and starts with a letter or digit. tags are the region's
+    name is 1 to 64 of a-z 0-9 _ - . : and starts with a letter or digit. On the worktree
+    `other` the region is stored as `name+other`, beside the one of `main`. tags are the region's
     manual tags, color one of the 16 dye names (default: picked by the first tag). RegionError
     when the name was already saved in this run or belongs to a player, the CLI or another
     script."""
@@ -120,8 +121,11 @@ def _check_name(name):
                           f"branch. Use another name.")
     if _core.regions_off:
         return      # nothing will be saved, so no name is taken from anyone
+    # On a worktree the region gets a full name of its own, and still may not hide one of `main`
+    # that is somebody else's.
+    names = (name, f"{name}+{_core._branch}")
     for item in _core.named_regions or ():
-        if item["name"] == name and item.get("script") != _core.script_name:
+        if item["name"] in names and item.get("script") != _core.script_name:
             raise RegionError(f"The region {name!r} belongs to {_owner(item)}, so this script "
                               f"cannot save it. Use another name.")
 

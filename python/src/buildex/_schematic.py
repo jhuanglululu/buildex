@@ -28,7 +28,7 @@ def save(file, box, branch, overwrite, region=None):
     config = _config.require_world(_config.read())
     with Client(config["url"], config["token"]) as client:
         hello = client.hello(config["world"])
-        box = resolve_box(client, box, region)
+        box = resolve_box(client, box, region, branch)
         size = _box_size(box)
         low, high = box[:3], box[3:]
         world = hello["world"]

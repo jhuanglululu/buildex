@@ -358,12 +358,12 @@ public final class RegionMessages {
             .append(Messages.red(" tags per region"));
     }
 
-    /** {@code [Buildex] ✖ At most 1024 regions per world} */
+    /** {@code [Buildex] ✖ At most 1024 regions per branch} */
     public static Component tooManyRegions(int most) {
         return Messages.failed()
             .append(Messages.red("At most "))
             .append(Messages.number(most))
-            .append(Messages.red(" regions per world"));
+            .append(Messages.red(" regions per branch"));
     }
 
     /** {@code [Buildex] ✖ Give #tags and one color}: a word after {@code /region put NAME} is neither. */

@@ -211,7 +211,7 @@ Pure functions over lists of records. They return new records, moving positions 
 
 ## regions and catalog
 
-- `regions.get(name) -> Box`: a named region of the world (`buildex region put`, or `/region put` in game), in the current frame. `regions.list(tag=None)` gives `NamedRegion(name, description, box, tags, color)` for each, or for those with one tag: `regions.list("from_player")`. Both show the world as it was when the run started.
+- `regions.get(name) -> Box`: a named region of the world (`buildex region put`, or `/region put` in game), in the current frame. `regions.list(tag=None)` gives `NamedRegion(name, description, box, tags, color)` for each, or for those with one tag: `regions.list("from_player")`. Both show the world as it was when the run started, and the regions as the run's branch has them: on the worktree `other`, `gate` is the one a script saved there, if any, and otherwise that of `main`. `regions.get("gate+other")` works on every branch.
 
   ```python
   yard = regions.get("yard")
@@ -220,9 +220,9 @@ Pure functions over lists of records. They return new records, moving positions 
   ```
 
 - `save_region(box, name, *, tags=(), color=None, description=None)` keeps a `Box` as a region that players see. `save_layout(plan, *, depth=None, tags=(), color=None)` keeps every named part of a solved plan, named by its path with dots; see [layout.md](layout.md).
-  - Regions are sent when the script ends without an exception, and replace those of its last run. Only what is saved becomes a region. `run --preview` saves them without committing blocks and `run --no-regions` commits without them.
+  - Regions are sent when the script ends without an exception, and replace those of its last run on the same branch. Only what is saved becomes a region. `run --preview` saves them without committing blocks and `run --no-regions` commits without them.
   - A plain `Volume` is refused: pass `volume.bounds` or one of `volume.boxes`.
-  - Saving a name twice in one run, or a name that belongs to a player, the CLI or another script, raises `RegionError`.
+  - Saving a name twice in one run, or a name that belongs to a player, the CLI or another script, raises `RegionError`. On a worktree that goes for the names of `main` too.
   - Name and tag rules are in [cli.md](cli.md) under "region".
 
 - `catalog.query(name=None, *, tags=(), properties=None, color=None, face="all", limit=20)` lists blocks of the server: `[e["id"] for e in catalog.query("stair", tags="wooden_stairs")]`. See [catalog.md](catalog.md).

@@ -132,6 +132,7 @@ save_region(Box(12, 0, 0, 20, 12, 8), name="tower", tags=["plan"], color="yellow
 
 - The script needs no `if`: write the plan, the saves and the placements once and choose with the flag. Preview until the plan is right, then run. Use `--no-regions` for the run that finishes the build, when the boxes would only be in the way.
 - Each run replaces the regions the same script saved before on that branch. Regions that are not saved again disappear, so there is nothing to clean up between previews.
+- Each branch has its own: what a script saves as `gate` with `--worktree other` is `gate+other` in lists and in the world, beside the `gate` of `main`, and goes when the worktree is removed. Merging does not move regions: run the script on `main` after the merge (`--preview` is enough) to have them there.
 - Pictures never show regions. Check a plan yourself with `print(plan.dump())`, and ask the player what they see.
 
 ## Undo and redo
@@ -161,7 +162,7 @@ buildex picture roof-gable --views iso-ne,iso-sw
 ## Talking to the player
 
 - `buildex players`: each player's eye position, facing, and the block they look at. Use it for "build it where I'm looking".
-- `buildex region put NAME --box ... [--tag TAG] [--color NAME] [--ttl SECONDS]` names a box that players see; players make regions in game with `/region put NAME` from a WorldEdit selection. Use it to ask "here?" before there is a script. Scripts read regions with `regions.get(NAME)`, and `--region NAME` replaces `--box` in `capture`, `schematic save` and `worktree yield`.
+- `buildex region put NAME --box ... [--tag TAG] [--color NAME] [--ttl SECONDS]` names a box that players see; players make regions in game with `/region put NAME` from a WorldEdit selection. Use it to ask "here?" before there is a script. Scripts read regions with `regions.get(NAME)`, and `--region NAME` replaces `--box` in `capture`, `schematic save` and `worktree yield`. Both take the region of the branch they work on. For a program of yours, `buildex region list --json` prints them all.
 - Tags group regions: `region list`, `show`, `hide` and `remove` take `--tag TAG`. Buildex adds `from_player`, `from_agent` (the CLI), `from_script` with `script_<file name>`, and `from_run` by itself. Remove only regions you made; those tagged `from_player` belong to the player.
 - Players also see `last_change` (on a worktree `last_change.NAME`), the box of the branch's newest checkpoint, so they can find what you just did. It follows runs and undos by itself.
 - `buildex annotate put ID ...` draws a line or a floating text that only players see; it is never part of the world or of pictures:

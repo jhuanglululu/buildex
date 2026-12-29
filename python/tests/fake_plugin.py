@@ -2,6 +2,7 @@
 an in-memory world, speaking the real wire format."""
 import hashlib
 import json
+import re
 import struct
 import threading
 
@@ -103,9 +104,14 @@ class FakePlugin:
         self.entities = []
         self.corrupt_next_capture = False
         self._captures = 0
+        # Whether this is the simc server, whose hello takes no world, and not the Paper plugin.
+        self.simc = False
+        # Names of worktrees. Their blocks are not modeled: they are those of main.
+        self.worktrees = set()
         # What `publish` sends as world.simc; None is a server without it, as the Paper plugin.
         self.map = None
-        # Named regions: name -> region record as the protocol gives it.
+        # Regions: full name (`gate+other` on the worktree `other`) -> region record as the
+        # protocol gives it.
         self.regions = {}
         self._server = serve(self._handle, "127.0.0.1", 0, max_size=None)
         self.url = f"ws://127.0.0.1:{self._server.socket.getsockname()[1]}/buildex"
@@ -153,6 +159,11 @@ class FakePlugin:
     def _hello(self, params):
         if params.get("protocol") != 2:
             raise _Refused("protocol_mismatch", f"Protocol {params.get('protocol')} is not 2.")
+        if params.get("world") is None:
+            if not self.simc:
+                raise _Refused("invalid_params", "Missing params.world.")
+            return {"plugin_version": "0.0.0-simc", "minecraft_version": "26.4.1",
+                    "worlds": [self.world_name], "limits": {}}, []
         if params.get("world") != self.world_name:
             raise _Refused("world_not_found",
                            f"No world is named {params.get('world')!r}; worlds: {self.world_name}.")
@@ -166,9 +177,19 @@ class FakePlugin:
         return {"hash": CATALOG_HASH, "blocks": CATALOG}, []
 
     def _check_branch(self, branch):
-        if branch != "main":
-            raise _Refused("worktree_not_found",
-                           f"No worktree is named {branch!r}; worktrees arrive in a later version.")
+        if branch != "main" and branch not in self.worktrees:
+            raise _Refused("worktree_not_found", f"No worktree is named {branch!r}.")
+
+    def _worktree_list(self, params):
+        return {"items": [{"name": name, "checkpoints": 0, "cells": 0, "box": None,
+                           "merged_at": None} for name in sorted(self.worktrees)]}, []
+
+    def _worktree_remove(self, params):
+        self._check_branch(params["name"])
+        self.worktrees.remove(params["name"])
+        for name in [name for name in self.regions if name.endswith("+" + params["name"])]:
+            del self.regions[name]
+        return {}, []
 
     def _section(self, sx, sy, sz):
         """(hash, bytes, states) of one section of the world."""
@@ -229,8 +250,13 @@ class FakePlugin:
         if self.map is None:
             raise _Refused("unknown_op", 'Unknown op "publish"; update the older side.')
         self._check_branch(params["branch"])
-        regions = [{key: region[key] for key in ("name", "box", "tags", "color", "description")}
-                   for _, region in sorted(self.regions.items())]
+        shown = {name: region for name, region in self.regions.items() if "+" not in name}
+        for name, region in self.regions.items():
+            if name.endswith("+" + params["branch"]):
+                shown[name.split("+")[0]] = region
+        regions = [{"name": name, **{key: region[key] for key in ("box", "tags", "color",
+                                                                  "description")}}
+                   for name, region in sorted(shown.items())]
         hash = hashlib.sha256(self.map).digest()[:16].hex()
         return ({"world": self.world_name, "branch": params["branch"], "regions": regions,
                  "chunks": 2, "sent": 1}, [hash.encode() + self.map])
@@ -359,7 +385,13 @@ class FakePlugin:
             self.history.append((checkpoint, changes))
         return self._rewind_result("redone", redone, restored, overridden, skipped)
 
+    @staticmethod
+    def _check_region_name(name):
+        if not re.fullmatch(r"[a-z0-9][a-z0-9_.:-]{0,63}", name):
+            raise _Refused("invalid_params", f"Invalid region name {name!r}.")
+
     def _region_put(self, params):
+        self._check_region_name(params["name"])
         region = {"name": params["name"], "box": params["box"],
                   "tags": [*params.get("tags", []), "from_agent"],
                   "color": params.get("color", "yellow"),
@@ -390,15 +422,24 @@ class FakePlugin:
 
     def _region_save_script(self, params):
         script, branch = params["script"], params["branch"]
+        self._check_branch(branch)
+        suffix = "" if branch == "main" else "+" + branch
+        for region in params["regions"]:
+            self._check_region_name(region["name"])
+            for name in (region["name"], region["name"] + suffix):
+                if name in self.regions and self.regions[name].get("script") != script:
+                    raise _Refused("region_name_taken", f"Region {name!r} is somebody else's.")
         earlier = {name for name, region in self.regions.items()
                    if (region.get("script"), region.get("branch")) == (script, branch)}
         for name in earlier:
             del self.regions[name]
         for region in params["regions"]:
-            self.regions[region["name"]] = {
-                "color": "lime", "description": "", **region, "script": script, "branch": branch,
+            name = region["name"] + suffix
+            self.regions[name] = {
+                "color": "lime", "description": "", **region, "name": name, "script": script,
+                "branch": branch,
                 "tags": [*region.get("tags", []), "from_script", "script_" + script.split(".")[0]]}
-        saved = [region["name"] for region in params["regions"]]
+        saved = [region["name"] + suffix for region in params["regions"]]
         return {"saved": saved, "removed": sorted(earlier - set(saved))}, []
 
 

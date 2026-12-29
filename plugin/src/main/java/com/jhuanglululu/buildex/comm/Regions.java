@@ -7,6 +7,7 @@ import com.google.gson.JsonParser;
 import com.jhuanglululu.buildex.history.DiskHistory;
 import com.jhuanglululu.buildex.protocol.Json;
 import com.jhuanglululu.buildex.protocol.ProtocolError;
+import com.jhuanglululu.buildex.worktree.Worktrees;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -36,11 +37,13 @@ import java.util.regex.Pattern;
  * the last changes, which are read from the history each time. One file per world,
  * {@code <world>/regions.json} {@code {"regions": [{name, box, tags, color, description, expires,
  * source, script, branch}]}}, of which files written before protocol 2 have only name, box and
- * description. It is written atomically before memory changes, and read the first time the world
- * is used. A file that cannot be read is renamed to {@code regions.json.damaged}, named in a
- * warning, and the world starts with no regions. An expired region is gone from every answer at
- * once and from the file at the next change. Safe to call from several threads, but not from the
- * server thread, since files may be read and written.
+ * description. What a script saved on a worktree is stored as {@code <name>+<worktree>}, so each
+ * branch has its own region of a name; earlier versions wrote just the name, and the rest is added
+ * when it is read. The file is written atomically before memory changes, and read the first time
+ * the world is used. A file that cannot be read is renamed to {@code regions.json.damaged}, named
+ * in a warning, and the world starts with no regions. An expired region is gone from every answer
+ * at once and from the file at the next change. Safe to call from several threads, but not from
+ * the server thread, since files may be read and written.
  */
 public final class Regions {
     /** A region to store, without what its source adds; {@code tags}, {@code color} and {@code description} null when not given. */
@@ -52,10 +55,10 @@ public final class Regions {
         String description
     ) {}
 
-    /** What {@link #saveScript} did: the names stored, in the order given, and the names gone, sorted. */
+    /** What {@link #saveScript} did: the full names stored, in the order given, and the names gone, sorted. */
     public record Saved(List<String> saved, List<String> removed) {}
 
-    public static final int MAX_PER_WORLD = 1_024;
+    public static final int MAX_PER_BRANCH = 1_024;
     public static final int MAX_TAGS = 16;
     public static final int MAX_DESCRIPTION = 256;
     public static final int MAX_TTL_SECONDS = 86_400;
@@ -78,6 +81,11 @@ public final class Regions {
         this.clock = clock;
         this.lastChanges = lastChanges;
         this.warn = warn;
+    }
+
+    /** What a region saved on {@code branch} has after its name: nothing on {@code main}, else a {@code +}, which no name holds, and the worktree. */
+    private static String suffix(String branch) {
+        return branch.equals(Worktrees.MAIN) ? "" : "+" + branch;
     }
 
     /** Whether {@code name} is one of the names kept for last changes. */
@@ -190,16 +198,24 @@ public final class Regions {
         return new ProtocolError("invalid_region", message);
     }
 
-    private static void checkCount(String world, int count) {
-        if (count > MAX_PER_WORLD) {
+    /** Counts what is stored under plain names for {@code main}, and for a worktree what scripts saved on it. */
+    private static void checkCount(String world, String branch, Collection<Region> regions) {
+        String suffix = suffix(branch);
+        long count = regions.stream()
+            .map(Region::name)
+            .filter(name -> suffix.isEmpty() ? !name.contains("+") : name.endsWith(suffix))
+            .count();
+        if (count > MAX_PER_BRANCH) {
             throw new ProtocolError(
                 "region_limit",
                 "World "
                     + world
                     + " would have "
                     + count
-                    + " regions; it can hold "
-                    + MAX_PER_WORLD
+                    + " regions on "
+                    + branch
+                    + "; a branch can hold "
+                    + MAX_PER_BRANCH
                     + ", so remove some first."
             );
         }
@@ -241,7 +257,7 @@ public final class Regions {
             null
         );
         next.put(region.name(), region);
-        checkCount(world, next.size());
+        checkCount(world, Worktrees.MAIN, next.values());
         save(world, next);
         return region;
     }
@@ -349,8 +365,8 @@ public final class Regions {
 
     /**
      * Replaces, in one step, every region {@code script} saved on {@code branch} with
-     * {@code drafts}. A name it saved on another branch is taken over; one that is anyone
-     * else's is {@code region_name_taken}, and nothing changes.
+     * {@code drafts}, and leaves what it saved on other branches. A name that is anyone else's,
+     * on the branch or under the plain name, is {@code region_name_taken}, and nothing changes.
      */
     public synchronized Saved saveScript(
         String world,
@@ -366,21 +382,25 @@ public final class Regions {
                     "Region \"" + draft.name() + "\" is saved twice; give each region its own name."
                 );
         }
+        String suffix = suffix(branch);
         Map<String, Region> next = live(world);
         for (String name : names) {
-            Region taken = next.get(name);
-            if (
-                taken != null
-                && !(taken.source() == Region.Source.SCRIPT && script.equals(taken.script()))
-            ) {
-                throw new ProtocolError(
-                    "region_name_taken",
-                    "Region name \""
-                        + name
-                        + "\" is taken by a region "
-                        + owner(taken)
-                        + "; save it under another name, or remove that region first."
-                );
+            // On main these are the same one.
+            for (String full : List.of(name, name + suffix)) {
+                Region taken = next.get(full);
+                if (
+                    taken != null
+                    && !(taken.source() == Region.Source.SCRIPT && script.equals(taken.script()))
+                ) {
+                    throw new ProtocolError(
+                        "region_name_taken",
+                        "Region name \""
+                            + full
+                            + "\" is taken by a region "
+                            + owner(taken)
+                            + "; save it under another name, or remove that region first."
+                    );
+                }
             }
         }
         List<String> before = next.values().stream()
@@ -392,11 +412,13 @@ public final class Regions {
             .map(Region::name)
             .toList();
         before.forEach(next::remove);
+        List<String> saved = names.stream().map(name -> name + suffix).toList();
         for (Draft draft : drafts) {
+            String full = draft.name() + suffix;
             next.put(
-                draft.name(),
+                full,
                 new Region(
-                    draft.name(),
+                    full,
                     List.copyOf(draft.box()),
                     draft.tags() == null ? List.of() : List.copyOf(draft.tags()),
                     draft.color(),
@@ -408,13 +430,10 @@ public final class Regions {
                 )
             );
         }
-        checkCount(world, next.size());
+        checkCount(world, branch, next.values());
         if (!before.isEmpty() || !drafts.isEmpty())
             save(world, next);
-        return new Saved(
-            List.copyOf(names),
-            before.stream().filter(name -> !names.contains(name)).toList()
-        );
+        return new Saved(saved, before.stream().filter(name -> !saved.contains(name)).toList());
     }
 
     private static String owner(Region region) {
@@ -539,8 +558,18 @@ public final class Regions {
     }
 
     private static Region read(JsonObject json) {
+        String source = text(json, "source"),
+            script = text(json, "script"),
+            branch = text(json, "branch");
         String name = json.get("name").getAsString();
-        if (!NAME.matcher(name).matches())
+        boolean ofScript = Region.Source.SCRIPT.id().equals(source);
+        if (ofScript && (script == null || branch == null))
+            throw new IllegalArgumentException("script of " + name);
+        String suffix = ofScript ? suffix(branch) : "";
+        // Earlier versions wrote only the plain name.
+        String plain =
+            name.endsWith(suffix) ? name.substring(0, name.length() - suffix.length()) : name;
+        if (!NAME.matcher(plain).matches())
             throw new IllegalArgumentException("region name " + name);
         JsonArray box = json.getAsJsonArray("box");
         if (box.size() != 6)
@@ -554,15 +583,10 @@ public final class Regions {
         String color = text(json, "color"),
             description = text(json, "description"),
             expires = text(json, "expires");
-        String source = text(json, "source"),
-            script = text(json, "script"),
-            branch = text(json, "branch");
         if (color != null && !Annotation.COLORS.contains(color))
             throw new IllegalArgumentException("color of " + name);
-        if (Region.Source.SCRIPT.id().equals(source) && (script == null || branch == null))
-            throw new IllegalArgumentException("script of " + name);
         return new Region(
-            name,
+            plain + suffix,
             List.copyOf(corners),
             List.copyOf(tags),
             color,
