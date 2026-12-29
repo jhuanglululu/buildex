@@ -9,10 +9,17 @@ from ._core import DYE_COLORS
 from ._picture import TIMES, VIEWS
 from .errors import BuildexError, PluginError
 
+# The options that take coordinates, which may be written with commas.
+_COORDINATES = {"--eye", "--look-at", "--box", "--line", "--at", "--origin", "--tp", "--from", "--to"}
+_NUMBER = r"\s*[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?\s*"
+_NUMBERS = re.compile(rf"{_NUMBER}(,{_NUMBER})*,?")
+
 
 def _parser():
     parser = argparse.ArgumentParser(prog="buildex", description="Build in a Minecraft world "
-                                     "through the Buildex plugin.")
+                                     "through the Buildex plugin.",
+                                     epilog="Coordinates can also be written with commas: "
+                                            "--eye -3,72,0 is --eye -3 72 0.")
     commands = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
 
     connect = commands.add_parser(
@@ -686,6 +693,26 @@ def _extract(options):
     return _assets.extract(_assets.find_jar(version), version, options.force)
 
 
+def _without_commas(argv):
+    """The arguments with the coordinates that are written with commas (-3,72,0) apart, each as
+    it was written: argparse would take the first minus sign for an option."""
+    out, wanted = [], False
+    for word in argv:
+        option, equals, value = word.partition("=")
+        if option in _COORDINATES and equals and _NUMBERS.fullmatch(value):
+            out.append(option)
+            word, wanted = value, True
+        elif word in _COORDINATES:
+            wanted = True
+        else:
+            wanted = wanted and _NUMBERS.fullmatch(word) is not None
+        if wanted and "," in word:
+            out += [number.strip() for number in word.split(",") if number.strip()]
+        else:
+            out.append(word)
+    return out
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else list(argv)
     script_args = []
@@ -693,7 +720,7 @@ def main(argv=None):
         split = argv.index("--")
         argv, script_args = argv[:split], argv[split + 1:]
     parser = _parser()
-    options = parser.parse_args(argv)
+    options = parser.parse_args(_without_commas(argv))
     if script_args and options.command != "run":
         parser.error(f"only `buildex run` takes arguments after --, got {' '.join(script_args)}")
     try:

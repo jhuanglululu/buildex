@@ -8,6 +8,7 @@
 - `log`, `diff` and `worktree conflicts` are paged with `--page N` and `--limit N` (default 50). With more than one page they end with a line like `page 1/7  (4 of 25)`.
 - Block states are printed without the `minecraft:` prefix.
 - A box may give its two corners in any order.
+- Coordinates can be written apart or with commas: `--eye -3 72 0`, `--eye -3,72,0`, `--box "0, 64, 0, 9, 70, 9"`.
 
 ## run
 
