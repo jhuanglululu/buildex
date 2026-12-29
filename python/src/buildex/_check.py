@@ -1,8 +1,11 @@
-"""`buildex check`: blocks of a capture that are not where or how the game would have them. The
-rules read tags and shapes from the server's catalog, and nothing is changed."""
+"""`buildex check`: blocks of a capture that are not where or how the game would have them, and signs
+that cannot be read. The rules read tags and shapes from the server's catalog, and nothing is
+changed."""
+import json
+import unicodedata
 from collections import Counter
 
-from . import _core, _update, directions
+from . import _core, _nbt, _update, directions
 from ._loaded import SIDES, Loaded, beside, is_custom
 from ._worktree import _count
 from .blocks import Block, _namespaced
@@ -216,7 +219,38 @@ def unconnected(loaded):
         _core.finish()
 
 
-RULES = {rule.__name__: rule for rule in (floating, leak, falling, unsupported, half, unconnected)}
+def sign(loaded):
+    """Signs without text on a side that shows, and lines wider than the sign. The game wraps such
+    a line and draws only the first part."""
+    lines = []
+    for cell, data in sorted(loaded.data.items()):
+        name = loaded.names[loaded.cells[cell]]
+        if is_custom(name) or not name.endswith("_sign"):
+            continue
+        text = _sign_text(data)
+        if text is None:
+            continue
+        # Only a wall sign has its back to a wall: one that hangs from a wall sticks out of it.
+        shows = ("front",) if name.endswith("_wall_sign") else ("front", "back")
+        blank = [side for side, rows in text.items() if all(map(_is_blank, rows))]
+        found = (["empty"] if len(blank) == 2 else
+                 [f"empty on the {side}" for side in blank if side in shows])
+        widest = 60 if name.endswith("_hanging_sign") else 90
+        for side in shows:
+            for number, row in enumerate(text[side], 1):
+                over = _width(row) - widest
+                if over > 0:
+                    said = json.dumps("".join(letter or "..." for letter, _ in row),
+                                      ensure_ascii=False)
+                    least = "at least " if any(letter is None for letter, _ in row) else ""
+                    found.append(f"{said} on line {number} of the {side} is {least}"
+                                 f"{_count(over if over % 1 else int(over), 'pixel')} too wide")
+        lines += [(f"{name}  {what}", _at(loaded.at(cell))) for what in found]
+    return lines
+
+
+RULES = {rule.__name__: rule
+         for rule in (floating, leak, falling, unsupported, half, unconnected, sign)}
 
 
 # What a block stands on or hangs from ----------------------------------------------------------
@@ -287,3 +321,92 @@ def _lines(loaded, mask, why):
 
 def _at(position):
     return " ".join(map(str, position))
+
+
+# What signs say --------------------------------------------------------------------------------
+# A line is a list of (letter, whether it is bold). The letter is None for a part that only the game
+# can write out, such as a translation, or that is in another font.
+
+def _sign_text(data):
+    """{"front": lines, "back": lines} of a sign's block-entity data, or None when it has no text
+    to read."""
+    try:
+        tag = _nbt.parse_snbt(data.get("clientSnbt", "{}"))
+    except _nbt.NBTError:
+        tag = {}
+    if "front_text" in tag or "back_text" in tag:
+        # As the game has it; the written fields hold it without its styles.
+        return {side: [list(_letters(line)) for line in tag.get(f"{side}_text", {}).get("messages", ())]
+                for side in ("front", "back")}
+    if "front" in data and "back" in data:
+        return {side: [list(_letters(line)) for line in data[side]["lines"]]
+                for side in ("front", "back")}
+    return None
+
+
+def _letters(part, bold=False, font="minecraft:default"):
+    """The letters of a text component."""
+    if isinstance(part, list):
+        # The others are written in the style of the first.
+        if part and isinstance(part[0], dict):
+            bold, font = bool(part[0].get("bold", bold)), part[0].get("font", font)
+        for each in part:
+            yield from _letters(each, bold, font)
+        return
+    if isinstance(part, dict) and set(part) == {""}:
+        part = part[""]         # how a list of mixed tags holds a string
+    if isinstance(part, str):
+        part = {"text": part}
+    bold, font = bool(part.get("bold", bold)), part.get("font", font)
+    text = part.get("text")
+    if text is None or text and font not in ("minecraft:default", "default"):
+        yield None, bold
+    else:
+        now, letters = bold, iter(text)
+        for letter in letters:
+            if letter != "\u00a7":
+                yield letter, now
+                continue
+            code = next(letters, "").lower()
+            now = True if code == "l" else bold if code == "r" else (
+                now and code not in set("0123456789abcdef"))
+    for each in part.get("extra", ()):
+        yield from _letters(each, bold, font)
+
+
+def _is_blank(row):
+    return all(letter is not None and letter.isspace() for letter, _ in row)
+
+
+def _width(row):
+    """The pixels that the known letters of a line take, without the spaces at its end."""
+    end = len(row)
+    while end and row[end - 1][0] == " ":
+        end -= 1
+    return sum(_advance(letter, bold) for letter, bold in row[:end] if letter is not None)
+
+
+def _advance(letter, bold):
+    """The pixels from a letter to the next one in the game's default font."""
+    if letter not in _ADVANCES and unicodedata.east_asian_width(letter) in "WF":
+        # From Unifont, at half its size, where bold is half a pixel wider too.
+        return (8 if "\uac00" <= letter <= "\ud7a3" else 9) + bold / 2
+    return _ADVANCES.get(letter, 6) + bold
+
+
+# Measured from the font's pictures in Minecraft 26.4.1: the Latin, Greek and Cyrillic letters, marks
+# and symbols that are not 6 wide, and the emoji that it draws itself.
+_ADVANCES = {letter: advance for advance, letters in {
+    2: "!',.:;i|¡¦·ıǀǃ;·і⁏⏽",
+    3: "`l´ìíįĺļίι‘’‚•′‵",
+    4: " \"()*I[]t{}¨­¹ÌÍÎÏîïĪīĮİľŀţŧſƖƗƚƫƭǁǏǐțȴΙΪϊІЇїӀ‐‑‹›‼⁎⁑⁒∥⋆⏴⏵⏸◘◦♀♩♭♮",
+    5: "<>fkª°²³ºĨĩĬĭĳķĸłťƙǩȊȋȶκгкѓќҕӄӷ“”„″‶⁊∁⌡▌●",
+    6: "⚡〒ㄥ＋",
+    7: "@~«¶»ÐĐđħŁƀƄƅƇƈƉƑƓƝƬƳǤǥȽɃɇɈɉɊɋɌɍσϔЊЋДЦЪдщъыђњћѢѣѴѵѶѷҊҋҌҍҒҗҚҞҠҢңҤҥҨҩҲҳҵҶҷӅӆӉӊӍӎӹӺԆԇԎԏ"
+       "ԤԥԦԧԨԩԬԭԮԯ–‴‷⁋₣₫€₭₺₽₾⅟⇵√∝≈≡≢⏩⏪⏯▶▷◀◁⛄✔✘❌🔥🪓",
+    8: "¤©®¼½¾ďĦŉƁƊƠơƢƣƤƯưƴǉȡȵɄɎɏΆΈΉΌΎΏωώЂЉЖФШЫЮюљҴҼҽҾҿӁӜӸԄԅ…‰※⁂⁈⁉₦₩₪₱₳₴₷₻℗⅙⅚←→⇄∀∅∛∜∞≔⌀⌂⌘⌚⌛⌠"
+       "⏭⏮⏳⏻⏼║╖╗╜╝╢╣░◎☂☃☄★☆☈☔☠☻♫♬⚀⚁⚂⚃⚄⚅⚐⚑⚓⚔⚗⛨✂✉✎❄❤⭐🔔🧪🪣",
+    9: "ƕǶЩҖҦҧԂԃԈԉԊԋԔԕԖԗԠԡԢԣ—‱⁗™⅐⅑⅓⅔⅕⅖⅗⅛⅜⅝⅞↉↔⇏⇒⇔─┌└├┬┴┼═╒╓╔╘╙╚╞╟╠╤╥╦╧╨╩╪╫╬▀▄█▐▒▓☀☁☽⛈⛏",
+    10: "ÆæŒœǄǅǆǇǈǊǋǌǢǣǱǲǳǼǽȸȹϓӔӕԘԙԪԫ⁇₧₨₯№ℹ⅒⅘①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳ⒶⒷⒸⒹⒺⒻⒼⒽⒾⒿⓀⓁⓂⓃⓄⓅⓆⓇⓈⓉⓊⓋⓌⓍⓎⓏⓐⓑ"
+        "ⓒⓓⓔⓕⓖⓗⓘⓙⓚⓛⓜⓝⓞⓟⓠⓡⓢⓣⓤⓥⓦⓧⓨⓩ⓪☐☑☒☜☞☮☯⚠",
+}.items() for letter in letters}

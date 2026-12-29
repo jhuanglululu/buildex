@@ -78,6 +78,17 @@ def test_check_expects_no_reaction_of_a_custom_block(custom, capsys):
     assert capsys.readouterr().out.splitlines() == ["falling  1", "  sand  would fall:  1 62 1"]
 
 
+def test_check_reads_no_custom_block_as_a_sign(custom, capsys):
+    blank = {"lines": ["", "", "", ""], "color": "black", "glowing": False}
+    for x, state in enumerate(("rpg:shop_sign", "minecraft:oak_sign[rotation=0,waterlogged=false]")):
+        custom.world[(x, 61, 0)] = state
+        custom.block_entities[(x, 61, 0)] = {"front": blank, "back": blank, "waxed": False}
+    assert main(["capture", "scene", "--box", "0", "60", "0", "4", "64", "4"]) == 0
+    capsys.readouterr()
+    assert main(["check", "scene", "--only", "sign"]) == 1
+    assert capsys.readouterr().out.splitlines() == ["sign  1", "  oak_sign  empty:  1 61 0"]
+
+
 def test_an_unknown_custom_block_is_refused(custom, run, capsys):
     assert run("""
         from buildex import place_block

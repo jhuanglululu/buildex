@@ -256,16 +256,17 @@ def _parser():
         plane.add_argument(f"--{axis}", type=int, metavar="N", help=f"the layer at {axis} N")
 
     check = commands.add_parser(
-        "check", help="find misplaced blocks in captures",
+        "check", help="find misplaced blocks and unreadable signs in captures",
         description="Look through captures for blocks that are not where or how the game would "
-                    "have them, print how many of each kind there are and where, and exit with "
-                    "status 1 when there are any. "
+                    "have them and signs that cannot be read, print how many of each kind there "
+                    "are and where, and exit with status 1 when there are any. "
                     "Nothing is changed. Rules: floating (blocks joined to neither the ground "
                     "nor the capture's edge), leak (water and lava that would flow out), falling "
                     "(sand and the like over air), unsupported (plants, torches, carpets, signs "
                     "and others without the block they need), half (doors, beds and tall plants "
                     "without their other part), unconnected (fences, panes, walls and stairs "
-                    "that do not fit their neighbors).")
+                    "that do not fit their neighbors), sign (signs without text on a side that "
+                    "shows, and lines wider than the sign).")
     check.add_argument("captures", nargs="+", metavar="CAPTURE")
     check.add_argument("--only", metavar="LIST", help="rules to use, separated by commas "
                                                       "(default all)")

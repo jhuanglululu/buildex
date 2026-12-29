@@ -64,7 +64,7 @@ buildex picture house-v1 house-v2 --views iso-ne,iso-sw,top
 They read a capture and change nothing. Decide yourself what to fix: a build may break a rule on purpose.
 
 ```
-buildex check house-v2                                  # floating blocks, leaks, falling sand, half doors ...
+buildex check house-v2                                  # floating blocks, leaks, half doors, empty signs ...
 buildex walk house-v2 --from gate --to hall attic       # views, or one eye position X Y Z
 buildex walk house-v2 --from gate --to-tag room         # every region with the tag
 buildex walk house-v2 --from gate                       # everywhere: where players get trapped or leave

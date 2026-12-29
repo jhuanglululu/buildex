@@ -8,11 +8,12 @@ BOX = ["--box", "0", "60", "0", "9", "67", "6"]
 
 @pytest.fixture
 def look(plugin, capsys):
-    """look(cells, *argv): capture a stone floor at y 60 with these cells on it, run the command
-    and return its status and lines."""
-    def look(cells, *argv):
+    """look(cells, *argv, data={}): capture a stone floor at y 60 with these cells and their
+    block-entity data on it, run the command and return its status and lines."""
+    def look(cells, *argv, data={}):
         plugin.world = {(x, 60, z): "minecraft:stone" for x in range(10) for z in range(7)}
         plugin.world.update({at: "minecraft:" + state for at, state in cells.items()})
+        plugin.block_entities = dict(data)
         assert main(["capture", "scene", *BOX]) == 0
         capsys.readouterr()
         status = main([argv[0], "scene", *argv[1:]])
@@ -69,6 +70,55 @@ FENCE = "oak_fence[east={},north=false,south=false,waterlogged=false,west={}]"
 def test_check_finds_what_is_wrong_and_only_that(look, cells, found):
     status, lines = look(cells, "check")
     assert [line for line in lines if not line.startswith("nothing found: ")] == found
+    assert status == (1 if found else 0)
+
+
+def _says(front, back='""'):
+    """A sign's block-entity data with these SNBT text components as the first lines."""
+    side = '{{color:"black",has_glowing_text:0b,messages:[{},"","",""]}}'.format
+    return {"clientSnbt": f"{{back_text:{side(back)},front_text:{side(front)},is_waxed:0b}}"}
+
+
+STANDING = "oak_sign[rotation=0,waterlogged=false]"
+WALL = "oak_wall_sign[facing=south,waterlogged=false]"
+HANGING = "oak_hanging_sign[attached=false,rotation=0,waterlogged=false]"
+WALL_HANGING = "oak_wall_hanging_sign[facing=south,waterlogged=false]"
+
+
+# Widths: "A" and most letters take 6 pixels, "i" 2, a space 4, a Chinese letter 9.
+@pytest.mark.parametrize("state, data, found", [
+    (STANDING, _says('""', '" "'), ["empty"]),
+    (STANDING, _says('"Inn"'), ["empty on the back"]),
+    (STANDING, _says('""', '"Inn"'), ["empty on the front"]),
+    (WALL, _says('"Inn"'), []),
+    (WALL, _says('""', '"Inn"'), ["empty on the front"]),
+    (HANGING, _says('"Inn"'), ["empty on the back"]),
+    (WALL_HANGING, _says('"Inn"'), ["empty on the back"]),
+    (WALL, _says(f'"{"A" * 15}"'), []),
+    (WALL, _says(f'"{"A" * 15}   "'), []),
+    (WALL, _says(f'"{"A" * 15}i"'), [f'"{"A" * 15}i" on line 1 of the front is 2 pixels too wide']),
+    (WALL, _says('"Inn"', f'"{"A" * 40}"'), []),
+    (WALL_HANGING, _says('"Inn"', '"冒險者公會大廳"'),
+     ['"冒險者公會大廳" on line 1 of the back is 3 pixels too wide']),
+    # Bold from a component, inherited by what follows it, and from a formatting code.
+    (WALL, _says('{text:"AAAAAAA",bold:1b,extra:["AAAAAA"]}'),
+     ['"AAAAAAAAAAAAA" on line 1 of the front is 1 pixel too wide']),
+    (WALL, _says('"§lAAAAAAAAAAAAA"'), ['"AAAAAAAAAAAAA" on line 1 of the front is 1 pixel too wide']),
+    # Only the game knows what a translation says: it is some text, of unknown width.
+    (WALL, _says('{translate:"block.minecraft.waxed_weathered_cut_copper_stairs"}'), []),
+    (WALL, _says(f'["{"A" * 16}",{{translate:"a.b"}}]'),
+     [f'"{"A" * 16}..." on line 1 of the front is at least 6 pixels too wide']),
+    # Without the client's tag there are the lines a script writes, or nothing to go by.
+    (WALL, {"clientSnbt": "{}", "front": {"lines": ["", "A" * 16, "", ""]}, "back": {"lines": [""] * 4}},
+     [f'"{"A" * 16}" on line 2 of the front is 6 pixels too wide']),
+    (STANDING, {"clientSnbt": "{}"}, []),
+])
+def test_check_reads_signs(look, state, data, found):
+    at = (4, 61, 3)
+    status, lines = look({at: state}, "check", "--only", "sign", data={at: data})
+    name = state.partition("[")[0]
+    assert lines == ([f"sign  {len(found)}", *(f"  {name}  {what}:  4 61 3" for what in found)]
+                     if found else ["nothing found: sign"])
     assert status == (1 if found else 0)
 
 

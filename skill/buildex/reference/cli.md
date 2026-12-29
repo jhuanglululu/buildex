@@ -117,7 +117,7 @@ half  12
   ...
 unconnected  2
   2 x glass_pane  not joined to its neighbors as the game would:  11 65 34,  11 66 34
-nothing found: floating leak falling unsupported
+nothing found: floating leak falling unsupported sign
 ```
 
 | Rule | Finds |
@@ -128,8 +128,10 @@ nothing found: floating leak falling unsupported
 | `unsupported` | Plants on ground they do not grow on; torches, carpets, rails, lanterns, ladders, signs, banners, buttons and vines without the block they need. |
 | `half` | Doors, beds and tall plants without their other part. |
 | `unconnected` | Fences, panes, bars, walls, gates and stair corners whose state differs from the one the game gives them. |
+| `sign` | Signs with no text, or none on one side; of a wall sign only the front counts, while every hanging sign shows both. Lines wider than the sign, of which the game draws only the first part: 90 pixels fit on a sign, 60 on a hanging sign. |
 
 - `buildex check house garden` checks several captures, each under its name.
+- Most letters are 6 pixels wide, Chinese ones 9, and bold adds one (half of one to Chinese), so 15 letters or 10 Chinese ones fit on a sign, and 10 or 6 on a hanging sign. Translations count as text but not toward the width.
 - `--only floating,leak` uses some rules. `--limit N` prints more positions for each kind (4 by default).
 - The first check in a project may ask the server for its block list; after that no server is needed.
 

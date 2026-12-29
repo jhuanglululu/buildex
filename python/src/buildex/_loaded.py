@@ -20,7 +20,8 @@ class Loaded:
         _, self.manifest = _manifest(name)
         self.name = name
         self.low, self.high = tuple(self.manifest["box"][:3]), tuple(self.manifest["box"][3:])
-        numbers, files = {}, {}
+        numbers, files, entities = {}, {}, {}
+        self._entities = []     # (position of a section, its block-entity data)
         self.cells = np.zeros([b - a + 1 for a, b in zip(self.low, self.high)], np.uint32)
         for entry in self.manifest["sections"]:
             hash = entry["hash"]
@@ -31,7 +32,9 @@ class Loaded:
                 files[hash] = (known[0] if section.indices is None else
                                known[np.array(section.indices, np.uint16)]
                                .reshape(16, 16, 16).transpose(2, 0, 1))
+                entities[hash] = section.block_entities
             at = [n * 16 for n in entry["at"]]
+            self._entities.append((at, entities[hash]))
             first = [max(a, n) for a, n in zip(self.low, at)]
             last = [min(b, n + 15) for b, n in zip(self.high, at)]
             if any(a > b for a, b in zip(first, last)):
@@ -67,6 +70,17 @@ class Loaded:
                  {tag.removeprefix("minecraft:") for tag in entry["tags"]}
                  for entry in self.catalog["blocks"]}
         return [known.get(_parse(look)[0], set()) for look in self.looks]
+
+    @cached_property
+    def data(self):
+        """{cell: block-entity data}, as the sections hold it, for the cells inside the box."""
+        found = {}
+        for at, entities in self._entities:
+            for index, data in entities.items():
+                position = (at[0] + index % 16, at[1] + index // 256, at[2] + index // 16 % 16)
+                if all(a <= n <= b for a, n, b in zip(self.low, position, self.high)):
+                    found[tuple(n - a for n, a in zip(position, self.low))] = data
+        return found
 
     def where(self, test):
         """The cells whose state passes test(name, props, tags), as an array of booleans."""
