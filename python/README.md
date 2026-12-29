@@ -45,6 +45,7 @@ buildex players                                        # eye positions and the b
 buildex region put courtyard --box 100 64 -50 140 64 -10
 buildex capture yard --region courtyard                # --region NAME wherever --box goes
 buildex region put door --box 124 65 -30 124 66 -30 --tag entrance --color yellow
+buildex region list --json                             # for programs; also with --tag
 buildex region hide --tag entrance                     # or show, remove; for the players online
 buildex annotate put path --line 124 65 -30 124 65 -40 --color yellow
 buildex annotate put door-label --at 124 67 -30 --text "door here"   # whole numbers: block centres

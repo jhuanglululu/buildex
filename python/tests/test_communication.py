@@ -1,5 +1,7 @@
 """`buildex players`, `region`, `annotate`, `tell`, `--region` in place of `--box`, and the
 `regions` script API, against the fake plugin."""
+import json
+
 import pytest
 
 from buildex import regions
@@ -55,6 +57,17 @@ def test_region_put_list_remove(plugin, capsys, tokyo):
     assert main(["region", "remove", "--tag", "wall"]) == 0
     assert main(["region", "list"]) == 0
     assert _out(capsys) == ["courtyard removed", "gate removed", "no regions removed", "no regions"]
+
+
+def test_region_list_as_json(plugin, capsys):
+    gate = {"name": "gate+other", "box": [1, 2, 3, 4, 5, 6], "tags": ["wall", "from_script"],
+            "color": "red", "description": "北門", "script": "wall.py", "branch": "other"}
+    yard = {"name": "yard", "box": [0, 0, 0, 1, 1, 1], "tags": ["from_agent"], "color": "lime",
+            "description": "", "expires": "2026-12-26T06:31:00Z"}
+    plugin.regions.update({"yard": yard, "gate+other": gate})
+    for argv, items in (([], [gate, yard]), (["--tag", "wall"], [gate]), (["--tag", "roof"], [])):
+        assert main(["region", "list", "--json", *argv]) == 0
+        assert json.loads(capsys.readouterr().out) == items
 
 
 def test_region_list_fetches_every_page(plugin, capsys):

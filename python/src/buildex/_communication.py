@@ -81,8 +81,11 @@ def region_tag(names, add, remove):
     return 0
 
 
-def region_list(tags):
+def region_list(tags, as_json=False):
     items = _session(lambda client: client.region_list(tags))
+    if as_json:
+        print(json.dumps(items, indent=2, ensure_ascii=False))
+        return 0
     if not items:
         print(f"no regions with the tag {' or '.join(tags)}" if tags else "no regions")
         return 0

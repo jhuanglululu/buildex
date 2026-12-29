@@ -367,9 +367,14 @@ def _parser():
     tag.add_argument("--add", action="append", metavar="TAG", help="a tag to add; repeat for more")
     tag.add_argument("--remove", action="append", metavar="TAG",
                      help="a tag to remove; repeat for more")
-    region_actions.add_parser("list", help="list the world's regions").add_argument(
-        "--tag", action="extend", nargs="+", metavar="TAG",
-        help="only regions with any of these tags")
+    listing = region_actions.add_parser(
+        "list", help="list the world's regions",
+        description="List the regions of every branch. What a script saved on the worktree NAME "
+                    "is listed as REGION+NAME, which works wherever a region is named.")
+    listing.add_argument("--tag", action="extend", nargs="+", metavar="TAG",
+                         help="only regions with any of these tags")
+    listing.add_argument("--json", action="store_true",
+                         help="print a JSON array of the regions, for programs")
     for action, help, description in (
             ("show", "show regions to the players online",
              "Show regions to every player online in the world. A tag also covers regions that "
@@ -575,7 +580,7 @@ def _communicate(parser, options):
                 parser.error("buildex region tag NAME... needs --add TAG or --remove TAG")
             return c.region_tag(options.names, options.add, options.remove)
         if options.action == "list":
-            return c.region_list(options.tag)
+            return c.region_list(options.tag, options.json)
         if bool(options.names) + bool(options.tag) + options.all != 1:
             parser.error(f"usage: buildex region {options.action} (NAME... | --tag TAG... | --all)")
         action = {"show": c.region_show, "hide": c.region_hide, "remove": c.region_remove}
