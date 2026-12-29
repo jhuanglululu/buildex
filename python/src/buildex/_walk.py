@@ -1,10 +1,16 @@
-"""`buildex walk`: whether a player on foot gets from one place of a capture to others."""
+"""`buildex walk`: whether a player on foot gets from one place of a capture to others, where they
+get to at all, and from where they don't get back."""
 import heapq
 import math
+from collections import deque
 
 from . import _views
+from ._communication import normalized
+from ._history import _session
 from ._loaded import Loaded, is_custom
+from ._worktree import _box, _count
 from .errors import BuildexError
+from .regions import _shown_on
 
 EYES = 1.62
 TALL = 1.8
@@ -12,6 +18,8 @@ SIDE = 0.3                  # half a player's width
 STEP = 0.6                  # what a player walks up without a jump
 JUMP = 1.25
 DROP = 3                    # blocks a player falls without being hurt
+DEADLY = 23
+NEAR = 2                    # how far a place given may be from where one stands
 JUMP_COST = 20              # steps of detour a jump is worth
 TINY = 1e-4
 ALL_ROUND = {"north": (0, -1), "east": (1, 0), "south": (0, 1), "west": (-1, 0)}
@@ -29,19 +37,89 @@ def walk(capture, start, goals):
     came = _explore(ground, first, set(wanted.values()))
     status = 0
     for name, goal in wanted.items():
-        head = f"{start[0]} -> {name}"
-        if goal in came:
-            steps, jumps = _retrace(came, goal)
-            print(f"{head}  reached  {len(steps)} steps"
-                  + (f"  {len(jumps)} jump{'' if len(jumps) == 1 else 's'}" if jumps else ""))
-            for place in jumps:
-                print(f"  jump up to {ground.text(place)}  onto {ground.below(place)}")
-        else:
-            status = 1
-            print(f"{head}  not reached; {len(came)} places can be")
-            for place in _nearest(came, goal):
-                print(f"  ends at {ground.text(place)}: {', '.join(ground.stops(place))}")
+        found = goal if goal in came else None
+        status |= _answer(ground, came, f"{start[0]} -> {name}", found, goal, goal)
     return status
+
+
+def walk_to_tags(capture, start, tags):
+    """The same with every region that has any of the tags as a goal."""
+    import numpy as np
+    loaded = Loaded(capture)
+    branch = loaded.manifest.get("branch") or "main"
+    regions = [region for region in _shown_on(_session(lambda client: client.region_list()), branch)
+               if not f"{region['name']}.".startswith("last_change.")]
+    wanted = [region for region in regions if set(tags) & set(region.get("tags") or ())]
+    if not wanted:
+        known = ", ".join(sorted({tag for region in regions for tag in region.get("tags") or ()}))
+        raise BuildexError(f"No region on {branch} has the tag {' or '.join(tags)}; "
+                           f"tags: {known or 'none'}.")
+    ground = _Ground(loaded)
+    came = _explore(ground, ground.stand(*start))
+    places = list(came)             # the nearest first
+    at = np.array(places)
+    status = 0
+    for region in wanted:
+        head = f"{start[0]} -> {region['name']}"
+        box = ground.inside(normalized(region["box"]))
+        if box is None:
+            status = 1
+            print(f"{head}  outside the capture")
+            continue
+        # The lowest and highest place in the box.
+        low, high = (box[0], box[2], box[1]), (box[3], box[5], box[4] + 1 - TINY)
+        there = ((at >= low) & (at <= high)).all(1)
+        if not there.any() and not ground.stands_in(box):
+            there = _beside(at, box)
+        found = places[int(there.argmax())] if there.any() else None
+        status |= _answer(ground, came, head, found, low, high)
+    return status
+
+
+def explore(capture, start, limit):
+    """Print how many places can be reached, where the way gets to the edge of the capture, and the
+    places without a way back; returns 1 when there are any of these."""
+    ground = _Ground(Loaded(capture))
+    first = ground.stand(*start)
+    ways = {first: []}
+    queue = deque([first])
+    while queue:
+        place = queue.popleft()
+        ways[place] = [near for near, _ in ground.near(place, falls=True)]
+        for near in ways[place]:
+            if near not in ways:
+                ways[near] = []
+                queue.append(near)
+    back = {place: [] for place in ways}
+    for place, nears in ways.items():
+        for near in nears:
+            back[near].append(place)
+    home = _joined(first, back.__getitem__, set(ways))
+    lost = {place: None for place in ways if place not in home}     # in the order they were reached
+    groups, left = [], set(lost)
+    for place in lost:
+        if place in left:
+            groups.append((place, _joined(place, lambda at: ways[at] + back[at], left)))
+            left -= groups[-1][1]
+    print(f"{start[0]}  {_count(len(ways), 'place')} can be reached")
+    edge = {}
+    for place in ways:
+        for side in ground.edges(place):
+            edge.setdefault(side, place)
+    print("edge of the capture  " + (",  ".join(f"{side} at {ground.text(edge[side])}"
+                                                for side in ALL_ROUND if side in edge)
+                                     or "not reached"))
+    if not lost:
+        print("every place has a way back")
+        return 0
+    print(f"no way back  {_count(len(lost), 'place')} in {_count(len(groups), 'group')}")
+    groups.sort(key=lambda group: -len(group[1]))
+    for example, group in groups[:limit]:
+        print(f"  {_count(len(group), 'place')}  {_box(ground.around(group))}:  "
+              f"{ground.text(example)}")
+    if len(groups) > limit:
+        print(f"  ... (--limit {len(groups)})")
+    return 1
 
 
 def place(words):
@@ -57,13 +135,24 @@ def place(words):
     return " ".join(words), eye
 
 
-def _explore(ground, first, goals):
-    """Every place reached: place -> (the place before it, whether by a jump). Ends early once
-    all goals are."""
+def _joined(first, near, among):
+    """The places among some that one gets to from the first, itself included."""
+    found, todo = {first}, [first]
+    while todo:
+        for place in near(todo.pop()):
+            if place in among and place not in found:
+                found.add(place)
+                todo.append(place)
+    return found
+
+
+def _explore(ground, first, goals=None):
+    """Every place reached, the nearest first: place -> (the place before it, whether by a jump).
+    With goals, ends early once all of them are."""
     came, best = {}, {first: 0}
     queue = [(0, first, None, False)]
-    left = set(goals)
-    while queue and left:
+    left = set(goals or ())
+    while queue and (goals is None or left):
         cost, place, before, jumped = heapq.heappop(queue)
         if place in came:
             continue
@@ -89,19 +178,46 @@ def _retrace(came, goal):
     return steps, jumps[::-1]
 
 
-def _nearest(came, goal, count=3, apart=4):
+def _answer(ground, came, head, found, low, high):
+    """Print the way to the place found, or, when there is none, the places the way ends at nearest
+    to the goal, which is all between the places low and high; returns the exit status."""
+    if found is not None:
+        steps, jumps = _retrace(came, found)
+        print(f"{head}  reached  {len(steps)} steps"
+              + (f"  {len(jumps)} jump{'' if len(jumps) == 1 else 's'}" if jumps else ""))
+        for place in jumps:
+            print(f"  jump up to {ground.text(place)}  onto {ground.below(place)}")
+        return 0
+    print(f"{head}  not reached; {len(came)} places can be")
+    for place in _nearest(came, low, high):
+        print(f"  ends at {ground.text(place)}: {', '.join(ground.stops(place))}")
+    return 1
+
+
+def _nearest(came, low, high, count=3, apart=4):
     """The reached places nearest to a goal, some way from each other. Height counts more: on
     foot, the room under a place is far from it."""
-    def away(place):
-        return math.dist((place[0], place[1], 4 * place[2]), (goal[0], goal[1], 4 * goal[2])), place
-
+    import numpy as np
+    places = list(came)
+    at = np.array(places)
+    off = np.maximum(np.maximum(low - at, at - high), 0) * (1, 1, 4)
     chosen = []
-    for place in sorted(came, key=away):
-        if all(math.dist(place, other) >= apart for other in chosen):
-            chosen.append(place)
+    for i in np.lexsort((*at.T[::-1], (off ** 2).sum(1))):
+        if all(math.dist(places[i], other) >= apart for other in chosen):
+            chosen.append(places[i])
             if len(chosen) == count:
                 break
     return chosen
+
+
+def _beside(at, box):
+    """Which places have the player's feet or head in the box or in a cell that shares a face with
+    one of its cells."""
+    import numpy as np
+    feet = np.floor(at[:, 2] + TINY)
+    off = [np.maximum(np.maximum(low - cell, cell - high), 0) for low, cell, high in (
+        (box[0], at[:, 0], box[3]), (box[2], at[:, 1], box[5]), (box[1] - 1, feet, box[4]))]
+    return sum(off) <= 1
 
 
 class _Ground:
@@ -109,6 +225,7 @@ class _Ground:
     the height of the feet above the array's bottom."""
 
     def __init__(self, loaded):
+        import numpy as np
         self.loaded = loaded
         self.cells = loaded.cells
         given = loaded.manifest["states"]
@@ -124,11 +241,18 @@ class _Ground:
                 self.shapes[number] = []
             self.trapdoor[number] = opens and "trapdoors" in tags
         self.moves = {}
+        # Blocks that are the same to walk on have one number here.
+        kinds = {}
+        self.kinds = np.array([
+            kinds.setdefault((str(shape), climbable, trapdoor, name in BURNS, name == "water"), len(kinds))
+            for shape, climbable, trapdoor, name in zip(self.shapes, self.climbable, self.trapdoor,
+                                                        loaded.names)], np.uint16)[self.cells]
 
     # Places ----------------------------------------------------------------------------------
 
     def stand(self, name, eye):
-        """The place a player with these eyes stands at, or falls to."""
+        """The place a player with these eyes stands at, or falls to. When there is none, the
+        nearest height to stand at in the column, if it is not far; the output says so."""
         low, high = self.loaded.low, self.loaded.high
         x, z = math.floor(eye[0]) - low[0], math.floor(eye[2]) - low[2]
         feet = eye[1] - EYES - low[1]
@@ -138,19 +262,63 @@ class _Ground:
                                f"({' '.join(map(str, low))} .. {' '.join(map(str, high))}).")
         boxes = self._boxes(x, z, 0, self.cells.shape[1])
         tops = [box[4] for box in boxes if _over(box, 0.5, 0.5) and box[4] <= feet + STEP]
-        if not tops:
-            raise BuildexError(f"There is nothing to stand on below {name} in the capture.")
-        top = max(tops)
-        hit = _hit(boxes, 0.5, 0.5, top)
-        if hit:
-            raise BuildexError(f"A player cannot stand at {name}: "
-                               f"{self._name(x, z, hit[6])} is in the way.")
-        return x, z, round(top, 4)
+        hit = _hit(boxes, 0.5, 0.5, max(tops)) if tops else None
+        if tops and not hit:
+            return x, z, round(max(tops), 4)
+        near = min(self._heights(x, z, boxes), key=lambda height: abs(height - feet), default=None)
+        if near is not None and abs(near - feet) <= NEAR + TINY:
+            print(f"{name}  taken as {self.text((x, z, near))}, the nearest height to stand at")
+            return x, z, near
+        wrong = (f"A player cannot stand at {name}: {self._name(x, z, hit[6])} is in the way."
+                 if hit else f"There is nothing to stand on below {name} in the capture.")
+        if near is not None:
+            wrong += (f" The nearest height to stand at there is {near + low[1]:g}, with the eyes "
+                      f"at {round(near + low[1] + EYES, 4):g}.")
+        raise BuildexError(wrong)
 
-    def near(self, place):
-        """(place, whether by a jump) for everywhere one move leads."""
+    def _heights(self, x, z, boxes):
+        """The heights in a column, whose boxes these are, where a player has room to stand."""
+        tops = sorted({round(box[4], 4) for box in boxes if _over(box, 0.5, 0.5)})
+        return [top for top in tops
+                if not _hit(boxes, 0.5, 0.5, top) and self._harms(x, z, top) is None]
+
+    def inside(self, box):
+        """The part of a box of the world that is in the capture, as cells of the array; or None."""
+        low, high = self.loaded.low, self.loaded.high
+        box = ([max(a, b) - b for a, b in zip(box[:3], low)]
+               + [min(a, b) - c for a, b, c in zip(box[3:], high, low)])
+        return box if all(a <= b for a, b in zip(box[:3], box[3:])) else None
+
+    def stands_in(self, box):
+        """Whether a player can stand anywhere with the feet in a box of cells."""
+        import numpy as np
+        x1, y1, z1, x2, y2, z2 = box
+        solid = np.array([bool(shape) for shape in self.shapes])[
+            self.cells[x1:x2 + 1, max(y1 - 2, 0):y2 + 1, z1:z2 + 1]]
+        for x, z in np.argwhere(solid.any(1)).tolist():
+            x, z = x + x1, z + z1
+            boxes = self._boxes(x, z, y1 - 2, y2 + 3)
+            if any(y1 <= height + TINY and height < y2 + 1 - TINY
+                   for height in self._heights(x, z, boxes)):
+                return True
+        return False
+
+    def edges(self, place):
+        """The sides on which a place is at the edge of the capture."""
+        x, z, _ = place
+        return [side for side, (dx, dz) in ALL_ROUND.items()
+                if not (0 <= x + dx < self.cells.shape[0] and 0 <= z + dz < self.cells.shape[2])]
+
+    def around(self, places):
+        """The box in the world of the blocks the feet are in at these places."""
+        cells = [(x, math.floor(feet + TINY), z) for x, z, feet in places]
+        return [n for pick in (min, max) for n in self.loaded.at(map(pick, zip(*cells)))]
+
+    def near(self, place, falls=False):
+        """(place, whether by a jump) for everywhere one move leads; with falls, also a fall of
+        more than DROP blocks that doesn't kill."""
         for side in ALL_ROUND:
-            found, jump = self.move(place, side)
+            found, jump = self.move(place, side, falls)
             if found is not None:
                 yield found, jump
         x, z, feet = place
@@ -182,7 +350,7 @@ class _Ground:
 
     # Moves -----------------------------------------------------------------------------------
 
-    def move(self, place, side):
+    def move(self, place, side, falls=False):
         """(the place one block toward side, whether by a jump), or (None, what stops it)."""
         x, z, feet = place
         dx, dz = ALL_ROUND[side]
@@ -191,15 +359,16 @@ class _Ground:
         # The same blocks around the feet always give the same answer.
         base = math.floor(feet + TINY)
         around = slice(max(base - UNDER, 0), base + OVER)
-        key = (side, round(feet - base, 4), min(base, UNDER), self.cells[x, around, z].tobytes(),
-               self.cells[x + dx, around, z + dz].tobytes())
+        key = (side, round(feet - base, 4), min(base, UNDER), self.kinds[x, around, z].tobytes(),
+               self.kinds[x + dx, around, z + dz].tobytes())
         if key not in self.moves:
             self.moves[key] = self._move(x, z, feet, dx, dz, base)
         kind, value = self.moves[key]
         if kind == "to" or kind == "jump":
             return (x + dx, z + dz, round(base + value, 4)), kind == "jump"
         if kind == "drop":
-            return None, "a drop"
+            landing = self._fall(x + dx, z + dz, base + value) if falls else None
+            return (None, "a drop") if landing is None else ((x + dx, z + dz, landing), False)
         at = (x + dx * value[0], base + value[1], z + dz * value[0])
         return None, f"{self.loaded.names[self.cells[at]]} at {' '.join(map(str, self.loaded.at(at)))}"
 
@@ -228,11 +397,22 @@ class _Ground:
         if height - landing > TINY and self._holds(nx, nz, height):
             landing = height
         if height - landing > DROP:
-            return "drop", None
+            return "drop", height - base
         harm = self._harms(nx, nz, landing)
         if harm is not None:
             return "stop", (1, harm - base)
         return kind, landing - base
+
+    def _fall(self, x, z, feet):
+        """The height a player lands at who falls down a column and lives; or None."""
+        boxes = self._boxes(x, z, math.floor(feet) - DEADLY - 1, math.ceil(feet))
+        landing = max((box[4] for box in boxes if _over(box, 0.5, 0.5) and box[4] <= feet + TINY),
+                      default=-math.inf)
+        if feet - landing > DEADLY - TINY or self._harms(x, z, landing) is not None:
+            return None
+        passed = self.cells[x, math.floor(landing + TINY):math.floor(feet + TINY), z]
+        return (None if any(self.loaded.names[state] in BURNS for state in passed.tolist())
+                else round(landing, 4))
 
     def _cross(self, boxes, feet, dx, dz, reach):
         """Slide the player from one column's center to the next, up what is within reach;

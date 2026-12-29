@@ -135,10 +135,29 @@ nothing found: floating leak falling unsupported
 
 ## walk
 
+```
+$ buildex walk town --from gate --to-tag shop
+gate -> bakery  reached  84 steps  2 jumps
+  jump up to 14 66 3  onto stone
+  jump up to 15 67 3  onto stone
+gate -> smithy  not reached; 5120 places can be
+  ends at 12 66 4: north oak_fence at 12 66 3
+$ buildex walk town --from gate
+gate  5164 places can be reached
+edge of the capture  north at 3 65 -40,  east at 60 64 7
+no way back  47 places in 6 groups
+  31 places  box 20 58 4 .. 26 59 9:  22 58 4
+  ...
+  ... (--limit 6)
+```
+
 - A player on foot goes up 0.6 blocks without a jump and 1.25 with one, falls at most 3, needs 1.8 blocks of room, climbs ladders and vines, and opens every door, gate and trapdoor that is not iron. It does not leap over gaps, swim or crouch. Lava, fire and water over the head stop it.
 - `reached  84 steps  2 jumps` is the way with the fewest jumps, with a line for each jump. A stair or a slab there makes it walkable.
 - `ends at 12 66 4: north oak_fence at 12 66 3, up spruce_stairs at 12 69 4` names what is in the way on each side of a place, and over a ladder. `a drop` is one of more than 3 blocks.
-- A place in the air means the ground below it. `A player cannot stand at ...` means the position is inside a block, or has less than 1.8 blocks of room.
+- A place in the air means the ground below it. When nobody can stand there, the nearest height to stand at in the same column counts, up to 2 blocks away, and a line says which: `5.5 71.62 2.5  taken as 5 71 2, the nearest height to stand at`. `A player cannot stand at ...` means there is none that near; it names the nearest there is.
+- `--to-tag TAG...` goes to every region with any of the tags, as the branch of the capture shows them. A region is reached when the player's feet can be inside its box or, when nobody can stand in it (a button, a sign), when the player can be directly beside it. `outside the capture` counts as not reached. Only this option asks the server.
+- Without `--to` and `--to-tag`, `walk` goes everywhere. Here a fall of more than 3 and less than 23 blocks is a way down too, because that is how players get trapped, so it can reach more places than `--to` does. `no way back` are the places from which no way leads to the start: groups that hang together, the largest first, each with its box and the place in it that was reached first. The exit status is 1 when there are any.
+- A way back that swims, leaps over a gap or leads around outside the capture is not seen. Reaching the edge of the capture is no error; it tells you where a player could leave the build, or where the capture is too small.
 - `The capture ... does not say what players collide with`: it was taken by an older plugin or server. Capture again; if the message stays, the owner updates the plugin.
 
 ## players

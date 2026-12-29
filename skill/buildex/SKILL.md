@@ -66,12 +66,14 @@ They read a capture and change nothing. Decide yourself what to fix: a build may
 ```
 buildex check house-v2                                  # floating blocks, leaks, falling sand, half doors ...
 buildex walk house-v2 --from gate --to hall attic       # views, or one eye position X Y Z
+buildex walk house-v2 --from gate --to-tag room         # every region with the tag
+buildex walk house-v2 --from gate                       # everywhere: where players get trapped or leave
 buildex slice house-v2 --y 65                           # one layer as text, a character for each block
 ```
 
 - `check` prints each kind of finding with its count and positions, and exits 1 when there is any. Capture a block of ground and a margin around the build: a block at the edge of the capture counts as held.
 - `unconnected` findings are usually fixed by placing the blocks inside `with update():`. `unsupported` ones stay in the world until a neighbor changes and then pop off.
-- `walk` tells you what pictures do not: a door behind a table, a stair without headroom, a ladder that ends under the roof. Run it for each room and each floor. When a place is not reached it names the nearest places the way ends at and the block in the way there.
+- `walk` tells you what pictures do not: a door behind a table, a stair without headroom, a ladder that ends under the roof. Run it for each room and each floor. When a place is not reached it names the nearest places the way ends at and the block in the way there. Without a goal it lists the places without a way back to the start, such as a pit nobody gets out of.
 - `slice` settles exact positions, such as which cell a door is in or whether two walls line up. For the look of a floor use `picture --cut`.
 
 ## Writing scripts

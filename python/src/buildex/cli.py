@@ -274,18 +274,32 @@ def _parser():
 
     walk = commands.add_parser(
         "walk", help="find out whether a player can walk somewhere in a capture",
-        usage="buildex walk CAPTURE --from (VIEW | X Y Z) --to (VIEW... | X Y Z)",
+        usage="buildex walk CAPTURE --from (VIEW | X Y Z) [--to (VIEW... | X Y Z) | "
+              "--to-tag TAG... | --limit N]",
         description="Walk through a capture on foot: up stairs, slabs and ladders, through doors, "
-                    "gates and trapdoors that open by hand, down drops of at most 3 blocks. For "
+                    "gates and trapdoors that open by hand, down drops of at most 3 blocks. "
+                    "Swimming is not looked at. For "
                     "each place to go to it prints the number of steps and every jump the way "
                     "needs, or the nearest places it ends at and what is in the way there; then "
                     "the exit status is 1. Places are views (see `buildex view`) or eye "
-                    "positions; in the air, the ground below counts.")
+                    "positions; in the air, the ground below counts, and otherwise the nearest "
+                    "height to stand at, up to 2 blocks away. Without --to and --to-tag it goes "
+                    "everywhere and prints how many places can be reached, on which sides the way "
+                    "gets to the edge of the capture, and the places without a way back to the "
+                    "start; with any of these the exit status is 1. For this alone, a fall of "
+                    "more than 3 and less than 23 blocks is a way down too.")
     walk.add_argument("capture", metavar="CAPTURE")
     walk.add_argument("--from", dest="start", nargs="+", required=True, metavar="VIEW",
                       help="where to start: a view, or X Y Z")
-    walk.add_argument("--to", nargs="+", required=True, metavar="VIEW",
+    goal = walk.add_mutually_exclusive_group()
+    goal.add_argument("--to", nargs="+", metavar="VIEW",
                       help="where to go: one or more views, or X Y Z")
+    goal.add_argument("--to-tag", action="extend", nargs="+", metavar="TAG",
+                      help="go to every region with any of these tags, as the capture's branch "
+                           "shows them; asks the server for the regions")
+    goal.add_argument("--limit", type=_positive, default=4, metavar="N",
+                      help="without --to and --to-tag: groups of places without a way back to "
+                           "print (default 4)")
 
     assets = commands.add_parser("assets", help="extract the vanilla assets the renderer reads")
     assets_actions = assets.add_subparsers(dest="action", required=True, metavar="ACTION")
@@ -758,7 +772,11 @@ def main(argv=None):
             from ._check import check
             return check(options.captures, options.only, options.limit)
         if options.command == "walk":
-            from ._walk import place, walk
+            from ._walk import explore, place, walk, walk_to_tags
+            if options.to_tag is not None:
+                return walk_to_tags(options.capture, place(options.start), options.to_tag)
+            if options.to is None:
+                return explore(options.capture, place(options.start), options.limit)
             numbers = all(word.replace("-", "").replace(".", "").isdigit() for word in options.to)
             goals = [options.to] if numbers else [[name] for name in options.to]
             return walk(options.capture, place(options.start), [place(goal) for goal in goals])
