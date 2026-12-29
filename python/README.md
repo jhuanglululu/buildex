@@ -23,7 +23,7 @@ The tests start an in-process fake plugin; no Minecraft server is needed.
 ```sh
 buildex connect --world world                          # ws://127.0.0.1:25570/buildex
 buildex connect --url ws://127.0.0.1:25571/buildex     # another port; keeps the saved world
-buildex world create sky --void                        # list and create: only on the simc server
+buildex world create sky --void                        # or list; only on the simc server, before connect too
 buildex run tower.py --origin 120 64 -30 -- --height 12
 buildex log                                            # checkpoints, newest first
 buildex diff --checkpoint cp-12                        # one checkpoint's changes

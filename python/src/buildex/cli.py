@@ -19,9 +19,8 @@ def _parser():
         "connect", help="check the connection and write .buildex/config.toml",
         description="Check the connection with hello and save url, world and token to "
                     ".buildex/config.toml. Options not given keep their saved values.")
-    connect.add_argument("--url", help=f"plugin WebSocket URL (default {_config.DEFAULT_URL})")
+    _server(connect)
     connect.add_argument("--world", help="world name; required the first time")
-    connect.add_argument("--token", help="bearer token, needed for a non-loopback plugin")
 
     run = commands.add_parser(
         "run", help="run a script and commit its placements as one checkpoint",
@@ -75,14 +74,15 @@ def _parser():
     world = commands.add_parser(
         "world", help="list and create the server's worlds",
         description="The worlds of Buildex's own server on simc; the Paper plugin has no such "
-                    "command. Every other command is about the world that `buildex connect "
-                    "--world NAME` picked for this directory.")
+                    "command. It needs no configured world. Every other command is about the "
+                    "world that `buildex connect --world NAME` picked for this directory.")
     actions = world.add_subparsers(dest="action", required=True, metavar="ACTION")
-    actions.add_parser("list", help="list the worlds, flat or void")
+    _server(actions.add_parser("list", help="list the worlds, flat or void"))
     create = actions.add_parser("create", help="create a world")
     create.add_argument("name", metavar="NAME", help="a-z, 0-9, _ and -, at most 32")
     create.add_argument("--void", action="store_true",
                         help="nothing but a small stone platform around 0 0 0, not flat ground")
+    _server(create)
 
     worktree = commands.add_parser("worktree", help="create, list, compare and merge worktrees")
     actions = worktree.add_subparsers(dest="action", required=True, metavar="ACTION")
@@ -525,16 +525,30 @@ def _worktree(command):
                          help="branch (default main)")
 
 
-def _connect(options):
+def _server(command):
+    command.add_argument("--url", help="plugin WebSocket URL (default: the saved one, or "
+                                       f"{_config.DEFAULT_URL})")
+    command.add_argument("--token", help="bearer token, needed for a non-loopback plugin")
+
+
+def _server_config(options):
+    """The saved connection settings, with --url and --token in their place where given."""
     if options.token is not None and options.url is None:
         # The saved URL comes from a file in the current directory, which the caller may not
         # have written; a token is only ever sent to a URL given with it.
         raise BuildexError("--token needs --url on the same command, so the token is sent "
                            "only to a server you name.")
     config = _config.read()
-    for key in ("url", "world", "token"):
+    for key in ("url", "token"):
         if getattr(options, key) is not None:
             config[key] = getattr(options, key)
+    return config
+
+
+def _connect(options):
+    config = _server_config(options)
+    if options.world is not None:
+        config["world"] = options.world
     _config.require_world(config)
     with Client(config["url"], config["token"]) as client:
         hello = client.hello(config["world"])
@@ -731,9 +745,10 @@ def main(argv=None):
             return _communicate(parser, options)
         if options.command == "world":
             from . import _world
+            config = _server_config(options)
             if options.action == "list":
-                return _world.list_()
-            return _world.create(options.name, options.void)
+                return _world.list_(config)
+            return _world.create(config, options.name, options.void)
         if options.command == "worktree":
             from . import _worktree
             if options.action == "create":

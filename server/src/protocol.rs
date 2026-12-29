@@ -833,7 +833,13 @@ pub fn no_world(name: &str, worlds: &[(String, Kind)]) -> Error {
     )
 }
 
-/// Checks a client's first request, which says what world the later ones are about.
+/// The error for a request about what is in a world, from a client that chose none.
+pub fn no_world_chosen() -> Error {
+    Error::params("Choose a world first: send hello with params.world, one of world_list.")
+}
+
+/// Checks a client's first request, which says what world the later ones are about. Without one they
+/// can only be about which worlds there are.
 fn hello(params: &Params, worlds: &[(String, Kind)]) -> Result<Value> {
     let protocol = integer(params, "protocol")?;
     if protocol != PROTOCOL {
@@ -845,15 +851,16 @@ fn hello(params: &Params, worlds: &[(String, Kind)]) -> Result<Value> {
             ),
         ));
     }
-    let world = string(params, "world")?;
-    if !worlds.iter().any(|(name, _)| name == world) {
+    let world = optional_string(params, "world")?;
+    if let Some(world) = world
+        && !worlds.iter().any(|(name, _)| name == world)
+    {
         return Err(no_world(world, worlds));
     }
     let names: Vec<&String> = worlds.iter().map(|(name, _)| name).collect();
-    Ok(json!({
+    let mut result = json!({
         "plugin_version": concat!(env!("CARGO_PKG_VERSION"), "-simc"),
         "minecraft_version": version::NAME,
-        "world": {"name": world, "min_y": HEIGHT.0, "max_y": HEIGHT.1},
         "worlds": names,
         "limits": {
             "sections_per_request": MAX_SECTIONS,
@@ -861,7 +868,11 @@ fn hello(params: &Params, worlds: &[(String, Kind)]) -> Result<Value> {
             "reads_per_commit": MAX_CELLS,
             "request_bytes": MAX_REQUEST,
         },
-    }))
+    });
+    if let Some(world) = world {
+        result["world"] = json!({"name": world, "min_y": HEIGHT.0, "max_y": HEIGHT.1});
+    }
+    Ok(result)
 }
 
 fn worktree_name(params: &Params) -> Result<&str> {

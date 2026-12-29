@@ -37,6 +37,8 @@ buildex world list
 buildex connect --world sky
 ```
 
+A client can leave the world out of its `hello`, and can then only list and create worlds.
+
 A world is flat, or `void`: air, but for a stone platform of 5 × 5 blocks around 0 0 0. In the game,
 `/world NAME` goes to one. It takes you back to where you were in it, and to the worktree you viewed
 there, until the server stops.

@@ -24,8 +24,9 @@ const PATH: &str = "/buildex";
 
 /// A request for the game loop to answer.
 pub struct Call {
-    /// The world that the client chose with its `hello`, which this request can be.
-    pub world: String,
+    /// The world that the client chose with its `hello`, which this request can be. A `hello` may
+    /// leave it out.
+    pub world: Option<String>,
     pub request: Request,
     pub reply: oneshot::Sender<Result<Reply>>,
 }
@@ -60,8 +61,8 @@ async fn serve(stream: TcpStream, calls: mpsc::Sender<Call>) -> std::result::Res
         .max_message_size(Some(MAX_REQUEST))
         .max_frame_size(Some(MAX_REQUEST));
     let mut socket = accept_hdr_async_with_config(stream, check, Some(config)).await?;
-    // The world that the last `hello` chose.
-    let mut chosen: Option<String> = None;
+    // The world that the last `hello` chose, if there was a `hello` and if it chose one.
+    let mut chosen: Option<Option<String>> = None;
     while let Some(message) = socket.next().await {
         let text = match message? {
             Message::Text(text) => text,
@@ -81,7 +82,7 @@ async fn serve(stream: TcpStream, calls: mpsc::Sender<Call>) -> std::result::Res
                 (None, Some(world)) => ask(world.clone(), request, &calls).await,
                 (None, None) => Err(Error::new(
                     "hello_required",
-                    "Send hello with a world before other requests.",
+                    "Send hello before other requests.",
                 )),
             },
             Err(error) => Err(error),
@@ -99,12 +100,12 @@ async fn serve(stream: TcpStream, calls: mpsc::Sender<Call>) -> std::result::Res
     Ok(())
 }
 
-/// The world that a `hello` asks for. Whether there is one of this name is for the game loop to say.
-fn hello(request: &Request) -> Option<String> {
+/// The world that a `hello` asks for, if this is one. Whether it is right is for the game loop to say.
+fn hello(request: &Request) -> Option<Option<String>> {
     match request {
         Request::Other { op, params } if op == "hello" => {
             let world = params.get("world").and_then(Value::as_str);
-            Some(world.unwrap_or_default().to_owned())
+            Some(world.map(str::to_owned))
         }
         _ => None,
     }
@@ -127,7 +128,11 @@ fn check(request: &Upgrade, response: Response) -> std::result::Result<Response,
     Ok(response)
 }
 
-async fn ask(world: String, request: Request, calls: &mpsc::Sender<Call>) -> Result<Answer> {
+async fn ask(
+    world: Option<String>,
+    request: Request,
+    calls: &mpsc::Sender<Call>,
+) -> Result<Answer> {
     let (reply, answer) = oneshot::channel();
     let stopping = || {
         Error::new(

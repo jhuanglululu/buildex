@@ -34,6 +34,7 @@ use crate::memory::{Part, Records, parts};
 use crate::player::{EYE_HEIGHT, Player, Setting, Spot, View, is_blocked, nearest_standing};
 use crate::protocol::{
     Blocked, Players, Reply, Request, Site, Teleport, answer, answer_about_worlds, no_world,
+    no_world_chosen,
 };
 use crate::regions::{Annotations, Draft, Region, Regions, Source, Target};
 use crate::saving::{AllRules, Saved, Writer};
@@ -306,7 +307,7 @@ impl Game {
                     reply,
                 }) => {
                     // The client can be gone.
-                    let _ = reply.send(self.answer(&world, request));
+                    let _ = reply.send(self.answer(world.as_deref(), request));
                 }
                 Err(RecvTimeoutError::Timeout) => return,
                 Err(RecvTimeoutError::Disconnected) => return std::thread::sleep(left),
@@ -317,13 +318,14 @@ impl Game {
         }
     }
 
-    /// Answers a request of a client that chose `world`.
-    fn answer(&mut self, world: &str, request: Request) -> Result<Reply> {
+    /// Answers a request of a client that chose `world`, if it chose one.
+    fn answer(&mut self, world: Option<&str>, request: Request) -> Result<Reply> {
         let worlds = self.kinds();
         let create = |name: &str, kind| self.create(name, kind);
         if let Some(answered) = answer_about_worlds(&request, &worlds, create) {
             return answered.map(Reply::Now);
         }
+        let world = world.ok_or_else(no_world_chosen)?;
         let scene = self.scenes.get_mut(world);
         let scene = scene.ok_or_else(|| no_world(world, &worlds))?;
         scene.unsaved |= !request.only_reads();

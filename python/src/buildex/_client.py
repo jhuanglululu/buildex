@@ -93,9 +93,13 @@ class Client:
             raise BuildexError(f"The plugin sent a text frame where {op} announced a section frame")
         return frame
 
-    def hello(self, world):
-        """Select the world for this connection; returns plugin and world facts."""
-        result = self.request("hello", {"protocol": PROTOCOL, "world": world})
+    def hello(self, world=None):
+        """Select the world for this connection; returns plugin and world facts. Without a world,
+        which only the simc server takes, the connection can only list and create worlds."""
+        params = {"protocol": PROTOCOL}
+        if world is not None:
+            params["world"] = world
+        result = self.request("hello", params)
         self._world = world
         return result
 

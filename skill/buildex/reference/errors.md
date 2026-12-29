@@ -6,7 +6,7 @@ Most Buildex errors name the bad value and the valid choices (`oak_stairs has no
 
 | Message | What to do |
 | --- | --- |
-| `No world is configured in .buildex/config.toml` | Ask the owner for the world name and URL, then run `buildex connect --world NAME`. Add `--url ws://HOST:PORT/buildex` for a port other than 25570, and `--token` only for a remote server (together with `--url`). Also check you are in the directory where `connect` was run. |
+| `No world is configured in .buildex/config.toml` | Ask the owner for the world name and URL, then run `buildex connect --world NAME`. On the simc server, `buildex world list` shows the names. Add `--url ws://HOST:PORT/buildex` for a port other than 25570, and `--token` only for a remote server (together with `--url`). Also check you are in the directory where `connect` was run. |
 | Cannot connect | The Minecraft server or the plugin is not running. Ask the owner to start it. Do not start a server yourself. |
 | `world_not_found` | The message lists the server's worlds; run `buildex connect --world` with one of them. |
 | `No complete Minecraft VERSION assets` | The owner runs `buildex assets extract`. It looks for the client jar of the server's version in the Minecraft launcher's and the Modrinth app's folders; otherwise pass `--jar PATH`. Needed once per Minecraft version. |
