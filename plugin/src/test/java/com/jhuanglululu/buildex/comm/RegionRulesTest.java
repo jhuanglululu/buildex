@@ -67,6 +67,18 @@ class RegionRulesTest {
     }
 
     @Test
+    void namesAndTagsWithColonsAndBranchesSurviveBeingStored() {
+        RegionRules read = RegionRules.decode(
+            RegionRules.NONE.with(false, RegionTarget.name("house:hall+wall"))
+                .with(false, RegionTarget.tag("floor:2"))
+                .encode()
+        );
+        assertFalse(read.shows(region("house:hall+wall")));
+        assertTrue(read.shows(region("house:hall")));
+        assertFalse(read.shows(region("gate", "floor:2")));
+    }
+
+    @Test
     void wordsThatAreNoRulesAreLeftOut() {
         assertEquals("-tag:a", RegionRules.decode("  -tag:a +what:b - +name x").encode());
     }

@@ -61,7 +61,7 @@ the server and delete its folder.
 | `/world`, `/world NAME` | List the worlds, or go to one. |
 | `/world create NAME [void]` | Make one. |
 | `/worktree view NAME`, `leave`, `list` | See a worktree and change it, by hand and with every command below. `main` stays as it is. `leave` takes you back to where you were. |
-| `/region put NAME [#tag ...] [color]` | Save the box between your corners. |
+| `/region put NAME [#tag ...] [color]` | Save the box between your corners. A name with a colon, such as `arena:gate`, needs no quotes. |
 | `/region list [#tag] [page]`, `here` | Regions, with buttons to show, hide and go there. |
 | `/region show`, `hide` with a name, `#tag` or `all` | For you only. |
 | `/region tag NAME +tag -tag`, `remove`, `tp` | |

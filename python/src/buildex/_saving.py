@@ -12,8 +12,8 @@ from ._region import Box, Volume
 from .errors import RegionError
 from .layout import Part, Solved
 
-_NAME = re.compile(r"[a-z0-9][a-z0-9_.-]{0,63}")
-_TAG = re.compile(r"[a-z0-9][a-z0-9_-]{0,31}")
+_NAME = re.compile(r"[a-z0-9][a-z0-9_.:-]{0,63}")
+_TAG = re.compile(r"[a-z0-9][a-z0-9_:-]{0,31}")
 NAME_LENGTH = 64
 MAX_TAGS = 16
 DESCRIPTION_LENGTH = 256
@@ -54,7 +54,7 @@ def save_layout(plan, *, depth=None, tags=(), color=None):
 
     depth limits the levels below plan: 1 is plan and its children, 0 only plan itself. Parts
     without a name are left out, as are parts that solved to no positions. A part's name is
-    lowercased and every character a region name cannot hold, the dot included, becomes _;
+    lowercased and every character other than a-z, 0-9, _ and - becomes _;
     RegionError when two parts would then have the same region name."""
     _core.require_connection()
     if not isinstance(plan, Solved):
@@ -115,7 +115,7 @@ def _check_name(name):
     """Raise unless this run may save a region under the name."""
     if not _NAME.fullmatch(name):
         raise RegionError(f"Invalid region name {name!r}: use 1 to {NAME_LENGTH} of a-z, 0-9, _, "
-                          f"- and ., starting with a letter or digit.")
+                          f"-, . and :, starting with a letter or digit.")
     if name == "last_change" or name.startswith("last_change."):
         raise RegionError(f"The region name {name!r} is reserved for the last change of a "
                           f"branch. Use another name.")
@@ -149,8 +149,8 @@ def _options(tags, color, description):
         if not isinstance(tag, str):
             raise TypeError(f"a tag must be a string, got {type(tag).__name__}")
         if not _TAG.fullmatch(tag):
-            raise RegionError(f"Invalid tag {tag!r}: use 1 to 32 of a-z, 0-9, _ and -, starting "
-                              f"with a letter or digit.")
+            raise RegionError(f"Invalid tag {tag!r}: use 1 to 32 of a-z, 0-9, _, - and :, "
+                              f"starting with a letter or digit.")
         if tag.startswith(("from_", "script_")):
             raise RegionError(f"The tag {tag!r} is not allowed: tags starting with from_ and "
                               f"script_ are set by Buildex. Use another tag.")

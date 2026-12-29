@@ -2,6 +2,7 @@ package com.jhuanglululu.buildex.message;
 
 import com.jhuanglululu.buildex.comm.Region;
 import com.jhuanglululu.buildex.comm.RegionTarget;
+import com.mojang.brigadier.arguments.StringArgumentType;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Locale;
@@ -224,7 +225,7 @@ public final class RegionMessages {
             Component name = named(region);
             if (!region.isLastChange())
                 name = name.clickEvent(ClickEvent.suggestCommand(
-                    COMMAND + " tag " + region.name() + " "
+                    COMMAND + " tag " + StringArgumentType.escapeIfRequired(region.name()) + " "
                 ));
             lines = lines
                 .append(Component.newline())
@@ -301,10 +302,10 @@ public final class RegionMessages {
         ));
     }
 
-    /** {@code [Buildex] ✖ Use a-z, 0-9, _, - or .}; the hover shows the rule and the rejected name. */
+    /** {@code [Buildex] ✖ Use a-z, 0-9, _, -, . or :}; the hover shows the rule and the rejected name. */
     public static Component invalidName(String name) {
         return Messages.failed()
-            .append(Messages.red("Use a-z, 0-9, _, - or .").hoverEvent(HoverEvent.showText(
+            .append(Messages.red("Use a-z, 0-9, _, -, . or :").hoverEvent(HoverEvent.showText(
                 Messages.name(name)
                     .append(Component.newline())
                     .append(Messages.gray("1 to 64 characters, starting"))
@@ -330,10 +331,10 @@ public final class RegionMessages {
         ));
     }
 
-    /** {@code [Buildex] ✖ Tags use a-z, 0-9, _ or -}; the hover shows the rule and the rejected tag. */
+    /** {@code [Buildex] ✖ Tags use a-z, 0-9, _, - or :}; the hover shows the rule and the rejected tag. */
     public static Component invalidTag(String tag) {
         return Messages.failed()
-            .append(Messages.red("Tags use a-z, 0-9, _ or -").hoverEvent(HoverEvent.showText(
+            .append(Messages.red("Tags use a-z, 0-9, _, - or :").hoverEvent(HoverEvent.showText(
                 Messages.name(tag)
                     .append(Component.newline())
                     .append(Messages.gray("1 to 32 characters, starting"))

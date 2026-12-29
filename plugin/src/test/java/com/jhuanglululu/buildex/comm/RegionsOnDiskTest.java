@@ -267,12 +267,14 @@ class RegionsOnDiskTest {
     }
 
     @Test
-    void namesMayHaveDotsAndLastChangesAreReserved() {
+    void namesMayHaveDotsAndColonsAndLastChangesAreReserved() {
         for (String good : List.of(
             "a",
             "9",
             "north-wall_2",
             "house.upper.room2",
+            "house:upper:room2",
+            "a:",
             "last_changes",
             "a".repeat(64)
         )) {
@@ -283,6 +285,8 @@ class RegionsOnDiskTest {
             "-a",
             "_a",
             ".a",
+            ":a",
+            "a+wall",
             "North",
             "a b",
             "a/b",
@@ -296,6 +300,27 @@ class RegionsOnDiskTest {
                 assertThrows(
                     ProtocolError.class,
                     () -> open().put("world", draft(bad), null, Region.Source.AGENT),
+                    bad
+                )
+                .code()
+            );
+        }
+    }
+
+    @Test
+    void manualTagsMayHaveColonsButNotStartWithOne() {
+        Regions regions = open();
+        regions.put("world", draft("gate"), null, Region.Source.AGENT);
+        assertEquals(
+            List.of("floor:2"),
+            regions.tag("world", "gate", List.of("floor:2"), List.of()).tags()
+        );
+        for (String bad : List.of(":a", "from_:a", "a.b", "a".repeat(33))) {
+            assertEquals(
+                "invalid_region",
+                assertThrows(
+                    ProtocolError.class,
+                    () -> regions.tag("world", "gate", List.of(bad), List.of()),
                     bad
                 )
                 .code()

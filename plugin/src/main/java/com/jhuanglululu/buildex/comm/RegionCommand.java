@@ -33,6 +33,7 @@ import org.bukkit.plugin.java.JavaPlugin;
  * {@code /region}, on the regions of the sender's world: {@code put NAME [#tag ...] [color]},
  * {@code list [#tag] [page]}, {@code show} and {@code hide} with a name, {@code #tag} or
  * {@code all}, {@code tag NAME [+tag ...] [-tag ...]}, {@code here [page]} and {@code remove NAME}.
+ * After {@code put}, {@code tag} and {@code remove} a name with a colon goes in double quotes.
  * Paper also registers it as {@code /buildex:region}, which stays reachable when another plugin
  * owns {@code /region}. Regions are read and saved off the server thread, since that may read or
  * write files; the player's own rules are read and set on it.
@@ -52,7 +53,7 @@ public final class RegionCommand {
     private final boolean fawe;
     private final BiConsumer<String, Throwable> unexpected;
 
-    private RegionCommand(
+    RegionCommand(
         JavaPlugin plugin,
         Regions regions,
         PlayerRules rules,
@@ -88,11 +89,12 @@ public final class RegionCommand {
     }
 
     // Everything after a name is one greedy text, since an unquoted Brigadier word cannot hold a #.
-    private LiteralCommandNode<CommandSourceStack> build() {
+    // It cannot hold a colon either, so a name with one is quoted unless it is the last argument.
+    LiteralCommandNode<CommandSourceStack> build() {
         return Commands.literal("region")
             .requires(source -> source.getSender().hasPermission(PERMISSION))
             .then(Commands.literal("put").then(
-                Commands.argument("name", StringArgumentType.word())
+                Commands.argument("name", StringArgumentType.string())
                     .executes(context -> run(context, () -> put(context, "")))
                     .then(
                         Commands.argument("options", StringArgumentType.greedyString())
@@ -129,7 +131,7 @@ public final class RegionCommand {
             .then(rule("show", true))
             .then(rule("hide", false))
             .then(Commands.literal("tag").then(
-                Commands.argument("name", StringArgumentType.word())
+                Commands.argument("name", StringArgumentType.string())
                     .suggests((context, builder) -> lastWord(
                         context,
                         builder,
@@ -166,7 +168,7 @@ public final class RegionCommand {
                     )
             )
             .then(Commands.literal("remove").then(
-                Commands.argument("name", StringArgumentType.word())
+                Commands.argument("name", StringArgumentType.string())
                     .suggests((context, builder) -> lastWord(
                         context,
                         builder,
@@ -518,8 +520,16 @@ public final class RegionCommand {
             .map(tag -> "#" + tag);
     }
 
+    /** The names of the stored regions, quoted where the argument needs it. */
     private static Stream<String> storedNames(List<Region> all) {
-        return all.stream().filter(region -> !region.isLastChange()).map(Region::name);
+        return all.stream()
+            .filter(region -> !region.isLastChange())
+            .map(region -> StringArgumentType.escapeIfRequired(region.name()));
+    }
+
+    /** {@code word} without the quote it may start with. */
+    private static String unquoted(String word) {
+        return word.startsWith("\"") ? word.substring(1) : word;
     }
 
     /** Suggests for the word being typed, from the regions of the sender's world, read off the server thread. */
@@ -530,12 +540,12 @@ public final class RegionCommand {
     ) {
         String world = world(context).getName();
         int start = builder.getRemaining().lastIndexOf(' ') + 1;
-        String typed = builder.getRemaining().substring(start);
+        String typed = unquoted(builder.getRemaining().substring(start));
         SuggestionsBuilder word = builder.createOffset(builder.getStart() + start);
         return CompletableFuture.supplyAsync(() -> {
             suggested
                 .apply(regions.list(world))
-                .filter(each -> each.startsWith(typed))
+                .filter(each -> unquoted(each).startsWith(typed))
                 .forEach(word::suggest);
             return word.build();
         });

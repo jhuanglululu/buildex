@@ -346,11 +346,11 @@ def _parser():
               "[--description TEXT] [--ttl SECONDS]",
         description="Name a box. If the region exists its box is replaced, and the tags, color "
                     "and description that are not given are kept. A name is 1 to 64 of a-z, 0-9, "
-                    "_, - and ., starting with a letter or digit.")
+                    "_, -, . and :, starting with a letter or digit.")
     put.add_argument("name", metavar="NAME")
     _box(put, required=True)
     put.add_argument("--tag", action="append", metavar="TAG",
-                     help="a tag, 1 to 32 of a-z, 0-9, _ and -; repeat for more. Replaces the "
+                     help="a tag, 1 to 32 of a-z, 0-9, _, - and :; repeat for more. Replaces the "
                           "region's earlier tags")
     put.add_argument("--color", metavar="NAME",
                      help="one of the 16 dye colors (default: picked by the first tag): "

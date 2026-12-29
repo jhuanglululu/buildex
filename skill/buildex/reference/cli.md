@@ -170,7 +170,7 @@ shown to Alex, Steve
 - `region list --json` prints an array of `{name, box, tags, color, description}`, with `expires` where there is an end and `script` and `branch` where a script saved it. It is `[]` when there are none, and `--tag` works with it.
 - At most 1,024 regions are stored under plain names, and 1,024 more for each worktree.
 - `region put` with an existing name replaces its box, keeps the tags, color and description you do not give, and makes the region yours (`from_agent`). Without `--ttl` it becomes permanent. It takes only `--box`.
-- Tags are 1 to 32 of `a-z`, `0-9`, `_`, `-`, at most 16 per region. Tags starting with `from_` or `script_` are set by Buildex: they work in `--tag` and cannot be added or removed. Several tags mean regions with any of them.
+- Tags are 1 to 32 of `a-z`, `0-9`, `_`, `-`, `:`, starting with a letter or digit, at most 16 per region. A tag covers all branches. Tags starting with `from_` or `script_` are set by Buildex: they work in `--tag` and cannot be added or removed. Several tags mean regions with any of them.
 - Without `--color`, the first tag you gave picks the color, the same one every time for a tag.
 - Every region is visible to every player until hidden. `show` and `hide` act on the players online in the world at that moment, and each player can change it in game. For each region the last rule that matches it wins, so a hidden tag also hides regions that get the tag later.
 - `tag`, `show`, `hide` and `remove` take several names, and quoted glob patterns such as `'house.*'`, which pick the regions there are at that moment.
@@ -205,7 +205,7 @@ door-label  at 101.5 2.5 99.5  yellow  "door here"  expires 03:38
 For the player, not for the CLI:
 
 - `/worktree view NAME` shows a worktree in place of the world, to that player only, without changing the world. `/worktree leave` ends it and returns them to where they started. It needs the permission `buildex.worktree.view` (operators by default) and the PacketEvents plugin.
-- `/region put NAME [#tag ...] [color]` stores the player's WorldEdit selection as a region. `/region show` and `/region hide` take a name, `#tag` or `all` and act for that player only. `/region list [#tag] [page]`, `/region here` (the regions they stand in), `/region tag NAME [+tag] [-tag]` and `/region remove NAME` do the rest. It needs `buildex.region` (operators by default). When another plugin owns `/region`, it is `/buildex:region`.
+- `/region put NAME [#tag ...] [color]` stores the player's WorldEdit selection as a region. `/region show` and `/region hide` take a name, `#tag` or `all` and act for that player only. `/region list [#tag] [page]`, `/region here` (the regions they stand in), `/region tag NAME [+tag] [-tag]` and `/region remove NAME` do the rest. On Paper, a name with a colon goes in double quotes after `put`, `tag` and `remove`; Tab adds them. It needs `buildex.region` (operators by default). When another plugin owns `/region`, it is `/buildex:region`.
 
 ## The simc server
 

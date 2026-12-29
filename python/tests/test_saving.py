@@ -167,6 +167,24 @@ def test_which_names_are_free_on_a_worktree(plugin, run, capsys, taken, refused)
     assert ("shed+other" in plugin.regions) != refused
 
 
+def test_names_and_tags_may_hold_colons_but_not_start_with_one(plugin, run, capsys):
+    assert run("""
+        from buildex import Box, RegionError, save_region
+        box = Box(0, 0, 0, 1, 1, 1)
+        save_region(box, "town:gate", tags=["kind:door"])
+        for name, tags in ((":gate", []), ("gate", [":door"]), ("gate+other", [])):
+            try:
+                save_region(box, name, tags=tags)
+            except RegionError as error:
+                print(error)
+    """, *ORIGIN) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert [line.split(":")[0] for line in out[:3]] == [
+        "Invalid region name '", "Invalid tag '", "Invalid region name 'gate+other'"]
+    saved, = plugin.ops("region_save_script")[0]["regions"]
+    assert (saved["name"], saved["tags"]) == ("town:gate", ["kind:door"])
+
+
 @pytest.mark.parametrize("call, error", [
     ("save_region(box, 'a'); save_region(box, 'a')", "RegionError: This run already saved a region named 'a'"),
     ("save_region(box - Box(0, 0, 0, 0, 0, 0), 'a')", "volume.bounds"),
@@ -232,6 +250,9 @@ def test_save_layout_depth_and_part_of_a_plan(plugin, run):
 @pytest.mark.parametrize("change, error", [
     ("house.add('ground_floor', dy=1)",
      "The parts 'house/Ground Floor' and 'house/ground_floor' would both be the region "
+     "'house.ground_floor'"),
+    ("house.add('Ground:Floor', dy=1)",
+     "The parts 'house/Ground Floor' and 'house/Ground:Floor' would both be the region "
      "'house.ground_floor'"),
     ("house.add('客廳', dy=1)", "The part 'house/客廳' cannot name a region"),
     ("house.name = 'h' * 60", "Shorten the part names"),

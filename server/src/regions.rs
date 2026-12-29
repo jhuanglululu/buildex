@@ -216,12 +216,12 @@ pub fn check_name(name: &str) -> Result<()> {
     let first = name.bytes().next();
     let starts = first.is_some_and(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit());
     let valid =
-        |byte: u8| byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"_.-".contains(&byte);
+        |byte: u8| byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"_.:-".contains(&byte);
     if !starts || name.len() > 64 || !name.bytes().all(valid) {
         return Err(Error::new(
             "invalid_region_name",
             format!(
-                "Region name \"{name}\" is not valid; use 1 to 64 of a-z, 0-9, _, . and -, \
+                "Region name \"{name}\" is not valid; use 1 to 64 of a-z, 0-9, _, ., : and -, \
                  starting with a letter or digit."
             ),
         ));
@@ -243,11 +243,11 @@ pub fn check_tag(tag: &str) -> Result<()> {
     let first = tag.bytes().next();
     let starts = first.is_some_and(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit());
     let valid =
-        |byte: u8| byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"_-".contains(&byte);
+        |byte: u8| byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"_:-".contains(&byte);
     if !starts || tag.len() > 32 || !tag.bytes().all(valid) {
         return Err(invalid(format!(
-            "Tag \"{tag}\" is not valid; use 1 to 32 of a-z, 0-9, _ and -, starting with a letter \
-             or digit."
+            "Tag \"{tag}\" is not valid; use 1 to 32 of a-z, 0-9, _, : and -, starting with a \
+             letter or digit."
         )));
     }
     Ok(())

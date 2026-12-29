@@ -4,13 +4,14 @@ use std::sync::Arc;
 
 use simc::commands::arguments::Coordinates;
 use simc::commands::arguments::{
-    block_pos, greedy_string, integer, suggest, suggest_into, time, vec3, word,
+    ArgumentType, block_pos, greedy_string, integer, suggest, suggest_into, time, vec3, word,
 };
 use simc::commands::{
-    ArgKey, CommandContext, CommandDispatcher, CommandError, Suggestions, SuggestionsBuilder,
+    ArgKey, CommandContext, CommandDispatcher, CommandError, StringReader, Suggestions,
+    SuggestionsBuilder,
 };
-use simc::data::{Direction, Rotation, Vec3};
-use simc::proto::Registries;
+use simc::data::{CommandArgumentType, Direction, Rotation, Vec3};
+use simc::proto::{ArgumentParser, Registries};
 
 use crate::block::Block;
 use crate::block_argument::any_block;
@@ -35,6 +36,8 @@ pub struct Names {
     regions: Vec<String>,
     /// Without the last changes, which can only be shown and hidden.
     stored: Vec<String>,
+    /// Those of them that a player can save under: not what scripts saved on worktrees.
+    plain: Vec<String>,
     /// All tags with a `#`.
     tags: Vec<String>,
     /// Those that a player can set, with a `#`.
@@ -45,6 +48,8 @@ impl Names {
     pub fn new(site: &Site, worlds: &[String]) -> Names {
         let regions = site.regions.list(&site.world);
         let stored = regions.iter().filter(|region| !region.is_last_change());
+        let stored: Vec<String> = stored.map(|region| region.name.clone()).collect();
+        let plain = stored.iter().filter(|name| !name.contains('+'));
         let hashed = |tags: Vec<String>| {
             let mut tags: Vec<String> = tags.into_iter().map(|tag| format!("#{tag}")).collect();
             tags.sort();
@@ -54,7 +59,8 @@ impl Names {
         Names {
             worlds: worlds.to_vec(),
             worktrees: site.world.worktrees.keys().cloned().collect(),
-            stored: stored.map(|region| region.name.clone()).collect(),
+            plain: plain.cloned().collect(),
+            stored,
             tags: hashed(
                 regions
                     .iter()
@@ -183,8 +189,43 @@ fn target(text: &str) -> Target {
     match text.strip_prefix('#') {
         Some(tag) => Target::Tag(tag.to_owned()),
         None if text == "all" => Target::All,
-        None => Target::Name(text.to_owned()),
+        None => Target::Name(unquoted(text).to_owned()),
     }
+}
+
+/// The name of a region: any text up to a space, since Brigadier's words can't hold a `:`. Quotes
+/// around it, which Brigadier's own strings need for that, are left out.
+struct RegionName;
+
+impl ArgumentType<Source> for RegionName {
+    type Value = String;
+
+    fn can_merge(&self, _: &Self) -> bool {
+        true
+    }
+
+    fn parse(&self, reader: &mut StringReader) -> Result<String, CommandError> {
+        let start = reader.remaining();
+        let text = start.split(' ').next().unwrap_or_default().to_owned();
+        // Positions are UTF-16 units.
+        reader.set_cursor(reader.cursor() + text.encode_utf16().count());
+        Ok(unquoted(&text).to_owned())
+    }
+
+    fn parser(&self) -> ArgumentParser {
+        // The client has no parser for this. Its one for score holders takes any text up to a space.
+        ArgumentParser::Raw {
+            kind: CommandArgumentType::SCORE_HOLDER,
+            properties: vec![0],
+        }
+    }
+}
+
+fn unquoted(text: &str) -> &str {
+    let inner = text
+        .strip_prefix('"')
+        .and_then(|text| text.strip_suffix('"'));
+    inner.unwrap_or(text)
 }
 
 fn put(context: &Context) -> Ran {
@@ -287,10 +328,12 @@ pub fn dispatcher(registries: &Arc<Registries>) -> Dispatcher {
         .then(c.literal("create").then(created))
         .then(go);
 
-    let stored = || {
-        c.argument(NAME, word())
-            .suggests(|context, builder| suggest(&context.source().names.stored, builder))
+    let named = |names: fn(&Names) -> &Vec<String>| {
+        c.argument(NAME, RegionName)
+            .suggests(move |context, builder| suggest(names(&context.source().names), builder))
     };
+    let stored = || named(|names| &names.stored);
+    let saved = named(|names| &names.plain);
     let options = c
         .argument(REST, greedy_string())
         .suggests(|context, builder| {
@@ -341,7 +384,7 @@ pub fn dispatcher(registries: &Arc<Registries>) -> Dispatcher {
         });
     let region = c
         .literal("region")
-        .then(c.literal("put").then(stored().executes(put).then(options)))
+        .then(c.literal("put").then(saved.executes(put).then(options)))
         .then(c.literal("list").executes(list).then(filter))
         .then(rule("show", true))
         .then(rule("hide", false))

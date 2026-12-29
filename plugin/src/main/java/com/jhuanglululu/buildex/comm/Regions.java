@@ -62,8 +62,8 @@ public final class Regions {
     public static final int MAX_TAGS = 16;
     public static final int MAX_DESCRIPTION = 256;
     public static final int MAX_TTL_SECONDS = 86_400;
-    private static final Pattern NAME = Pattern.compile("[a-z0-9][a-z0-9_.-]{0,63}");
-    private static final Pattern TAG = Pattern.compile("[a-z0-9][a-z0-9_-]{0,31}");
+    private static final Pattern NAME = Pattern.compile("[a-z0-9][a-z0-9_.:-]{0,63}");
+    private static final Pattern TAG = Pattern.compile("[a-z0-9][a-z0-9_:-]{0,31}");
     private final Path root;
     private final Supplier<Instant> clock;
     private final Function<String, List<Region>> lastChanges;
@@ -110,7 +110,7 @@ public final class Regions {
                     + "\" is reserved for the last change of a branch; choose another name."
                 : "Region name \""
                     + name
-                    + "\" is not valid; use 1 to 64 of a-z, 0-9, _, - and ., starting with a letter or digit."
+                    + "\" is not valid; use 1 to 64 of a-z, 0-9, _, -, . and :, starting with a letter or digit."
         );
     }
 
@@ -130,7 +130,7 @@ public final class Regions {
             throw invalid(
                 "Tag \""
                     + tag
-                    + "\" is not valid; use 1 to 32 of a-z, 0-9, _ and -, starting with a letter or digit."
+                    + "\" is not valid; use 1 to 32 of a-z, 0-9, _, - and :, starting with a letter or digit."
             );
         }
     }
