@@ -71,7 +71,7 @@ instead of `.buildex/pictures/`. `--time TIME` lights the picture for a time of 
 default, never the server's time), and `--show LIST` chooses what is drawn (blocks, sky, labels,
 entity types, particle types and sets of them; `buildex picture --list` prints them all).
 `assets extract` copies the renderer's vanilla files out of the client jar
-into `~/Library/Application Support/buildex/assets/<version>/`, then has `buildex-render
+into Buildex's own assets folder for that version, then has `buildex-render
 face-colors` write `face-colors.json` there (also when the assets were already extracted and the
 file is missing or of another format or version). Without a renderer that has the command, the
 extraction still succeeds and prints one line saying so. `run` adds the file's colours to the

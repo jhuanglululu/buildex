@@ -1,9 +1,11 @@
 ---
 name: buildex
-description: Build in a Minecraft world with Buildex. Use this skill whenever the task is to build, change, repair or inspect anything in the Minecraft world connected to Buildex; to write or run a Buildex Python script (`import buildex`, `buildex run`); to look at a build with `buildex capture` and `buildex picture`; to undo or redo edits; to use worktrees for variants or parallel agents, resolve their conflicts and merge them; to save or place `.schem` schematics; or to talk to the player with regions, annotations, `buildex tell` and `buildex players`. Use it even when the user only says "build a house", "make the tower taller" or "show me what it looks like" and a Buildex world is set up.
+description: Minecraft only. Build in a Minecraft world with Buildex. Use this skill whenever the task is to build, change, repair or inspect anything in the Minecraft world connected to Buildex; to write or run a Buildex Python script (`import buildex`, `buildex run`); to look at a build with `buildex capture` and `buildex picture`; to undo or redo edits; to use worktrees of the world for variants or parallel agents, resolve their conflicts and merge them; to save or place `.schem` schematics; or to talk to the player with regions, annotations, `buildex tell` and `buildex players`. In a Minecraft project with a Buildex world set up, use it even when the user only says "build a house", "make the tower taller" or "show me what it looks like". Not for other games, such as Playdate games (pdrust), nor for compiling software or git worktrees.
 ---
 
 # Buildex
+
+This skill is for Minecraft only.
 
 You build by writing a Python script that imports `buildex`, running it with `buildex run`, and looking at pictures rendered from a capture of the world. A Paper plugin on the server holds the world, the edit history, worktrees, regions and annotations; the `buildex` command talks to it. The owner may run the simc server instead, which has the same commands and can have several worlds; `buildex connect` then prints a plugin version ending in `-simc`, and its few differences are at the end of [reference/cli.md](reference/cli.md).
 
