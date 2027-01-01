@@ -29,7 +29,11 @@ Most Buildex errors name the bad value and the valid choices (`oak_stairs has no
 | `ValueError: Block y outside world height` | The position shown is in script coordinates. Clamp with `world_height()`. |
 | `TypeError` about coordinates | Coordinates must be integers. Convert floats with `int()` or `round()`. |
 | `KeyError: ... was copied, so it has N solved nodes` | A layout part inside a row's `item`, or added in two places, has several solved nodes. Look it up under a node that holds one copy: `plan[bays].children[2][window]` or `plan["bay2/window"]`. |
-| `LayoutError` | The message lists every problem with sizes or moves that would fit. `.problems` is the list. Change the description and solve again; nothing is rounded for you. |
+| `LayoutError` | The message lists the problems with sizes or moves that would fit. `.problems` is the list. Change the description and solve again; nothing is rounded for you. |
+| `LayoutError: ... places satisfy its rules, and each overlaps X` | A door, staircase or other floating part is blocked by `X`. Move or shorten `X`. When the part should go through `X`, name `X` in an `inside` rule of one of its ends. Do not use `overlap=True`. |
+| `LayoutError: ... satisfies these rules together` | The listed rules contradict each other. Often a `level` rule names a room whose floor slab was forgotten: use `room.inner`. Or the part is too long for the rooms: a staircase needs its full length in one line. |
+| `LayoutError: ... stopped after N steps` | There may be a plan. Decide more with `level`, `centered`, offsets or sizes. |
+| `LayoutError: ... more than one plan` | Only with `solve(unique=True)`. Add a rule, or choose from the error's `.plans`. |
 
 ## Exception classes
 

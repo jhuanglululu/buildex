@@ -30,10 +30,10 @@ You build by writing a Python script that imports `buildex`, running it with `bu
 
 1. **Find the site.** Ask the user, or use `buildex players` (where the player stands and the block they look at), `buildex region list --tag from_player` (boxes the player named), and pictures of the area. Decide the origin and the box the build will occupy.
 2. **Picture the site first.** `buildex capture site-before --box ...`, then `buildex picture site-before --views iso-ne,top`. Open the PNG files with the Read tool. Note the ground height and what is already there.
-3. **Write the script in a file.** You decide shape, proportions, materials and details; the API only does bookkeeping. Put tunable sizes behind `argparse` so you can rerun with new values. For a build of several parts, plan it with `buildex.layout`, end the planning with `save_layout(plan)`, and show the player the plan with `--preview` before you build (see "Showing a plan").
+3. **Write the script in a file.** You decide shape, proportions, materials and details; the API only does bookkeeping. Put tunable sizes behind `argparse` so you can rerun with new values. For a build of several parts, plan it with `buildex.layout`: the rooms, **every door, staircase and other connection between them**, and the furniture, all in one tree, before you place a block (see "Planning rooms and what connects them"). End the planning with `save_layout(plan)` and show the player the plan with `--preview` before you build (see "Showing a plan").
 4. **Run it.** `buildex run house.py --origin X Y Z`. Read the output line: check that `box` (the bounds of changed cells) is where you meant, and that `replaced` (non-air blocks overwritten) is not unexpectedly large.
 5. **Look at it.** A successful run only means the blocks were written. It says nothing about whether the build looks right. Capture and picture it (rules below) and look at every picture.
-6. **Check it.** Pictures hide much of what is wrong. On the same capture run `buildex check NAME`, and `buildex walk NAME` for every place a player should get to (see "Checks").
+6. **Check it.** Three checks catch different mistakes: `solve()` a plan that cannot work (a door behind a shelf, stairs into the wrong room), the end of your script a block placed in an opening, and `buildex walk` what a player cannot reach in the finished build. Pictures hide much of what is wrong. On the same capture run `buildex check NAME`, and `buildex walk NAME` for every place a player should get to (see "Checks").
 7. **Refine.** To change the design, `buildex undo`, edit the script, run again. A small addition can be a second script on top. Capture under a new name and compare with the earlier pictures.
 8. **Report.** Tell the user what you built and where, and show the final pictures. `buildex tell "house done" --tp X Y Z` points the player at it.
 
@@ -117,6 +117,45 @@ $ buildex run room.py --origin 120 64 -30 -- --width 7
 - A `Volume` is any set of positions, built from boxes with `|`, `&`, `-`, `^`: `room - room.expanded(-1)` is the shell, `wall - door` the wall without its doorway.
 - For a build of several parts (floors, rooms, bays, a facade), plan the boxes with `buildex.layout` instead of computing coordinates by hand.
 
+### Planning rooms and what connects them
+
+A door belongs to two rooms and a staircase to two floors. Declare each as a floating part and say with rules where its ends are; `solve()` finds a place that the walls, the other rooms and the furniture leave free, or raises `LayoutError` saying what is in the way. Never compute the position of a door or a staircase by hand.
+
+```python
+"""Two rooms, a door between them and a wardrobe."""
+from buildex import fill, get_block, layout, region, save_layout
+from buildex.layout import inside, level
+
+WALLS = {"sides": 1, "down": 1}
+floor = layout.Part("floor", axis="x", dx=18, dy=5, dz=9)
+hall = floor.add("hall", dx=7, pad=WALLS)
+bedroom = floor.add("bedroom", pad=WALLS)                 # takes the rest
+bedroom.add("wardrobe", dx=1, dy=3, dz=5)
+
+door = floor.add_floating("door", axis="x", dy=2, dz=1)   # walked through along x
+near = door.add("near", dx=1, empty=True)                 # must stay free on both sides
+door.add("opening")                                       # as long as the walls are thick
+far = door.add("far", dx=1, empty=True)
+floor.require(inside(near, hall), inside(far, bedroom), level(door, hall.inner, "down"))
+
+plan = floor.solve()
+save_layout(plan, tags=["plan"])
+opening = plan["door/opening"].box
+with region(plan.volume):
+    for room in (hall, bedroom):
+        fill(plan[room].shell - opening, "oak_planks")    # walls and floor, with the doorway cut
+    fill(plan["wardrobe"].box, "bookshelf")
+
+blocked = [p for p in plan[door].box if not get_block(*p).is_air]
+if blocked:
+    raise RuntimeError(f"the doorway is blocked at {blocked}")    # nothing is committed
+```
+
+- When `solve()` raises, change the plan as the message says: move or shorten furniture, free a size, correct a rule. `overlap=True` only hides the problem.
+- Rules also line things up: `level(lobby, hallway, "east")` gives the free lobby the width that puts its east wall under that of the hallway.
+- A room of several boxes, such as an L-shaped corridor or a room with a bay, is one part with `group=True`; its walls follow the outline.
+- [reference/layout.md](reference/layout.md) has functions to copy for doors and stairs, and the rules in full. Read it before you plan more than this.
+
 ### Showing a plan
 
 Players see every saved region in the world as glowing edges with its name at the center. Use that to show where things will go; never fill a plan with glass, concrete or other placeholder blocks.
@@ -198,7 +237,7 @@ Each entry says what the file holds that you cannot get from `--help`, a docstri
 | File | Read it | It tells you |
 | --- | --- | --- |
 | [reference/scripting.md](reference/scripting.md) | before the first script | Signatures and rules of `place_block`, `Block`, `Box`, `Volume`, the contexts (`offset`, `region`, `mask`, `batch`, `mirror`, `symmetry`, `repeat`), `fill`, `directions`, `update`, the record helpers, `regions`, `save_region` and `save_layout`. |
-| [reference/layout.md](reference/layout.md) | when planning a build of several parts | How `buildex.layout` sizes and positions a tree of parts, the `require` relations, and how to read boxes, shells and gaps from the solved plan. |
+| [reference/layout.md](reference/layout.md) | when planning a build with more than one room or floor, walls that line up, or L-shaped and jutting parts | How `buildex.layout` sizes and positions a tree of parts, floating parts and the rules that place them, functions for doors and stairs, and how to read boxes, shells and gaps from the solved plan. |
 | [reference/terrain.md](reference/terrain.md) | when building land or any large shape computed cell by cell | `place_array` and `get_array` for whole boxes as numpy arrays, `noise` (value, perlin, simplex, voronoi, fBm), and a worked island. |
 | [reference/data-blocks.md](reference/data-blocks.md) | when placing a banner, head, shelf, chiseled bookshelf or sign | The constructor arguments of `Banner`, `Head`, `Shelf`, `Bookshelf`, `Sign` and what each reads back. |
 | [reference/catalog.md](reference/catalog.md) | when choosing blocks by name, tag, property or color | `catalog.get` and `catalog.query`, the shape of an entry, and how color search scores. |
