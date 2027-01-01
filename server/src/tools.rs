@@ -33,12 +33,8 @@ impl Player {
         let here = world.dimension();
         let is_here = |key: &str| key == here.key().as_str();
         match message {
-            Message::GameMode(mode) => self.set_mode(mode)?,
-            Message::FlySpeed(speed) => {
-                let mut abilities = self.avatar.entity.set_may_fly(true);
-                abilities.flying_speed = speed;
-                self.link.conn.send(&abilities)?;
-            }
+            Message::GameMode(mode) => self.set_mode(mode),
+            Message::FlySpeed(speed) => self.flying_speed = speed,
             Message::Teleport {
                 world,
                 to,

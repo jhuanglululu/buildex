@@ -15,10 +15,14 @@ path = "src/main.rs"
 name = "export"
 path = "src/export.rs"
 
+[[bin]]
+name = "upgrade"
+path = "src/upgrade.rs"
+
 [workspace]
 
 [dependencies]
-simc = { path = "../../simc/crates/simc", features = ["anvil", "blocks", "commands", "entity", "light", "save", "survival", "tokio", "ui"] }
+simc = { path = "../../simc/crates/simc", features = ["anvil", "blocks", "commands", "entity", "light", "save", "survival", "tokio", "ui", "upgrade"] }
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 humantime = "2"
 libc = "0.2"

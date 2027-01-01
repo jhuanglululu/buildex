@@ -21,7 +21,7 @@ use simc::rand_core::OsRng;
 use simc::survival::{Interactor, ItemFacts, ItemUser, entity_sound};
 use simc::sync::input::{Dig, DigPhase, Placement};
 use simc::sync::{
-    ChunkChange, ChunkEncoder, Event, Input, PlayLink, PlayerChores, Shown, ShownPacket,
+    Abilities, ChunkChange, ChunkEncoder, Event, Input, PlayLink, PlayerChores, Shown, ShownPacket,
     resend_placement,
 };
 use simc::ui::{Frame, Inventory, Ui};
@@ -131,6 +131,8 @@ pub struct Player {
     pub sent: Option<String>,
     /// The time of day that the client was sent.
     time: Option<i64>,
+    /// How fast the player flies, which Axiom can change.
+    pub flying_speed: f32,
     pub commands: CommandTreeView,
     /// The packets about commands since the last tick.
     pub typed: Vec<Serverbound>,
@@ -162,6 +164,7 @@ impl Player {
             view: None,
             sent: None,
             time: None,
+            flying_speed: Abilities::of(GAME_MODE).flying_speed,
             commands: CommandTreeView::new(),
             typed: Vec::new(),
             axiom: axiom::Link::default(),
@@ -200,9 +203,6 @@ impl Player {
         let respawn = world.dimension().respawn(entity.game_mode(), keep);
         let distance = setting.login.view_distance as u32;
         self.enter_world(&respawn, position, rotation, distance)?;
-        // Who flew would fall there otherwise.
-        let abilities = self.avatar.entity.set_may_fly(true);
-        self.link.conn.send(&abilities)?;
         self.axiom.entered_world(&mut self.link.conn)
     }
 
@@ -258,6 +258,16 @@ impl Player {
             return Ok(());
         }
         self.link.conn.send(&SetTime::stopped(time))
+    }
+
+    /// Shows the client its game mode, whether it flies and how fast, if it knows them otherwise. For
+    /// after the tab list, from which a client takes whether it is a spectator.
+    pub fn show_abilities(&mut self) -> Result<(), ConnError> {
+        let abilities = Abilities {
+            flying_speed: self.flying_speed,
+            ..self.avatar.entity.abilities()
+        };
+        self.link.abilities.send(abilities, &mut self.link.conn)
     }
 
     /// Reads what the client sent. `bodies` are the boxes of all players, by entity id, which no
@@ -374,14 +384,13 @@ impl Player {
         } else {
             (GameMode::Spectator, "Spectator")
         };
-        self.set_mode(mode)?;
+        self.set_mode(mode);
         self.say(chat::done(format!("{name} mode")))
     }
 
-    pub fn set_mode(&mut self, mode: GameMode) -> Result<(), ConnError> {
-        self.link.conn.send(&self.avatar.set_game_mode(mode))?;
+    pub fn set_mode(&mut self, mode: GameMode) {
+        self.avatar.set_game_mode(mode);
         (self.avatar.entity).set_hidden(mode == GameMode::Spectator);
-        Ok(())
     }
 
     /// Takes the player to stand with the eyes at a place, if there is room.

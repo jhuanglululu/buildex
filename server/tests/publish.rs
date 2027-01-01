@@ -140,7 +140,7 @@ fn load<B: SavedBlock + Clone + Eq + std::hash::Hash>(
     let (registries, _) = RegistriesBuilder::vanilla().build();
     let files = simc::save::open(std::slice::from_ref(&path)).unwrap();
     let names = files.names(&registries, Unconverted::Error).unwrap();
-    let mut store = SparseStore::new(files.metadata(&path).unwrap().height);
+    let mut store = SparseStore::new(files.metadata(&path).unwrap().height.unwrap());
     for position in files.chunk_positions() {
         let saved = files.chunk(position, &names).unwrap().unwrap();
         for section in saved.chunk.sections() {

@@ -179,6 +179,18 @@ writes region files to the new folder `OUTPUT`, which is to be a vanilla world's
 and, in a world made by this server, the 512 × 512 blocks around the origin. Vanilla generates the rest.
 Custom blocks become what they look like.
 
+## Upgrade
+
+A simc with a newer save format doesn't load the worlds from before, and the server says so when it
+starts. Stop the server and copy them to a new data folder in the new format:
+
+```sh
+cargo run --release --bin upgrade -- OUTPUT [--data FOLDER]
+```
+
+`OUTPUT` has everything that is in the data folder, which stays as it is. Start the server with
+`--data OUTPUT`, or swap the two folders. Publish maps again for servers that load them.
+
 ## What it leaves out
 
 Import of worlds, entities other than players, terrain generation, flowing water, falling sand,

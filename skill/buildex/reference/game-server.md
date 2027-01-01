@@ -142,7 +142,8 @@ pub fn load(
     let header = files.metadata(&path).ok_or("it has no header")?;
     // An unknown block is an error that names it, instead of a gap in the map.
     let names = files.names(registries, Unconverted::Error)?;
-    let mut blocks = SparseStore::new(header.height);
+    let height = header.height.ok_or("it has no blocks")?;
+    let mut blocks = SparseStore::new(height);
     for position in files.chunk_positions() {
         let saved = files.chunk(position, &names)?.ok_or("a chunk is missing")?;
         blocks.insert(position, saved.chunk);

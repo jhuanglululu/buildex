@@ -601,7 +601,10 @@ impl Scene {
             self.draw(&shared.ids);
         }
         self.show_entities(&mut shared.setting);
-        self.crowd.each(|_, player| player.link.conn.flush());
+        self.crowd.each(|_, player| {
+            player.show_abilities()?;
+            player.link.conn.flush()
+        });
         asked
     }
 
