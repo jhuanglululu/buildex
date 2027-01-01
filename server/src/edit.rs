@@ -326,11 +326,11 @@ impl Session {
                 }
                 let direction = direction.unwrap_or(from.facing);
                 let (low, high) = (bounds.min(), bounds.max());
-                let [dx, dy, dz] = step(direction);
+                let step = BlockPos::default().relative(direction);
                 let (x, y, z) = (
-                    dx * (high.x - low.x + 1),
-                    dy * (high.y - low.y + 1),
-                    dz * (high.z - low.z + 1),
+                    step.x * (high.x - low.x + 1),
+                    step.y * (high.y - low.y + 1),
+                    step.z * (high.z - low.z + 1),
                 );
                 let one = copy(&place, bounds, BlockPos::new(0, 0, 0))?;
                 let mut patch = Patch::new();
@@ -341,9 +341,9 @@ impl Session {
             }
             Command::Move { count, direction } => {
                 let bounds = self.selected()?;
-                let [dx, dy, dz] = step(direction.unwrap_or(from.facing));
+                let by = BlockPos::default().relative_by(direction.unwrap_or(from.facing), count);
                 let blocks = copy(&place, bounds, BlockPos::new(0, 0, 0))?;
-                let moved = blocks.offset(dx * count, dy * count, dz * count);
+                let moved = blocks.offset(by.x, by.y, by.z);
                 self.write(filled(bounds, &Block::AIR).then(moved), place)
             }
             Command::Copy => {
@@ -375,19 +375,11 @@ impl Session {
                 };
                 self.write(patch.offset(from.at.x, from.at.y, from.at.z), place)
             }
-            Command::Rotate(quarters) => {
-                let mut turned = None;
-                for _ in 0..quarters.rem_euclid(4) {
-                    let blocks = turned.as_ref().unwrap_or(&self.copied()?.blocks);
-                    turned = Some(Turn::Quarter.patch(blocks));
-                }
-                self.turned(turned, "Turned the clipboard")
-            }
-            Command::Flip(direction) => {
-                let turn = Turn::flip(direction.unwrap_or(from.facing));
-                let turned = turn.patch(&self.copied()?.blocks);
-                self.turned(Some(turned), "Flipped the clipboard")
-            }
+            Command::Rotate(quarters) => self.turn(Turn::rotate(quarters), "Turned the clipboard"),
+            Command::Flip(direction) => self.turn(
+                Turn::flip(direction.unwrap_or(from.facing)),
+                "Flipped the clipboard",
+            ),
             Command::Undo(count) => self.travel(count, place, true),
             Command::ApplyHeld => self.write_held(place),
             Command::Redo(count) => self.travel(count, place, false),
@@ -422,11 +414,12 @@ impl Session {
         (self.clipboard.as_ref()).ok_or_else(|| "Copy something first".to_owned())
     }
 
-    fn turned(&mut self, blocks: Option<Patch<Block>>, line: &str) -> Outcome {
-        let count = self.copied()?.count;
-        if let Some(blocks) = blocks {
-            self.clipboard = Some(Arc::new(Clipboard { blocks, count }));
-        }
+    fn turn(&mut self, turn: Turn, line: &str) -> Outcome {
+        let copied = self.copied()?;
+        self.clipboard = Some(Arc::new(Clipboard {
+            blocks: turn.patch(&copied.blocks),
+            count: copied.count,
+        }));
         Ok(line.to_owned())
     }
 
@@ -641,15 +634,4 @@ fn filled(bounds: BlockBounds, block: &Block) -> Patch<Block> {
 
 fn volume(bounds: BlockBounds) -> u64 {
     bounds.size().into_iter().fold(1, u64::saturating_mul)
-}
-
-fn step(direction: Direction) -> [i32; 3] {
-    match direction {
-        Direction::Down => [0, -1, 0],
-        Direction::Up => [0, 1, 0],
-        Direction::North => [0, 0, -1],
-        Direction::South => [0, 0, 1],
-        Direction::West => [-1, 0, 0],
-        Direction::East => [1, 0, 0],
-    }
 }

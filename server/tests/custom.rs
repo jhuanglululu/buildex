@@ -5,6 +5,7 @@ use std::sync::Once;
 use buildex_server::block::{Block, parse_state};
 use buildex_server::custom::{CustomBlocks, set};
 use buildex_server::turn::Turn;
+use simc::data::Direction;
 
 const FILE: &str = r#"{
   "rpg:machine": {
@@ -70,14 +71,17 @@ fn a_state_has_its_defaults_and_the_first_look_that_matches() {
 
 #[test]
 fn a_turned_block_keeps_what_its_look_does_not_show() {
-    let turned = |turn: Turn, name: &str| turn.block(&block(name)).name();
+    let turned = |turn: Turn, name: &str| turn.block(block(name)).name();
     assert_eq!(
-        turned(Turn::Quarter, "rpg:machine[facing=north,charge=1]"),
+        turned(Turn::rotate(1), "rpg:machine[facing=north,charge=1]"),
         "rpg:machine[broken=false,charge=1,facing=east]"
     );
     // No state looks like a furnace to the west.
     assert_eq!(
-        turned(Turn::FlipX, "rpg:machine[facing=east,charge=1]"),
+        turned(
+            Turn::flip(Direction::East),
+            "rpg:machine[facing=east,charge=1]"
+        ),
         "rpg:machine[broken=false,charge=1,facing=east]"
     );
 }
@@ -142,4 +146,46 @@ fn a_mistake_names_the_block_and_the_fix() {
         assert!(problem.starts_with(&format!("{name}: ")), "{problem}");
         assert!(problem.contains(fix), "{problem}");
     }
+}
+
+#[test]
+fn rotating_a_clipboard_needs_only_the_final_custom_state() {
+    use buildex_server::edit::{Command, From, Place, Session};
+    use buildex_server::flat::Kind;
+    use buildex_server::world::{MAIN, WORLD, World};
+    use simc::data::BlockPos;
+    use simc::proto::RegistriesBuilder;
+    use simc::world::Layer;
+
+    let (registries, _) = RegistriesBuilder::vanilla().build();
+    let mut world = World::new(WORLD, Kind::Flat, registries);
+    let mut session = Session::default();
+    let from = From {
+        at: BlockPos::new(20, 10, 20),
+        facing: Direction::North,
+    };
+    session.selection.corners = [Some(BlockPos::new(22, 10, 21)); 2];
+    // South can turn to east, but there is no west-facing furnace for the first clockwise step.
+    for command in [
+        Command::Set(block("rpg:machine[facing=south,charge=1]")),
+        Command::Copy,
+        Command::Rotate(-1),
+        Command::Paste { skips_air: false },
+    ] {
+        session
+            .run(
+                command,
+                &from,
+                Place {
+                    world: &mut world,
+                    branch: MAIN,
+                },
+            )
+            .unwrap();
+    }
+    let pasted = world.main.peek(BlockPos::new(21, 10, 18)).unwrap();
+    assert_eq!(
+        pasted.name(),
+        "rpg:machine[broken=false,charge=1,facing=east]"
+    );
 }

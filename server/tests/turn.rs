@@ -2,7 +2,7 @@
 
 use buildex_server::block::{blocks, parse_state, state_name};
 use buildex_server::turn::Turn;
-use simc::data::BlockState;
+use simc::data::{BlockState, Direction};
 
 type Boxes = Vec<[i64; 6]>;
 
@@ -82,9 +82,9 @@ const FIXED: [&str; 7] = [
 #[test]
 fn turned_and_mirrored_states_have_the_shape_turned_and_mirrored() {
     for wrong in [
-        wrong(Turn::Quarter, |[x, y, z]| [1.0 - z, y, x]),
-        wrong(Turn::FlipX, |[x, y, z]| [1.0 - x, y, z]),
-        wrong(Turn::FlipZ, |[x, y, z]| [x, y, 1.0 - z]),
+        wrong(Turn::rotate(1), |[x, y, z]| [1.0 - z, y, x]),
+        wrong(Turn::flip(Direction::East), |[x, y, z]| [1.0 - x, y, z]),
+        wrong(Turn::flip(Direction::South), |[x, y, z]| [x, y, 1.0 - z]),
     ] {
         let mut wrong = wrong.into_iter();
         let is_fixed = |name: &str| {
@@ -111,34 +111,34 @@ fn stairs_slabs_and_trapdoors_turn_upside_down() {
 #[test]
 fn full_blocks_and_signs_turn_too() {
     for (turn, from, to) in [
-        (Turn::Quarter, "oak_log[axis=x]", "oak_log[axis=z]"),
+        (Turn::rotate(1), "oak_log[axis=x]", "oak_log[axis=z]"),
         (
-            Turn::Quarter,
+            Turn::rotate(1),
             "furnace[facing=north,lit=true]",
             "furnace[facing=east,lit=true]",
         ),
         (
-            Turn::Quarter,
+            Turn::rotate(1),
             "oak_sign[rotation=15,waterlogged=false]",
             "oak_sign[rotation=3,waterlogged=false]",
         ),
         (
-            Turn::FlipX,
+            Turn::flip(Direction::East),
             "oak_sign[rotation=3,waterlogged=false]",
             "oak_sign[rotation=13,waterlogged=false]",
         ),
         (
-            Turn::FlipZ,
+            Turn::flip(Direction::South),
             "oak_sign[rotation=3,waterlogged=false]",
             "oak_sign[rotation=5,waterlogged=false]",
         ),
         (
-            Turn::Quarter,
+            Turn::rotate(1),
             "crafter[crafting=false,orientation=up_north,triggered=false]",
             "crafter[crafting=false,orientation=up_east,triggered=false]",
         ),
         (
-            Turn::FlipX,
+            Turn::flip(Direction::East),
             "chest[facing=north,type=left,waterlogged=false]",
             "chest[facing=north,type=right,waterlogged=false]",
         ),
