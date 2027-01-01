@@ -9,19 +9,18 @@ use simc::blocks::{BlockBehavior, BlockUse, Click, Env, pick};
 use simc::commands::CommandTreeView;
 use simc::data::{Aabb, BlockHit, Direction, EquipmentSlot, Item, SectionPos};
 use simc::entity::{Avatar, Pose};
-use simc::physics::{Clip, ClipFluid, ClipShape, CollisionContext, clip, no_collision};
+use simc::physics::{Clip, ClipFluid, CollisionContext, clip, no_collision};
 use simc::prelude::*;
-use simc::proto::packets::play::clientbound::{SetTime, SystemChat};
+use simc::proto::packets::play::clientbound::SystemChat;
 use simc::proto::packets::play::serverbound::Serverbound;
 use simc::proto::{
-    ClientInfo, Hand, Joined, LoginSettings, MainHand, Registries, RespawnKeep, SoundSource,
-    TeleportFlags, Text,
+    ClientInfo, Hand, Joined, LoginSettings, MainHand, Registries, RespawnKeep, TeleportFlags, Text,
 };
 use simc::rand_core::OsRng;
-use simc::survival::{Interactor, ItemFacts, ItemUser, entity_sound};
+use simc::survival::{EquipSounds, Interactor, ItemFacts, ItemUser, LevelFacts};
 use simc::sync::input::{Dig, DigPhase, Placement};
 use simc::sync::{
-    Abilities, ChunkChange, ChunkEncoder, Event, Input, PlayLink, PlayerChores, Shown, ShownPacket,
+    Abilities, ChunkChange, ChunkEncoder, Event, Input, PlayLink, PlayerChores, ShownPacket,
     resend_placement,
 };
 use simc::ui::{Frame, Inventory, Ui};
@@ -125,12 +124,11 @@ pub struct Player {
     pub link: PlayLink,
     pub avatar: Avatar,
     inventory: Inventory,
+    equip_sounds: EquipSounds,
     ui: Ui,
     pub view: Option<View>,
     /// The worktree whose blocks the client was sent.
     pub sent: Option<String>,
-    /// The time of day that the client was sent.
-    time: Option<i64>,
     /// How fast the player flies, which Axiom can change.
     pub flying_speed: f32,
     pub commands: CommandTreeView,
@@ -160,10 +158,10 @@ impl Player {
             link: PlayLink::new(joined.conn),
             avatar,
             inventory: Inventory::new(),
+            equip_sounds: EquipSounds::new(),
             ui: Ui::new(),
             view: None,
             sent: None,
-            time: None,
             flying_speed: Abilities::of(GAME_MODE).flying_speed,
             commands: CommandTreeView::new(),
             typed: Vec::new(),
@@ -194,7 +192,6 @@ impl Player {
         self.view = view;
         // The client forgets all that it was sent of the other world.
         self.sent = None;
-        self.time = None;
         self.wrong.clear();
         self.ui.reset();
         let entity = &mut self.avatar.entity;
@@ -238,7 +235,7 @@ impl Player {
 
     /// Where the player's edits start from.
     pub fn stands(&self) -> From {
-        let looks = direction(self.rotation());
+        let looks = self.rotation().view_vector();
         From {
             at: self.position().block_pos(),
             facing: Direction::approximate_nearest(looks),
@@ -250,14 +247,6 @@ impl Player {
             content,
             overlay: false,
         })
-    }
-
-    /// Shows the client the time of day, if it shows another.
-    pub fn show_time(&mut self, time: i64) -> Result<(), ConnError> {
-        if self.time.replace(time) == Some(time) {
-            return Ok(());
-        }
-        self.link.conn.send(&SetTime::stopped(time))
     }
 
     /// Shows the client its game mode, whether it flies and how fast, if it knows them otherwise. For
@@ -286,15 +275,15 @@ impl Player {
                 Event::Did(input) => {
                     changed |= self.apply(input, world, session, setting, bodies)?
                 }
-                Event::Other(packet) if is_command(&packet) => self.typed.push(*packet),
-                Event::Other(packet) if matches!(*packet, Serverbound::Raw(_)) => {
-                    if let Serverbound::Raw(raw) = &*packet
-                        && let Some(message) = self.axiom.read(raw, &mut self.link.conn)?
-                    {
-                        changed |= self.use_axiom(message, world, session, setting)?;
+                Event::Other(packet) => match *packet {
+                    Serverbound::CustomPayload(payload) => {
+                        if let Some(message) = self.axiom.read(&payload, &mut self.link.conn)? {
+                            changed |= self.use_axiom(message, world, session, setting)?;
+                        }
                     }
-                }
-                Event::Other(packet) => self.read_inventory(&packet, setting),
+                    packet if simc::commands::input(&packet).is_some() => self.typed.push(packet),
+                    packet => self.read_inventory(&packet, setting),
+                },
                 // It can be a stack that simc doesn't read, which the client shows already.
                 Event::Refused(refused) => self.ui.refused(&refused),
             }
@@ -321,7 +310,7 @@ impl Player {
             Input::Place(placement) => {
                 return self.click(&placement, world, session, setting, bodies);
             }
-            Input::Use(used) => self.put_on(used.hand)?,
+            Input::Use(used) => self.put_on(used.hand),
             // No item is used for longer here, but the client doesn't know.
             Input::ReleaseUse => self.ui.client_took_all(),
             Input::PickBlock { pos, .. } => self.pick_block(pos, world),
@@ -533,7 +522,7 @@ impl Player {
         let hands = [self.inventory.main_hand(), self.inventory.off_hand()];
         let others = (bodies.iter()).filter(|(id, _)| *id != avatar.entity.body.id());
         let mut in_the_way: Vec<Aabb> = others.map(|(_, bounds)| *bounds).collect();
-        let interactor = Interactor::of(avatar, hands[0], world.main.height());
+        let interactor = Interactor::of(avatar, hands[0], LevelFacts::new(world.main.height()));
         let Some(mut context) =
             interactor.click(placement, avatar, teleports, hands, &mut in_the_way)
         else {
@@ -570,6 +559,8 @@ impl Player {
         };
         let used = match click {
             Click::Block(BlockUse::Changed(used)) | Click::Item(used) => used,
+            // This world has no ticking entities, so leave TNT in place.
+            Click::Block(BlockUse::Primed(_)) => return self.refuse(placement, world, setting),
             // The ack takes back what the client expected of these.
             Click::Block(BlockUse::Screen | BlockUse::Server) | Click::Nothing => return Ok(false),
         };
@@ -597,19 +588,11 @@ impl Player {
     }
 
     /// Puts on the armor in a hand. No other item does anything here without a block.
-    fn put_on(&mut self, hand: Hand) -> Result<(), ConnError> {
-        let Some(equipped) = self
-            .inventory
-            .equip_from(hand, self.avatar.entity.game_mode())
-        else {
+    fn put_on(&mut self, hand: Hand) {
+        let mode = self.avatar.entity.game_mode();
+        if self.inventory.equip_from(hand, mode).is_none() {
             self.ui.client_took_all();
-            return Ok(());
-        };
-        let body = &self.avatar.entity.body;
-        let players = SoundSource::Players;
-        let sound =
-            (equipped.sound).map(|sound| entity_sound(body, sound, players, 1.0, 1.0, &mut OsRng));
-        (self.avatar.entity).send_shown(Shown::to_all(sound), &mut self.link.conn)
+        }
     }
 
     /// Shows the client again what is where it clicked.
@@ -648,7 +631,14 @@ impl Player {
         encoder: &Encoder,
         now: Instant,
     ) -> Result<(), ConnError> {
-        (self.inventory).equip(&mut self.avatar.entity.client.equipment);
+        let entity = &mut self.avatar.entity;
+        self.inventory.equip(&mut entity.client.equipment);
+        let sounds = self
+            .equip_sounds
+            .tick(&entity.body, &entity.client.equipment, &mut OsRng);
+        if entity.game_mode() != GameMode::Spectator {
+            entity.send_shown(sounds, &mut self.link.conn)?;
+        }
         let frame = Frame::<()>::inventory(&mut self.inventory);
         // No menu is ever open, so no stack is left over from one.
         let _ = self.ui.present(frame, &mut self.link.conn)?;
@@ -659,15 +649,13 @@ impl Player {
 
     /// The block the player looks at, up to `distance` away.
     fn target(&self, world: &World, distance: f64) -> Option<BlockHit> {
-        let (eye, way) = (self.eye(), direction(self.rotation()));
-        let far = |from: f64, way: f64| from + way * distance;
-        let ray = Clip {
-            from: eye,
-            to: Vec3::new(far(eye.x, way.x), far(eye.y, way.y), far(eye.z, way.z)),
-            shape: ClipShape::Outline,
-            fluid: ClipFluid::None,
-            ctx: CollisionContext::default(),
-        };
+        let ray = Clip::pov(
+            self.eye(),
+            self.rotation(),
+            distance,
+            ClipFluid::None,
+            CollisionContext::default(),
+        );
         clip(&world.view(self.branch()).ok()?, &ray)
     }
 
@@ -777,24 +765,6 @@ fn is_custom(blocks: &impl Layer<Block = Block>, position: BlockPos) -> bool {
 /// Whether one of the writes is where a custom block is.
 fn writes_custom(blocks: &impl Layer<Block = Block>, writes: &[(BlockPos, BlockState)]) -> bool {
     (writes.iter()).any(|(position, _)| is_custom(blocks, *position))
-}
-
-/// Whether a packet runs or completes a command.
-fn is_command(packet: &Serverbound) -> bool {
-    simc::commands::input(packet).is_some()
-}
-
-/// Where a player with this rotation looks, one block long.
-fn direction(rotation: Rotation) -> Vec3 {
-    let (yaw, pitch) = (
-        f64::from(rotation.yaw).to_radians(),
-        f64::from(rotation.pitch).to_radians(),
-    );
-    Vec3::new(
-        -yaw.sin() * pitch.cos(),
-        -pitch.sin(),
-        yaw.cos() * pitch.cos(),
-    )
 }
 
 /// The feet of a player whose eyes are at `eye`, to a millionth of a block: eyes given as feet

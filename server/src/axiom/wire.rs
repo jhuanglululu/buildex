@@ -2,13 +2,12 @@
 
 use simc::data::{BlockPos, BlockState, SectionPos};
 use simc::nbt::{Compound, Limits, read_disk, write_disk};
-use simc::proto::codec::{Codec, VarInt};
+use simc::proto::codec::{BlockStateIdCodec, Codec, PackedPos, VarInt};
 use simc::world::{BlockContainer, BlockLayout, Encoding, Layout, PalettedContainer};
-use uuid::Uuid;
 use zstd::bulk::{Compressor, Decompressor};
 
 /// The position that ends a list of positions. No world reaches there.
-pub const END: i64 = pack(-33_554_432, -2_048, -33_554_432);
+pub const END: BlockPos = BlockPos::new(-33_554_432, -2_048, -33_554_432);
 /// The state in a buffer where it changes nothing.
 pub const KEEP: BlockState = BlockState::VOID_AIR;
 const LAST_STATE: u16 = BlockState::COUNT - 1;
@@ -22,14 +21,6 @@ const DATA_DEPTH: u32 = 64;
 const DICTIONARY: &[u8] = include_bytes!("block_entities_v1.dict");
 
 pub type Parsed<T> = Result<T, String>;
-
-const fn pack(x: i32, y: i32, z: i32) -> i64 {
-    (x as i64) << 38 | (z as i64 & 0x3FF_FFFF) << 12 | (y as i64 & 0xFFF)
-}
-
-fn unpack(packed: i64) -> [i32; 3] {
-    [packed >> 38, packed << 52 >> 52, packed << 26 >> 38].map(|side| side as i32)
-}
 
 /// Unpacks the data of the blocks in one packet.
 pub struct Unpacker {
@@ -57,36 +48,8 @@ impl<'a> Reader<'a> {
         Ok(head)
     }
 
-    fn array<const N: usize>(&mut self) -> Parsed<[u8; N]> {
-        Ok(self.bytes(N)?.try_into().expect("it has this length"))
-    }
-
-    pub fn u8(&mut self) -> Parsed<u8> {
-        Ok(self.array::<1>()?[0])
-    }
-
-    pub fn bool(&mut self) -> Parsed<bool> {
-        Ok(self.u8()? != 0)
-    }
-
-    pub fn i32(&mut self) -> Parsed<i32> {
-        self.array().map(i32::from_be_bytes)
-    }
-
-    pub fn i64(&mut self) -> Parsed<i64> {
-        self.array().map(i64::from_be_bytes)
-    }
-
-    pub fn f32(&mut self) -> Parsed<f32> {
-        self.array().map(f32::from_be_bytes)
-    }
-
-    pub fn f64(&mut self) -> Parsed<f64> {
-        self.array().map(f64::from_be_bytes)
-    }
-
-    pub fn uuid(&mut self) -> Parsed<Uuid> {
-        self.array().map(Uuid::from_bytes)
+    pub fn read<T: Codec<T>>(&mut self) -> Parsed<T> {
+        T::decode(&mut self.0).map_err(|error| error.to_string())
     }
 
     pub fn varint(&mut self) -> Parsed<i32> {
@@ -107,25 +70,22 @@ impl<'a> Reader<'a> {
     }
 
     pub fn block_pos(&mut self) -> Parsed<BlockPos> {
-        let [x, y, z] = unpack(self.i64()?);
-        Ok(BlockPos::new(x, y, z))
+        PackedPos::decode(&mut self.0).map_err(|error| error.to_string())
     }
 
-    /// A section's position, or `None` at the end of the list.
+    /// Axiom packs section coordinates as block positions, including its end marker.
     pub fn section_pos(&mut self) -> Parsed<Option<SectionPos>> {
-        let packed = self.i64()?;
-        let [x, y, z] = unpack(packed);
-        Ok((packed != END).then(|| SectionPos::new(x, y, z)))
+        let at = self.block_pos()?;
+        Ok((at != END).then(|| SectionPos::new(at.x, at.y, at.z)))
     }
 
     pub fn state(&mut self) -> Parsed<BlockState> {
-        let id = self.varint()?;
-        state(i64::from(id))
+        BlockStateIdCodec::decode(&mut self.0).map_err(|error| error.to_string())
     }
 
     /// The states of a section, as a chunk has them.
     pub fn states(&mut self) -> Parsed<BlockContainer<BlockState>> {
-        let bits = match self.u8()? {
+        let bits = match self.read::<u8>()? {
             0 => return Ok(PalettedContainer::new(self.state()?)),
             bits @ 1..=4 => bits.max(4),
             bits @ 5..=8 => bits,
@@ -178,7 +138,7 @@ impl<'a> Reader<'a> {
     /// The data of a block, packed by itself.
     pub fn data(&mut self, unpacker: &mut Unpacker) -> Parsed<Compound> {
         let size = usize::try_from(self.varint()?).unwrap_or(usize::MAX);
-        let dictionary = self.u8()?;
+        let dictionary = self.read::<u8>()?;
         let len = self.len(1)?;
         let packed = self.bytes(len)?;
         if dictionary != 0 {
@@ -250,11 +210,12 @@ impl Writer {
     }
 
     pub fn block_pos(&mut self, at: BlockPos) -> &mut Writer {
-        self.i64(pack(at.x, at.y, at.z))
+        PackedPos::encode(&at, &mut self.0).expect("a position from the client's request");
+        self
     }
 
     pub fn section_pos(&mut self, at: SectionPos) -> &mut Writer {
-        self.i64(pack(at.x, at.y, at.z))
+        self.block_pos(BlockPos::new(at.x, at.y, at.z))
     }
 
     /// The states of a section, as a chunk has them.

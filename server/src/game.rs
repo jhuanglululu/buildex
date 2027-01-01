@@ -15,7 +15,7 @@ use simc::entity::{EntityIds, EntityTracker, show_avatars};
 use simc::prelude::*;
 use simc::proto::packets::play::serverbound::Serverbound;
 use simc::proto::{DUPLICATE_LOGIN, GameProfile, NetworkTags, Text};
-use simc::sync::{ChunkChange, LightChanges, change_packets_from};
+use simc::sync::{ChunkChange, LightChanges, Sky, change_packets_from};
 use simc::tokio::Logins;
 use simc::world::{BlockBounds, ChangeLog, ChunkStore, Layer, Patch, TrackedLayer};
 
@@ -588,8 +588,10 @@ impl Scene {
         });
         self.crowd.sessions = sessions;
         let asked = self.run_commands(shared);
-        let time = self.site.world.time;
-        self.crowd.each(|_, player| player.show_time(time));
+        let mut sky = Sky::stopped(self.site.world.time);
+        sky.game_time = ticks as i64;
+        self.crowd
+            .each(|_, player| player.link.sky.send(&sky, &mut player.link.conn));
         records.during("send blocks", &name, || self.send_blocks(&records));
         if ticks.is_multiple_of(UNLOADED_EVERY) {
             self.unload_light();

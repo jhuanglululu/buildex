@@ -4,7 +4,9 @@
 use simc::data::{BlockPos, BlockState, SectionPos, Vec3};
 use simc::nbt::Compound;
 use simc::prelude::*;
-use simc::proto::RawPacket;
+use simc::proto::codec::{Rest, Str, VarInt};
+use simc::proto::packets::play::serverbound::CustomPayload;
+use simc::proto::{Channel, channel::REGISTER};
 use simc::world::{BlockContainer, BlockLayout, Layout};
 use zstd::bulk::Compressor;
 
@@ -15,9 +17,9 @@ use wire::{END, Parsed, Reader, Unpacker, Writer};
 
 /// The version of the protocol, which client and server must share.
 const VERSION: i32 = 10;
-/// The ids of `minecraft:custom_payload`, to the client and from it, which simc leaves raw.
-const TO_CLIENT: i32 = 0x19;
-const FROM_CLIENT: i32 = 0x16;
+const HELLO: Channel<i64> = Channel::new("axiom:hello");
+const GOODBYE: Channel<String, Str> = Channel::new("axiom:goodbye");
+const WORLD_PROPERTIES: Channel<i32, VarInt> = Channel::new("axiom:register_world_properties");
 /// The ticks after joining until the client is greeted.
 const GREETED_AFTER: u32 = 20;
 /// The largest piece of a packet that comes through the tunnel, and the largest whole one, unpacked.
@@ -35,7 +37,7 @@ const MOST_ASKED: usize = 1024;
 /// What a client may send.
 const CHANNELS: [&str; 11] = [
     "axiom:tunnel",
-    "axiom:hello",
+    HELLO.id(),
     "axiom:set_gamemode",
     "axiom:set_fly_speed",
     "axiom:teleport",
@@ -138,10 +140,8 @@ pub struct Link {
 
 type Sent = Result<(), ConnError>;
 
-fn send(conn: &mut Conn<Play>, channel: &str, body: &Writer) -> Sent {
-    let mut packet = Writer::default();
-    packet.string(channel).0.extend(&body.0);
-    conn.send_raw(TO_CLIENT, &packet.0)
+fn send(conn: &mut Conn<Play>, channel: &'static str, body: &Writer) -> Sent {
+    Channel::<Vec<u8>, Rest>::new(channel).send(&body.0, conn)
 }
 
 impl Link {
@@ -152,10 +152,12 @@ impl Link {
             // Zero is no number to Axiom.
             let greeting = Uuid::new_v4().as_u64_pair().0.cast_signed() | 1;
             self.greeting = Some(greeting);
-            let mut channels = Writer::default();
-            channels.0.extend(CHANNELS.join("\0").bytes());
-            send(conn, "minecraft:register", &channels)?;
-            return send(conn, "axiom:hello", Writer::default().i64(greeting));
+            let channels = CHANNELS
+                .iter()
+                .map(|name| Ident::from_static(name).expect("valid Axiom channel"))
+                .collect();
+            REGISTER.send(&channels, conn)?;
+            return HELLO.send(&greeting, conn);
         }
         if self.is_active {
             let before = self.allowance / TICKS_PER_SECOND;
@@ -174,30 +176,21 @@ impl Link {
             return Ok(());
         }
         // There are no properties to set.
-        send(
-            conn,
-            "axiom:register_world_properties",
-            Writer::default().varint(0),
-        )
+        WORLD_PROPERTIES.send(&0, conn)
     }
 
     /// Reads a packet, if it is one of Axiom's. `None` when there is nothing left to do.
     pub fn read(
         &mut self,
-        packet: &RawPacket,
+        packet: &CustomPayload,
         conn: &mut Conn<Play>,
     ) -> Result<Option<Message>, ConnError> {
-        if packet.id != FROM_CLIENT {
-            return Ok(None);
-        }
-        let mut body = Reader(&packet.body);
-        let Ok(channel) = body.string() else {
-            return Ok(None);
-        };
+        let channel = packet.channel.as_str();
+        let mut body = Reader(&packet.data);
         if !channel.starts_with("axiom:") {
             return Ok(None);
         }
-        if channel == "axiom:hello" {
+        if channel == HELLO.id() {
             return self.answer_hello(&mut body, conn);
         }
         if !self.is_active {
@@ -235,7 +228,7 @@ impl Link {
             // couldn't have joined.
             body.varint()?;
             body.varint()?;
-            Ok((version, body.i64()?))
+            Ok((version, body.read::<i64>()?))
         };
         let refusal = match read() {
             Ok((VERSION, greeting)) if self.greeting == Some(greeting) => None,
@@ -248,7 +241,7 @@ impl Link {
         };
         self.greeting = None;
         if let Some(line) = refusal {
-            send(conn, "axiom:goodbye", Writer::default().string(&line))?;
+            GOODBYE.send(&line, conn)?;
             return Ok(Some(Message::Refused(line)));
         }
         let mut enable = Writer::default();
@@ -302,8 +295,8 @@ impl Link {
         let whole = self.pieces.take().unwrap_or_default();
         let mut body = Reader(&whole);
         let channel = body.string()?;
-        let size = usize::try_from(body.i32()?).unwrap_or(usize::MAX);
-        let is_packed = body.u8()? & 1 != 0;
+        let size = usize::try_from(body.read::<i32>()?).unwrap_or(usize::MAX);
+        let is_packed = body.read::<u8>()? & 1 != 0;
         if size > MOST_TUNNELED {
             return Err("it is too large".to_owned());
         }
@@ -317,13 +310,13 @@ impl Link {
     fn read_message(&mut self, channel: &str, mut body: Reader) -> Parsed<Option<Message>> {
         let body = &mut body;
         Ok(Some(match channel {
-            "axiom:set_gamemode" => match body.u8()? {
+            "axiom:set_gamemode" => match body.read::<u8>()? {
                 1 => Message::GameMode(GameMode::Creative),
                 3 => Message::GameMode(GameMode::Spectator),
                 _ => Message::Refused("Only creative and spectator mode here".to_owned()),
             },
             "axiom:set_fly_speed" => {
-                let speed = body.f32()?;
+                let speed = body.read::<f32>()?;
                 if !speed.is_finite() {
                     return Err("the speed is no number".to_owned());
                 }
@@ -331,8 +324,8 @@ impl Link {
             }
             "axiom:teleport" => {
                 let world = body.string()?.to_owned();
-                let to = Vec3::new(body.f64()?, body.f64()?, body.f64()?);
-                let (yaw, pitch) = (body.f32()?, body.f32()?);
+                let to = body.read::<Vec3>()?;
+                let (yaw, pitch) = (body.read::<f32>()?, body.read::<f32>()?);
                 let is_near = [to.x, to.y, to.z].iter().all(|side| side.abs() < 3e7);
                 if !is_near || !yaw.is_finite() || !pitch.is_finite() {
                     return Err("it leads nowhere".to_owned());
@@ -345,8 +338,8 @@ impl Link {
             }
             "axiom:set_world_time" => {
                 let world = body.string()?.to_owned();
-                let time = if body.bool()? {
-                    Some(body.i32()?)
+                let time = if body.read::<bool>()? {
+                    Some(body.read::<i32>()?)
                 } else {
                     None
                 };
@@ -359,15 +352,15 @@ impl Link {
             "axiom:set_block" => Message::Place(read_place(body)?),
             "axiom:set_buffer" => self.read_buffer(body)?,
             "axiom:request_chunk_data" => Message::Request(read_request(body)?),
-            "axiom:request_entity_data" => Message::Entities(body.i64()?),
+            "axiom:request_entity_data" => Message::Entities(body.read::<i64>()?),
             _ => return Ok(None),
         }))
     }
 
     fn read_buffer(&mut self, body: &mut Reader) -> Parsed<Message> {
         let world = body.string()?.to_owned();
-        let operation = body.uuid()?;
-        match body.u8()? {
+        let operation = body.read::<Uuid>()?;
+        match body.read::<u8>()? {
             0 => {}
             1 if self.told_of_biomes => return Ok(Message::Biomes),
             1 => {
@@ -392,7 +385,7 @@ impl Link {
                 return Err("a section has data for more blocks than it holds".to_owned());
             }
             let data = (0..count).map(|_| {
-                let packed = usize::from(u16::from_be_bytes([body.u8()?, body.u8()?]));
+                let packed = usize::from(body.read::<u16>()?);
                 let (x, y, z) = (packed & 15, packed >> 4 & 15, packed >> 8 & 15);
                 Ok((BlockLayout::index(x, y, z), body.data(&mut unpacker)?))
             });
@@ -424,7 +417,7 @@ fn read_place(body: &mut Reader) -> Parsed<Place> {
     let count = body.len(9)?;
     let blocks = (0..count).map(|_| Ok((body.block_pos()?, body.state()?)));
     let blocks = blocks.collect::<Parsed<_>>()?;
-    let reacts_except = if body.bool()? {
+    let reacts_except = if body.read::<bool>()? {
         let count = body.len(8)?;
         Some(
             (0..count)
@@ -436,7 +429,7 @@ fn read_place(body: &mut Reader) -> Parsed<Place> {
     };
     // Why it was placed, whether it broke something, the click, and the hand.
     body.varint()?;
-    body.bool()?;
+    body.read::<bool>()?;
     body.bytes(8 + 1 + 3 * 4 + 2)?;
     body.varint()?;
     Ok(Place {
@@ -456,9 +449,9 @@ fn asked(body: &mut Reader) -> Parsed<usize> {
 }
 
 fn read_request(body: &mut Reader) -> Parsed<Request> {
-    let id = body.i64()?;
+    let id = body.read::<i64>()?;
     let world = body.string()?.to_owned();
-    let with_data = body.bool()?;
+    let with_data = body.read::<bool>()?;
     let count = asked(body)?;
     let blocks = (0..count)
         .map(|_| body.block_pos())
@@ -508,7 +501,7 @@ impl Answer {
             self.full.push((full, self.has_sections));
             self.body.i64(self.id);
             if self.has_sections {
-                self.body.i64(END);
+                self.body.block_pos(END);
             }
         }
         self.body.0.extend(entry.0);
@@ -536,7 +529,7 @@ impl Answer {
         state: impl Fn(&T) -> BlockState,
     ) {
         if !std::mem::replace(&mut self.has_sections, true) {
-            self.body.i64(END);
+            self.body.block_pos(END);
         }
         self.add(|entry| {
             entry.section_pos(at).bool(blocks.is_some());
@@ -551,9 +544,9 @@ impl Answer {
         let count = self.full.len();
         for (index, (mut body, has_sections)) in self.full.into_iter().chain([last]).enumerate() {
             if !has_sections {
-                body.i64(END);
+                body.block_pos(END);
             }
-            body.i64(END).bool(index == count);
+            body.block_pos(END).bool(index == count);
             send(conn, "axiom:response_chunk_data", &body)?;
         }
         Ok(())

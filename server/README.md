@@ -5,7 +5,7 @@ the Paper plugin, so the `buildex` CLI works with it unchanged. It is an experim
 plugin: flat or empty worlds up to vanilla's world border, creative and spectator mode, nothing that moves
 or grows by itself.
 
-It needs the simc repository next to this one, at `../../simc`.
+It uses the simc checkout at `../../simc`. This version was tested with commit `eed77a6b`.
 
 ## Run
 

@@ -1788,6 +1788,7 @@ name = "simc-proto"
 version = "0.1.0"
 dependencies = [
  "aes",
+ "base64",
  "cfb8",
  "flate2",
  "hkdf",
@@ -1846,11 +1847,13 @@ dependencies = [
  "rand_core 0.6.4",
  "rustc-hash",
  "simc-data",
+ "simc-macros",
  "simc-nbt",
  "simc-physics",
  "simc-proto",
  "simc-safety",
  "simc-world",
+ "uuid",
 ]
 
 [[package]]
