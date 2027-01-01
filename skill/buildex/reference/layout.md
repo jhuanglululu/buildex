@@ -109,6 +109,16 @@ upper.add("main")
 upper.add("bay", dx=4, dz=2, out={"north": 2}, align={"x": "center"})
 ```
 
+Rooms that each have a `pad` have walls 2 thick between them. For walls 1 thick, give the `pad` to the floor and a `gap=1` to it, and none to the rooms. The walls between the rooms are then the positions no room claims, and doors pass through them like through any wall:
+
+```python
+floor = layout.Part("floor", axis="x", dx=18, dy=5, dz=9, pad={"sides": 1, "down": 1}, gap=1)
+hall, bedroom = floor.add("hall", dx=6), floor.add("bedroom")
+plan = floor.solve()
+partitions = plan[floor].inner - plan[hall].volume - plan[bedroom].volume     # also right around an L
+walls = plan[floor].shell | partitions
+```
+
 ## Floating parts
 
 `part.add_floating(...)` takes what `add` takes and returns the handle. The part lies somewhere within the box of the part it was added to, which makes no room for it. Its sections are ordinary children. Use it for whatever belongs to no single room (doors, stairs, a flue, a water channel) and for furniture that only has to stand somewhere.
@@ -118,7 +128,9 @@ upper.add("bay", dx=4, dz=2, out={"north": 2}, align={"x": "center"})
 - A floating part cannot be in another one. Relate the two with a rule.
 - `align` picks among the places that are left: `"start"` the lowest (the default), `"end"` the highest, `"center"` the middle one, or a dict per axis. y is picked first, then z, then x. An int offset in the dict fixes the position, counted from the inside of the part it was added to. A door with the default ends up in a corner of the wall; give it `align={"z": "center"}` to have it in the middle.
 - A size that is free and does not follow from the children is the smallest that works, like the `dx` of the door above.
-- Parts are placed in the order of `dump()`. A first choice that leaves no place for a later part is changed.
+- Parts are placed in the order of `dump()`, which lists the floating parts of `house` before those of the `site` around it. A first choice that leaves no place for a later part is changed, but otherwise an earlier part takes its preferred place and a later one goes around it: a window can push a staircase away from its wall. Say where the parts that matter most have to be (`level(stairs, corridor.inner, "west")`), and add doors and stairs before windows and furniture.
+- A part without `group=True` claims its whole box. Give a part whose sections differ in height `group=True`, such as a cabinet with a free strip in front of it: otherwise it also claims the air above the cabinet, and nothing can hang there.
+- Added to a group, a floating part stays within the real shape: a bench in an L-shaped corridor is never in the corner.
 
 ### Recipes
 
@@ -136,21 +148,36 @@ def add_door(host, name, a, b, axis, width=1, **options):
     return door
 ```
 
-Stairs, here climbing east by `rise` blocks, the height from floor to floor. Each step keeps the 3 positions above it free:
+Stairs, climbing `north`, `east`, `south` or `west` by `rise` blocks, the height from floor to floor. Each step keeps the 3 positions above it free:
 
 ```python
-def add_stairs(host, name, low, high, rise, **options):
-    stairs = host.add_floating(name, axis="x", group=True, **options)
-    entry = stairs.add("entry", dx=1, dy=3, dz=1, empty=True)
-    for i in range(rise):
-        stairs.add(f"step{i}", dx=1, dy=4, dz=1, align={"y": i})
-    top = stairs.add("top", dx=1, dy=3, dz=1, align={"y": rise}, empty=True)
-    host.require(inside(entry, low), level(entry, low.inner, "down"),
-                 inside(top, high), level(top, high.inner, "down"))
+def add_stairs(host, name, low, high, rise, climb="east", width=1, **options):
+    axis = "x" if climb in ("east", "west") else "z"
+    along, across = ("dx", "dz") if axis == "x" else ("dz", "dx")
+    sections = [("entry", dict(dy=3, empty=True))]
+    sections += [(f"step{i}", dict(dy=4, align={"y": i})) for i in range(rise)]
+    sections += [("top", dict(dy=3, align={"y": rise}, empty=True))]
+    if climb in ("west", "north"):                   # children run from west to east, north to south
+        sections.reverse()
+    stairs = host.add_floating(name, axis=axis, group=True, **options)
+    part = {key: stairs.add(key, **{along: 1, across: width}, **rest) for key, rest in sections}
+    host.require(inside(part["entry"], low), level(part["entry"], low.inner, "down"),
+                 inside(part["top"], high), level(part["top"], high.inner, "down"))
     return stairs
 ```
 
-The block of a step goes at the bottom of its box: `plan["stairs/step0"].box.floor()`. Cut the slab with `shell - plan["stairs"].volume`.
+The block of a step goes at the bottom of its box: `plan["stairs/step0"].box.floor()`. Cut the slab with `shell - plan["stairs"].volume`. The hole in the upper floor needs a railing on its open sides, or a place against a wall: `level(stairs, high.inner, "west")`.
+
+A window: a pane in the outside wall and a free strip inside, which keeps tall furniture from standing in front of it. Here in the south wall of `host`, seen from `room`; `y` is its lowest row, counted from the bottom of `host`:
+
+```python
+def add_window(host, name, room, y, width=2, height=2, align="center"):
+    window = host.add_floating(name, axis="z", dx=width, dy=height, align={"x": align, "y": y})
+    view = window.add("view", dz=1, empty=True)
+    window.add("pane", dz=1)                         # for a north wall, add the pane first
+    host.require(inside(view, room), level(window, host, "south"))
+    return window
+```
 
 Furniture that stands together, against a wall:
 
