@@ -868,3 +868,135 @@ def test_shell_is_the_pad_and_volume_the_claimed_positions():
     rest = wall.add_space()                             # nothing is left for it
     gap = wall.solve()[rest]
     assert gap.box is None and gap.volume == Volume() and not gap.shell
+
+
+# Parts made of several boxes ------------------------------------------------------------------
+
+WALLS = {"sides": 1, "down": 1}
+
+
+def drawing(y, x, z, **volumes):
+    """The layer at height y as text, one character for each position."""
+    return "\n".join("".join(next((mark for mark, v in volumes.items() if (i, y, k) in v), " ")
+                             for i in range(x[0], x[1] + 1)) for k in range(z[0], z[1] + 1))
+
+
+def floor_with_corridor():
+    floor = Part("floor", dx=16, dy=5, dz=12)
+    corridor = floor.add("corridor", group=True, pad=WALLS)
+    corridor.add("west", dx=2)
+    corridor.add("south", dx=12, dz=2, align={"x": "end", "z": "end"})
+    return floor, corridor, floor.add("room", dx=12, dz=8, align={"x": "end"}, pad=WALLS)
+
+
+def test_the_walls_of_a_group_follow_its_children():
+    floor, corridor, room = floor_with_corridor()
+    plan = floor.solve()
+    hall, bedroom = plan[corridor], plan[room]
+    assert drawing(2, (0, 15), (0, 11), c=hall.inner, r=bedroom.inner,
+                   **{"#": hall.shell | bedroom.shell}) == """\
+################
+#cc##rrrrrrrrrr#
+#cc##rrrrrrrrrr#
+#cc##rrrrrrrrrr#
+#cc##rrrrrrrrrr#
+#cc##rrrrrrrrrr#
+#cc##rrrrrrrrrr#
+#cc#############
+#cc#############
+#cccccccccccccc#
+#cccccccccccccc#
+################"""
+    assert hall.volume == hall.inner | hall.shell and not hall.volume.overlaps(bedroom.box)
+    assert not hall.inner.layer(1).overlaps(hall.shell)
+    assert len(hall.shell.layer(0)) == 4 * 12 + 12 * 4      # a floor under the L only
+
+
+def test_a_wall_of_a_group_cannot_run_through_another_part():
+    floor, corridor, room = floor_with_corridor()
+    room.dx = 13                                            # into the wall of the west leg
+    with pytest.raises(LayoutError, match="floor: corridor and room overlap in 1x5x8 cells at "
+                                          "3 0 0 .. 3 4 7"):
+        floor.solve()
+
+
+def test_a_child_that_sticks_out_of_a_group_opens_into_it_and_belongs_to_the_volume():
+    house = Part("house", axis="y", dx=12, dy=9, dz=8)
+    house.add("ground", dy=4, pad=WALLS)
+    upper = house.add("upper", group=True, pad=WALLS)
+    upper.add("main")
+    upper.add("bay", dx=4, dz=2, out={"north": 2}, align={"x": "center"})
+    plan = house.solve()
+    assert drawing(6, (0, 11), (-2, 7), c=plan[upper].inner, **{"#": plan[upper].shell}) == """\
+   ######   
+   #cccc#   
+####cccc####
+#cccccccccc#
+#cccccccccc#
+#cccccccccc#
+#cccccccccc#
+#cccccccccc#
+#cccccccccc#
+############"""
+    assert (5, 6, -2) in plan.volume and (0, 6, -2) not in plan.volume
+    assert plan.bounds == Box(0, 0, -2, 11, 8, 7) and plan.box == Box(0, 0, 0, 11, 8, 7)
+
+
+def test_a_space_in_a_group_claims_nothing():
+    court = Part("court", dx=9, dy=1, dz=2)
+    wings = court.add("wings", axis="x", group=True)
+    wings.add("west", dx=3)
+    wings.add_space(3)
+    wings.add("east", dx=3)
+    court.add("tree", dx=3, align="center")
+    plan = court.solve()
+    assert plan[wings].volume == Box(0, 0, 0, 2, 0, 1) | Box(6, 0, 0, 8, 0, 1)
+    assert plan["tree"].box == Box(3, 0, 0, 5, 0, 1)
+
+
+def test_rules_see_the_real_positions_of_a_group():
+    floor, corridor, room = floor_with_corridor()
+    floor.require(inside(room, corridor))
+    with pytest.raises(LayoutError, match="floor/room is not inside"):
+        floor.solve()
+
+    floor, corridor, room = floor_with_corridor()
+    lamp = floor.add("lamp", dx=1, dy=1, dz=1, align={"x": 7, "y": 1, "z": 5}, overlap=True)
+    floor.require(inside(lamp, corridor))                   # in the corner of the L
+    with pytest.raises(LayoutError) as caught:
+        floor.solve()
+    assert caught.value.problems == [
+        "floor/lamp is not inside floor/corridor: it is within the box around it, "
+        "but covers positions that do not belong to it (x 7..7, y 1..1, z 5..5)."]
+    lamp.align = {"x": 7, "y": 1, "z": 9}
+    assert floor.solve()[lamp].box == Box(7, 1, 9, 7, 1, 9)
+
+
+def test_inside_leaves_out_the_pad_and_inner_refers_to_it():
+    house = Part("house", dx=5, dy=4, dz=5)
+    room = house.add("room", pad=WALLS)
+    lamp = house.add("lamp", dx=1, dy=1, dz=1, align={"x": 1, "y": 1, "z": 1}, overlap=True)
+    house.require(inside(lamp, room), level(lamp, room.inner, "north"), level(lamp, room.inner))
+    assert house.solve()[lamp].box == Box(1, 1, 1, 1, 1, 1)
+    lamp.align = {"x": 1, "y": 1, "z": 0}                   # in the north wall
+    with pytest.raises(LayoutError) as caught:
+        house.solve()
+    assert caught.value.problems == [
+        "house/lamp is not inside house/room: along z house/lamp spans 0..0 and "
+        "the inside of house/room spans 1..3 (move house/lamp 1 south).",
+        "house/lamp and house/room.inner are not level on the north side: z=0 and z=1. Move "
+        "house/lamp 1 south."]
+
+
+def test_empty_parts_may_share_positions_with_each_other_only():
+    hall = Part("hall", dx=4, dy=2, dz=1)
+    for name, x in (("a", 0), ("b", 1)):                    # x 1 is in front of both doors
+        door = hall.add(name, axis="x", dx=3 - x, align={"x": x})
+        door.add("frame", dx=1) if x == 0 else None
+        door.add("clear", empty=True)
+    assert hall.solve()["b"].box == Box(1, 0, 0, 2, 1, 0)
+    hall.add("plant", dx=1, dy=1, dz=1, align={"x": 2})
+    with pytest.raises(LayoutError) as caught:
+        hall.solve()
+    assert [p.split(" overlap")[0] for p in caught.value.problems] == ["hall: a and plant",
+                                                                      "hall: b and plant"]

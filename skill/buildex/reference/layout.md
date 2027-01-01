@@ -41,7 +41,7 @@ LayoutError: house/ground/stair is not inside house/upper/room/room3: along x ho
 
 ## Declaring the tree
 
-- `layout.Part(name=None, *, axis=None, dx=None, dy=None, dz=None, pad=0, gap=0, align="start", out=0, overlap=False, group=False)` makes a root.
+- `layout.Part(name=None, *, axis=None, dx=None, dy=None, dz=None, pad=0, gap=0, align="start", out=0, overlap=False, group=False, empty=False)` makes a root.
 - `part.add(name=None, **options)` makes a child with the same options and returns it. The returned part is the child's handle, for lookups and rules. Children are made this way only; the constructor takes none.
 - `part.add(other_part, name=None)` adds a copy of a part made elsewhere (for example a helper that returns a furnished room), with its children and its `require` rules, and returns the copy; `name` renames the copy. Rules inside the copied part that refer to parts inside it refer to the copies. Later changes to `other_part` do not change copies already added. Add the same part twice to get two independent copies.
 - `part.add_space(n=None)` adds an unnamed child of `n` positions along the parent's axis, free when `n` is omitted, and returns it. Two free spaces around a child centre it. The parent must have an axis.
@@ -61,9 +61,48 @@ LayoutError: house/ground/stair is not inside house/upper/room/room3: along x ho
 - `gap` is the number of positions between neighbouring children (partition walls, posts). The solved boxes between children are the node's `.gaps`.
 - `align` positions a sized child across the parent: `"start"` (west, bottom, north), `"center"` or `"end"`. A dict sets it per axis, where a value may also be an int offset from the start, and axes it leaves out are `"start"`: `align={"x": "center", "y": 2}`. A plain int is refused with `TypeError`, because it would not say which axis it offsets.
 - `out` makes a child stick out of the place its parent gives it: a dict of sides (as for `pad`) with the number of positions. The parent lays the child out without them, then the child grows by them, so an upper floor with `out={"north": 1}` overhangs the floor below by one. `dx`/`dy`/`dz` are the child's full size, `out` included. A child whose `out` equals its size takes no room in the parent and lies wholly outside it (a chimney stack on an outside wall).
-- Parts must not share positions. Two parts that overlap are a problem unless one is inside the other in the tree, or one of them (or a part around it) has `overlap=True` (a rug under a table). This holds across the whole tree, so a part that sticks out into a cousin is found. A space that must stay empty, such as the floor in front of a door, is just another child.
-- `group=True` marks a part that only holds its children and claims no positions itself (an L-shaped house whose box has an empty corner). Other parts may use positions of a group that none of its children occupy.
+- Parts must not share positions. Two parts that overlap are a problem unless one is inside the other in the tree, or one of them (or a part around it) has `overlap=True` (a rug under a table). This holds across the whole tree, so a part that sticks out into a cousin is found. Do not use `overlap=True` to silence a problem: it also hides the next thing placed there.
+- `group=True` makes a part the shape of its children (an L-shaped corridor, a room with a bay): it claims their positions with its `pad` around them, and not the rest of its box, which other parts may use. A space in a group only positions its siblings. See "Parts made of several boxes".
+- `empty=True` marks positions planned to stay unfilled, such as the floor in front of a door. Two empty parts may share positions; an empty part and any other part may not. It is about the plan only: layout never looks at blocks.
 - Nothing is rounded. Anything that does not fit exactly is a problem, reported with sizes or moves that would work.
+
+## Parts made of several boxes
+
+A `group` with a `pad` has walls that follow its outline, so a room that is not one box is still one part:
+
+```python
+floor = layout.Part("floor", dx=16, dy=5, dz=12)
+corridor = floor.add("corridor", group=True, pad={"sides": 1, "down": 1})      # an L
+corridor.add("west", dx=2)
+corridor.add("south", dx=12, dz=2, align={"x": "end", "z": "end"})
+room = floor.add("room", dx=12, dz=8, align={"x": "end"}, pad={"sides": 1, "down": 1})
+plan = floor.solve()
+plan[corridor].inner            # c below: a Volume, the two legs as one space
+plan[corridor].shell            # the # around them: the walls and the floor slab of the L
+```
+
+```
+################
+#cc##rrrrrrrrrr#
+#cc##rrrrrrrrrr#
+#cc##rrrrrrrrrr#
+#cc##rrrrrrrrrr#
+#cc##rrrrrrrrrr#
+#cc##rrrrrrrrrr#
+#cc#############
+#cc#############
+#cccccccccccccc#
+#cccccccccccccc#
+################
+```
+
+The children are the inside of the room; do not give them a `pad`. A bay that juts out is a child with `out`, and it opens into the room without cutting a wall:
+
+```python
+upper = house.add("upper", group=True, pad={"sides": 1, "down": 1})
+upper.add("main")
+upper.add("bay", dx=4, dz=2, out={"north": 2}, align={"x": "center"})
+```
 
 ## Relations
 
@@ -71,14 +110,15 @@ LayoutError: house/ground/stair is not inside house/upper/room/room3: along x ho
 
 | Rule | Holds when |
 | --- | --- |
-| `inside(a, b, axes="xyz")` | `a` lies within `b` along those axes. |
+| `inside(a, b, axes="xyz")` | `a` lies within the inside of `b`, without its pad, along those axes. |
 | `level(a, b, side="down")` | `a` and `b` have that side (`north`, `east`, `south`, `west`, `up`, `down`) at the same coordinate. |
 | `centered(a, b, axis)` | `a` and `b` have the same middle along the axis. |
 | `touching(a, b)` | `a` and `b` share a face without overlapping. |
 
 - `a` and `b` are each a handle, a path under the part `require` was called on (or a name unique under it, or that part's own name), a solved node, or a `Box`. A solved node or a `Box` relates the plan to another plan or to boxes made elsewhere; a `Box` is read in its own frame.
 - A handle must be under the part `require` was called on (that part itself counts); otherwise `solve()` reports a problem such as `house: require(Part('other')): Part('other') is not under house.`
-- Relations compare the parts' boxes. They are checked only when the tree has no other problem, because positions are meaningless before that; a wrong path in a rule is reported at that point too.
+- `part.inner` refers to the inside of a part, without its pad: `level(door, room.inner, "down")` stands the door on the floor, `level(bed, room.inner, "north")` puts the bed against the north wall. `inside` always means the inside of `b`; the other rules compare whole parts, walls included, unless given `.inner`.
+- Relations compare the real positions: a part in the empty corner of an L-shaped group is not inside it. What sticks out of a part does not count: a chimney does not change where a wall is. They are checked only when the tree has no other problem, because positions are meaningless before that; a wrong path in a rule is reported at that point too.
 - A plain `Volume` is not accepted: `TypeError("inside() relates boxes, and this Volume is not one box: pass volume.bounds or one of volume.boxes")`.
 
 ## Solving
@@ -109,11 +149,11 @@ A solved node is read-only: it has no `add`, `require` or `solve`, and assigning
 | `.name`, `.path` | Its name (`None` for an unnamed part) and its `/`-joined path from the root. |
 | `.size` | `(dx, dy, dz)`. |
 | `.box` | The whole box. `None` for a part that solved to no positions (a free space with nothing left). |
-| `.inner` | The box inside the pad. |
+| `.inner` | The box inside the pad. For a `group` the union of its children, a `Volume` (a `Box` when it is one box; `.layer(y)` works on both, `.floor()` on a `Box` only). |
 | `.bounds` | The box together with every descendant that sticks out of it. |
 | `.gaps` | A tuple of the Boxes between neighbouring children. |
-| `.shell` | The pad positions, `box - inner`, as a `Volume`. Empty without a pad. |
-| `.volume` | The positions the part claims, as a `Volume`: its box, or for a `group` the union of its children's volumes. The empty `Volume` when `.box` is `None`. |
+| `.shell` | The pad positions as a `Volume`: `box - inner`, or for a `group` the pad around its children. Empty without a pad. |
+| `.volume` | The positions of the part and everything below it, as a `Volume`, including what sticks out (an overhang, a bay). For a `group`, its children and the pad around them. The empty `Volume` when `.box` is `None`. |
 | `.children`, `.walk()` | A tuple of child nodes; every node below, itself first. |
 | `node[ref]` | A descendant by handle, by path (`"upper/room3"`, which may start with the node's own name), or by a name that is unique under the node. A handle also finds the node itself. A missing name raises `KeyError` listing the names under the node. |
 | `.dump()` | The tree as text, one line per node with name, size and box. |
