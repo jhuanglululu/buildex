@@ -1000,3 +1000,175 @@ def test_empty_parts_may_share_positions_with_each_other_only():
         hall.solve()
     assert [p.split(" overlap")[0] for p in caught.value.problems] == ["hall: a and plant",
                                                                       "hall: b and plant"]
+
+
+# Places and sizes that rules decide ------------------------------------------------------------
+
+def two_floors(shelf=None):
+    """lobby and kitchen under room and hallway. The walls between room and hallway are at x 7
+    and 8; a shelf stands against them from z 1."""
+    house = Part("house", axis="y", dx=18, dy=9, dz=9)
+    ground = house.add("ground", axis="x", dy=4)
+    upper = house.add("upper", axis="x")
+    lobby, kitchen = ground.add("lobby", dx=13, pad=WALLS), ground.add("kitchen", pad=WALLS)
+    room, hallway = upper.add("room", dx=8, pad=WALLS), upper.add("hallway", dx=10, pad=WALLS)
+    if shelf:
+        room.add("shelf", dx=1, dy=3, dz=shelf, align={"x": "end"})
+    return house, lobby, room, hallway
+
+
+def add_door(house, a, b, **options):
+    door = house.add_floating("door", axis="x", dy=2, dz=1, **options)
+    near = door.add("near", dx=1, empty=True)
+    door.add("opening")
+    far = door.add("far", dx=1, empty=True)
+    house.require(inside(near, a), inside(far, b), level(door, a.inner, "down"))
+    return door
+
+
+def add_stairs(house, low, high):
+    stairs = house.add_floating("stairs", axis="x", group=True)
+    entry = stairs.add("entry", dx=1, dy=3, dz=1, empty=True)
+    for i in range(4):
+        stairs.add(f"step{i}", dx=1, dy=4, dz=1, align={"y": i})
+    top = stairs.add("top", dx=1, dy=3, dz=1, align={"y": 4}, empty=True)
+    house.require(inside(entry, low), level(entry, low.inner, "down"),
+                  inside(top, high), level(top, high.inner, "down"))
+    return stairs
+
+
+def test_stairs_come_out_in_the_part_their_rule_names():
+    house, lobby, room, hallway = two_floors()
+    add_stairs(house, lobby, hallway)
+    plan = house.solve()
+    # one further west and the first step would cut the floor of room, which ends at x 7
+    assert plan["stairs/entry"].box == Box(7, 1, 1, 7, 3, 1)
+    assert plan["stairs/top"].box == Box(12, 5, 1, 12, 7, 1)
+    assert not plan["stairs"].volume.overlaps(plan[room].box)
+
+
+def test_a_door_moves_past_what_stands_in_front_of_it_and_goes_through_both_walls():
+    house, _, room, hallway = two_floors(shelf=5)
+    door = add_door(house, room, hallway)
+    plan = house.solve()
+    assert plan["door/near"].box == Box(6, 5, 6, 6, 6, 6)
+    assert plan["door/opening"].box == Box(7, 5, 6, 8, 6, 6)
+    assert plan["door/far"].box == Box(9, 5, 6, 9, 6, 6)
+
+    with pytest.raises(LayoutError, match="house/door can be at z=6 or 7") as caught:
+        house.solve(unique=True)
+    plans = caught.value.plans
+    assert [p[door].box.min[2] for p in plans] == [6, 7] == [p[door].box.min[2] for p in plans]
+    house.require(level(door, Box(0, 0, 7, 0, 0, 7), "north"))
+    assert house.solve(unique=True)[door].box.min[2] == 7
+
+    house, _, room, hallway = two_floors(shelf=7)
+    add_door(house, room, hallway)
+    with pytest.raises(LayoutError) as caught:
+        house.solve()
+    assert caught.value.problems == [
+        "house/door: 7 places satisfy its rules, and each overlaps house/upper/room/shelf. Move "
+        "or shorten what is in the way. A part that door may pass through must be named by an "
+        "inside rule."]
+    assert not list(caught.value.plans)
+
+
+def test_align_picks_among_the_places_that_are_left():
+    for align, z in (("start", 1), ("center", 4), ("end", 7), (2, 3)):
+        house, _, room, hallway = two_floors()
+        # an offset counts from the inside of house, which has no pad
+        door = add_door(house, room, hallway, align={"z": z if align == 2 else align})
+        assert house.solve()[door].box.min[2] == z
+
+
+def test_floating_parts_are_placed_together_and_inside_the_part_they_were_added_to():
+    room = Part("room", dx=6, dy=4, dz=5, pad=WALLS)        # 4 x 3 inside
+    small = room.add_floating("small", dx=1, dy=1, dz=1)    # the corner is its first choice
+    bed = room.add_floating("bed", dx=3, dy=1, dz=3)
+    stand = room.add_floating("stand", dx=1, dy=1, dz=1)
+    room.require(touching(bed, stand), level(bed, stand, "north"), level(bed, room.inner))
+    plan = room.solve()
+    assert plan[bed].box in (Box(1, 1, 1, 3, 1, 3), Box(2, 1, 1, 4, 1, 3))
+    assert plan[stand].box.min[2] == 1
+    assert not plan[small].box.overlaps(plan[bed].box | plan[stand].box)
+    assert all(plan.inner.contains(plan[p].box) for p in (small, bed, stand))
+
+    room.add_floating("wardrobe", dx=2, dy=3, dz=3)
+    with pytest.raises(LayoutError, match="room/bed and room/wardrobe each have a place, but not "
+                                          "together"):
+        room.solve()
+
+
+def test_a_floating_part_may_enter_a_group_but_not_what_stands_in_it():
+    floor, corridor, room = floor_with_corridor()
+    south = corridor._children[1]
+    south.add("plant", dx=11, dz=1)                         # leaves x 14 in front of the wall
+    door = floor.add_floating("door", axis="z", dx=1, dy=2)
+    near = door.add("near", dz=1, empty=True)
+    door.add("opening")
+    far = door.add("far", dz=1, empty=True)
+    floor.require(inside(near, room), inside(far, corridor), level(door, room.inner, "down"))
+    assert floor.solve()[door].box == Box(14, 1, 6, 14, 2, 9)
+
+
+def test_every_copy_places_its_own_floating_parts():
+    wing = Part("wing", axis="x", dx=12, dy=4, dz=6)
+    rooms = wing.add_row("room", count=2)
+    rooms.item.pad = WALLS
+    table = rooms.item.add_floating("table", dx=2, dy=1, dz=2, align={"x": "end"})
+    plan = wing.solve()
+    assert [room[table].box for room in plan[rooms].children] == [
+        Box(3, 1, 1, 4, 1, 2), Box(9, 1, 1, 10, 1, 2)]
+
+
+def test_rules_decide_free_sizes_that_equal_shares_do_not_fit():
+    def house(hallway_dx):
+        house = Part("house", axis="y", dx=18, dz=5)
+        ground, upper = (house.add(name, axis="x", dy=4) for name in ("ground", "upper"))
+        lobby, kitchen = ground.add("lobby"), ground.add("kitchen")
+        hallway = upper.add("hallway", dx=hallway_dx)
+        upper.add("room")
+        return house.require(level(lobby, hallway, "east")), lobby, kitchen
+    for dx in (9, 7):
+        tree, lobby, kitchen = house(dx)
+        plan = tree.solve()
+        assert (plan[lobby].size[0], plan[kitchen].size[0]) == (dx, 18 - dx)
+
+    tree, lobby, _ = house(7)
+    lobby.dx = 9                                            # a size that is set stays
+    with pytest.raises(LayoutError) as caught:
+        tree.solve()
+    assert caught.value.problems == ["house/ground/lobby and house/upper/hallway are not level on "
+                                     "the east side: x=8 and x=6. Move house/ground/lobby 2 west."]
+
+
+def test_rules_that_cannot_hold_together_are_named():
+    house, lobby, room, hallway = two_floors()
+    door = add_door(house, room, hallway)
+    house.require(level(door, lobby.inner, "down"))
+    with pytest.raises(LayoutError) as caught:
+        house.solve()
+    problem, = caught.value.problems
+    assert problem.startswith("house/door: no place in house satisfies these rules together:\n")
+    assert 'level(house/door, house/ground/lobby.inner, "down")' in problem
+
+    wall = Part("wall", axis="x", dx=12, dy=1, dz=1)
+    a = wall.add("a")
+    wall.add("b")
+    wall.require(level(a, Box(0, 0, 0, 3, 0, 0), "east"), level(a, Box(0, 0, 0, 7, 0, 0), "east"),
+                 level(a, Box(0, 0, 0, 0, 0, 0), "west"))
+    with pytest.raises(LayoutError) as caught:
+        wall.solve()
+    assert caught.value.problems == [
+        'wall: no sizes satisfy these rules together:\n'
+        '  level(wall/a, Box(0, 0, 0, 3, 0, 0), "east")\n'
+        '  level(wall/a, Box(0, 0, 0, 7, 0, 0), "east")']
+
+
+def test_a_search_that_stops_does_not_say_impossible(monkeypatch):
+    monkeypatch.setattr("buildex._layout_search.LIMIT", 2000)
+    room = Part("room", dx=12, dy=2, dz=12)
+    for i in range(17):                                     # 16 fit
+        room.add_floating(f"box{i}", dx=3, dy=2, dz=3)
+    with pytest.raises(LayoutError, match="room: stopped after 2000 steps. There may be a plan"):
+        room.solve()

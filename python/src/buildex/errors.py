@@ -40,8 +40,10 @@ class PluginError(BuildexError):
 
 class LayoutError(BuildexError, ValueError):
     """A layout plan cannot be solved exactly. `problems` is the list of messages, one per
-    problem; the exception text is the list joined by newlines."""
+    problem; the exception text is the list joined by newlines. `plans` iterates over every plan
+    when solve(unique=True) found more than one, and is empty otherwise."""
 
-    def __init__(self, problems):
+    def __init__(self, problems, plans=()):
         self.problems = [problems] if isinstance(problems, str) else list(problems)
+        self.plans = plans
         super().__init__("\n".join(self.problems))

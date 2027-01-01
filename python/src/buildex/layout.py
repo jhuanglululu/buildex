@@ -2,18 +2,22 @@
 for every part. It places nothing and reads nothing.
 
     from buildex import layout
-    from buildex.layout import inside
+    from buildex.layout import inside, level
 
-    house = layout.Part("house", axis="y", dx=21, dy=11, dz=13)
-    ground = house.add("ground", dy=5)
-    upper = house.add("upper", axis="x", pad={"sides": 1, "down": 1})   # dy free: 11 - 5 = 6
-    rooms = upper.add_row("room", count=4, gap=1)                       # room width from 21
-    stair = ground.add("stair", dx=2, dz=4, align={"x": "end"})
-    house.require(inside(stair, upper, axes="xz"))
+    walls = {"sides": 1, "down": 1}
+    floor = layout.Part("floor", axis="x", dx=18, dy=5, dz=9)
+    hall = floor.add("hall", dx=7, pad=walls)
+    bedroom = floor.add("bedroom", pad=walls)               # dx free: 18 - 7 = 11
+    bedroom.add("wardrobe", dx=1, dy=3, dz=5)
+    door = floor.add_floating("door", axis="x", dy=2, dz=1)
+    near = door.add("near", dx=1, empty=True)
+    door.add("opening")                                     # free: as long as the walls are thick
+    far = door.add("far", dx=1, empty=True)
+    floor.require(inside(near, hall), inside(far, bedroom), level(door, hall.inner, "down"))
 
-    plan = house.solve(at=(0, 0, 0))
-    plan[upper].box                 # by handle
-    plan["upper/room2"].box         # or by path
+    plan = floor.solve(at=(0, 0, 0))
+    plan[door].box                  # by handle: at z 6, past the wardrobe
+    plan["door/opening"].box        # or by path
     print(plan.dump())
 
 Rules
@@ -42,10 +46,14 @@ Rules
   around them, and not the rest of its box. Other parts may use the rest. A space in a group
   claims nothing.
 - empty=True marks positions planned to stay unfilled. Two empty parts may share positions.
+- add_floating() adds a part that the rules of require() place. It may pass through the parts
+  its inside rules name, and is otherwise kept apart from every other part.
+- Rules also decide the free sizes of the parts they name when equal shares do not satisfy them.
+  They never change a size, offset or order that is set.
 - Nothing is rounded. Anything that does not fit exactly is a problem; solve() raises
-  LayoutError with every problem and sizes or moves that would work.
+  LayoutError with the problems and sizes or moves that would work.
 """
-from . import _core
+from . import _core, _layout_search
 from ._region import Box, Volume, _SIDES, _combine, _make, _point
 from .errors import LayoutError
 
@@ -137,6 +145,7 @@ class Part:
     def __init__(self, name=None, *, axis=None, dx=None, dy=None, dz=None, pad=0, gap=0,
                  align="start", out=0, overlap=False, group=False, empty=False):
         object.__setattr__(self, "_children", [])
+        object.__setattr__(self, "_floating", [])
         object.__setattr__(self, "_rules", [])
         object.__setattr__(self, "_handles", frozenset({self}))
         values = dict(name=name, axis=axis, dx=dx, dy=dy, dz=dz, pad=pad, gap=gap, align=align,
@@ -159,18 +168,35 @@ class Part:
         """add(name=None, **options) makes a child with the options of Part and returns it.
         add(other_part, name=None) adds a copy of a part made elsewhere, with its children and
         rules, and returns the copy; name renames the copy."""
+        child = self._made("add", part, name, options)
+        self._children.append(child)
+        return child
+
+    def add_floating(self, part=None, name=None, **options):
+        """Add a part whose place the rules decide, anywhere within this part, which makes no room
+        for it: a door, a staircase, a table. Takes what add() takes and returns the handle.
+
+        It may pass through the parts that its inside rules name, the parts around those and
+        their pads; everything else is in its way. Without such a rule it is inside this part.
+        align picks among the places that are left. A size that is free and does not follow from
+        its children is the smallest that works."""
+        child = self._made("add_floating", part, name, options)
+        self._floating.append(child)
+        return child
+
+    @staticmethod
+    def _made(call, part, name, options):
+        """The child that the arguments of add() or add_floating() describe."""
         if isinstance(part, Part):
             if options:
-                raise TypeError(f"add(part) takes only name=, got {', '.join(options)}")
+                raise TypeError(f"{call}(part) takes only name=, got {', '.join(options)}")
             child = _copy(part)
             if name is not None:
                 child.name = name
-        else:
-            if part is not None and name is not None:
-                raise TypeError("add() takes the name once")
-            child = Part(part if part is not None else name, **options)
-        self._children.append(child)
-        return child
+            return child
+        if part is not None and name is not None:
+            raise TypeError(f"{call}() takes the name once")
+        return Part(part if part is not None else name, **options)
 
     def add_space(self, n=None):
         """Add an unnamed child of n positions along this part's axis; free when n is omitted.
@@ -198,7 +224,8 @@ class Part:
         return _Inner(self)
 
     def require(self, *rules):
-        """Relations between parts under this part, checked by solve(). Returns the part."""
+        """Relations between parts under this part that solve() has to satisfy. They decide the
+        places of floating parts, and free sizes that equal shares do not fit. Returns the part."""
         for rule in rules:
             if not isinstance(rule, _Rule):
                 raise TypeError(f"require takes rules made by inside, level, centered or "
@@ -206,12 +233,14 @@ class Part:
         self._rules.extend(rules)
         return self
 
-    def solve(self, at=(0, 0, 0), on=None):
+    def solve(self, at=(0, 0, 0), on=None, *, unique=False):
         """Solve the tree and return the solved root, a read-only Solved.
 
         at is the minimum corner, in the frame active now; the plan's boxes are in that frame.
         on is a Box the root must fill exactly; the plan's boxes are then in on's frame.
-        Raises LayoutError with every problem found. The description is not changed."""
+        The same description always gives the same plan. With unique=True it is a problem when
+        floating parts have more than one place, and the error's .plans iterates over every plan.
+        Raises LayoutError with the problems found. The description is not changed."""
         if on is not None:
             if not isinstance(on, Box):
                 if isinstance(on, Volume):
@@ -221,30 +250,46 @@ class Part:
             frame, at = on._frame, list(on.min)
         else:
             frame, at = _core.frame(), list(_point(at, "at"))
-        errors = []
-        root = _build(self, None, errors, frame)
-        if on is not None:
-            for a in AXES:
-                i = _INDEX[a]
-                if root.want[i] not in (None, on.size[i]):
-                    errors.append(f"{root.path}: {_WORD[a]}={root.want[i]} but the box it is "
-                                  f"solved on is {on.size[i]}.")
-                root.want[i] = on.size[i]
-            root.pinned = True
-        size = [root._content(a) for a in AXES]
-        errors += [root._why_free(a) for a, v in zip(AXES, size) if v is None]
-        if None in size:
-            raise LayoutError(dict.fromkeys(errors))
-        root._place(at, size, errors)
-        root._overlaps(errors, set())
-        if errors:
-            raise LayoutError(dict.fromkeys(errors))
-        # relations are only meaningful once everything has a real place
-        for node in root.walk():
-            errors += [m for m in (rule._check(node, frame) for rule in node.part._rules) if m]
-        if errors:
-            raise LayoutError(dict.fromkeys(errors))
-        return root._freeze()
+        root, size = _rooted(self, on, frame)
+
+        def search(skip=frozenset(), limit=_layout_search.LIMIT, sizes=None):
+            return _layout_search.Search(root, at, size, inside, _Ref, skip, limit, sizes)
+        return _layout_search.solve(search, unique,
+                                    _Plans(self, at, on, frame) if unique else ())
+
+
+def _rooted(part, on, frame):
+    """The tree of nodes for a root part, and the size of the root."""
+    errors = []
+    root = _build(part, None, errors, frame)
+    if on is not None:
+        for a in AXES:
+            i = _INDEX[a]
+            if root.want[i] not in (None, on.size[i]):
+                errors.append(f"{root.path}: {_WORD[a]}={root.want[i]} but the box it is "
+                              f"solved on is {on.size[i]}.")
+            root.want[i] = on.size[i]
+        root.pinned = True
+    size = [root._content(a) for a in AXES]
+    errors += [root._why_free(a) for a, v in zip(AXES, size) if v is None]
+    if None in size:
+        raise LayoutError(dict.fromkeys(errors))
+    root.reported = errors                      # found before any place is known
+    return root, size
+
+
+class _Plans:
+    """Every plan of a description as it is now, solved one at a time while iterating."""
+
+    def __init__(self, part, at, on, frame):
+        self._part, self._at, self._on, self._frame = _copy(part), at, on, frame
+
+    def __iter__(self):
+        root, size = _rooted(self._part, self._on, self._frame)
+
+        def search(limit=_layout_search.LIMIT):
+            return _layout_search.Search(root, self._at, size, inside, _Ref, limit=limit)
+        return _layout_search.every(search)
 
 
 class Row(Part):
@@ -274,7 +319,7 @@ class Row(Part):
     def add(self, *args, **kwargs):
         raise LayoutError("The children of a row are copies of row.item; add to row.item.")
 
-    add_space = add_row = add
+    add_space = add_row = add_floating = add
 
 
 class _Space(Part):
@@ -292,7 +337,7 @@ class _Space(Part):
     def add(self, *args, **kwargs):
         raise LayoutError("A space has no children.")
 
-    add_space = add_row = add
+    add_space = add_row = add_floating = add
 
 
 def _copy(part):
@@ -309,6 +354,7 @@ def _copy(part):
             object.__setattr__(new, key, value)
         object.__setattr__(new, "_handles", old._handles | {new})
         object.__setattr__(new, "_children", [copy(c) for c in old._children])
+        object.__setattr__(new, "_floating", [copy(c) for c in old._floating])
         if isinstance(old, Row):
             object.__setattr__(new, "_item", copy(old._item))
         copies[old] = new
@@ -351,7 +397,7 @@ def _lookup(node, ref, part_of):
         if n == 0 and name == root.name and not any(
                 c.name == name for c in root.walk() if c is not root):
             continue                                  # a path may start at the node itself
-        direct = [c for c in node.children if c.name == name]
+        direct = [c for c in node.members if c.name == name]
         found = direct or [d for d in node.walk() if d.name == name and d is not node]
         if len(found) != 1:
             names = sorted({d.name for d in node.walk() if d.name and d is not node})
@@ -419,20 +465,17 @@ class _Rule:
             raise LayoutError(f"{scope.path}: require({ref!r}): {e.args[0]}") from None
         return _Ref(f"{node.path}.inner" if named else node.path, node, inner or named)
 
-    def _check(self, scope, frame):
-        """A message when the relation does not hold, else None."""
-        try:
-            a, b = self._refs(scope, frame)
-            for ref in (a, b):
-                if not ref.volume:
-                    raise LayoutError(f"{ref.label}: is empty, so it cannot be used in "
-                                      f"require().")
-        except LayoutError as e:
-            return str(e)
-        return self._problem(a, b)
+    @property
+    def side(self):
+        """The side of a level rule: (axis index, 1 for the high side or 0 for the low one)."""
+        axis, high = _SIDE[self.arg]
+        return _INDEX[axis], high
 
     def _problem(self, a, b):
         """A message when the relation does not hold between two placed _Refs, else None."""
+        for ref in (a, b):
+            if not ref.volume:
+                return f"{ref.label}: is empty, so it cannot be used in require()."
         an, bn, av, bv = a.label, b.label, a.volume, b.volume
         ab, bb = av.bounds, bv.bounds
         span = lambda r, ax: (r.min[_INDEX[ax]], r.max[_INDEX[ax]])
@@ -569,6 +612,7 @@ def _build(part, parent, errors, frame, name=None):
 class _Node:
     """A part being solved: a copy of its options, then its place."""
     label = "(part)"
+    is_space = is_row = False
 
     def __init__(self, part, parent, frame):
         self.part = part
@@ -585,7 +629,10 @@ class _Node:
         self.group = part.group
         self.empty = part.empty
         self.pinned = False       # the root of solve(on=...): its size cannot change
+        self.floating = False     # the rules place it, not its parent
+        self.chosen = None        # the size along the parent's axis that the rules decided
         self.children = []
+        self.floats = []
         self._bounds = self._body = self._inside = None
         self.size = None
         self.box = None
@@ -599,7 +646,10 @@ class _Node:
 
     def _bind(self, errors):
         self.children = [_build(c, self, errors, self.frame) for c in self.part._children]
-        names = [c.name for c in self.children if c.name is not None]
+        self.floats = [_build(c, self, errors, self.frame) for c in self.part._floating]
+        for c in self.floats:
+            c.floating = True
+        names = [c.name for c in self.members if c.name is not None]
         for name in dict.fromkeys(n for n in names if names.count(n) > 1):
             errors.append(_Problem(self, f"{names.count(name)} children are named {name!r}. "
                           f"Sibling names must be unique."))
@@ -609,18 +659,23 @@ class _Node:
         """The box together with everything that sticks out of it."""
         if self._bounds is None:
             r = self.box
-            for b in [c.bounds for c in self.children] + [self.body.bounds if self.group else None]:
+            for b in [c.bounds for c in self.members] + [self.body.bounds if self.group else None]:
                 if b is not None:
                     r = b if r is None else r.bounding(b)
             self._bounds = r
         return self._bounds
 
     @property
+    def members(self):
+        """The children and the floating parts."""
+        return [*self.children, *self.floats]
+
+    @property
     def claiming(self):
         """The children that claim positions: a space in a group only positions its siblings."""
         if not self.group:
             return self.children
-        return [c for c in self.children if not isinstance(c, _SpaceNode)]
+        return [c for c in self.children if not c.is_space]
 
     @property
     def inside(self):
@@ -656,9 +711,14 @@ class _Node:
         return r
 
     def walk(self):
-        yield self
-        for c in self.children:
-            yield from c.walk()
+        """Every node below, itself first."""
+        found, todo = [], [self]
+        while todo:
+            node = todo.pop()
+            found.append(node)
+            todo += node.floats[::-1]
+            todo += node.children[::-1]
+        return found
 
     def _freeze(self):
         solved = object.__new__(Solved)
@@ -667,7 +727,7 @@ class _Node:
                            ("_inner", self.inside if self.group else self.inner),
                            ("_body", self.body), ("_bounds", self.bounds),
                            ("_gaps", tuple(self.gaps)), ("_frame", self.frame),
-                           ("_children", tuple(c._freeze() for c in self.children))):
+                           ("_children", tuple(c._freeze() for c in self.members))):
             object.__setattr__(solved, key, value)
         return solved
 
@@ -726,7 +786,7 @@ class _Node:
 
     def _why_free(self, a):
         free = [c.path for c in self.walk() if c is not self and c.parent.axis == a
-                and c._content(a) is None]
+                and not c.floating and c._content(a) is None]
         hint = f" (free along {a}: {', '.join(free[:4])})" if free else ""
         return (f"{self.path}: {_WORD[a]} is free and cannot be calculated from its children"
                 f"{hint}. Give {self.path} a {_WORD[a]}, or give every child along {a} a size.")
@@ -796,9 +856,15 @@ class _Node:
 
     def _unplace(self):
         """Take the place from every node below this one."""
-        for c in self.children:
+        for c in self.members:
             c._forget()
             c._unplace()
+
+    def _reset(self):
+        """Go back to how the tree was before it was laid out."""
+        self._forget()
+        for c in self.members:
+            c._reset()
 
     def _forget(self):
         self.size, self.box, self.inner, self.gaps = (0, 0, 0), None, None, []
@@ -834,7 +900,7 @@ class _Node:
         share, basis = 0, [None] * len(self.children)
         if m is not None:
             mi = _INDEX[m]
-            basis = [c._slot(m) for c in self.children]
+            basis = [c._slot(m) if c.chosen is None else c.chosen for c in self.children]
             flex = [c for c, b in zip(self.children, basis) if b is None]
             fixed = sum(b for b in basis if b is not None) + self.gap * (len(self.children) - 1)
             rest = isz[mi] - fixed
@@ -926,6 +992,7 @@ class _Node:
 
 class _SpaceNode(_Node):
     label = "(space)"
+    is_space = True
 
     def _bind(self, errors):
         super()._bind(errors)
@@ -937,6 +1004,7 @@ class _SpaceNode(_Node):
 
 class _RowNode(_Node):
     label = "(row)"
+    is_row = True
 
     def __init__(self, part, parent, frame):
         super().__init__(part, parent, frame)
@@ -950,11 +1018,15 @@ class _RowNode(_Node):
         if self.axis is None:
             self.axis = self.parent.axis if self.parent is not None else None
         if self.axis is None:
-            errors.append(_Problem(self, f"a row needs axis='x', 'y' or 'z', or a parent with an "
+            errors.append(_Problem(self, "a row needs axis='x', 'y' or 'z', or a parent with an "
                           f"axis."))
             self.axis = "x"
         # the item stands for every child; its own problems are reported by the first child
         self.item = _build(self.part.item, self, [], self.frame)
+
+    def _reset(self):
+        super()._reset()
+        self.children = []
 
     def _sizes(self):
         if self.item_size is None:
@@ -1008,7 +1080,7 @@ class _RowNode(_Node):
         if fit is None:
             counts, sizes = _candidates(self.count), self._sizes()
             if counts is None and sizes is None:
-                errors.append(_Problem(self, f"give count= or size= (either may be a list of "
+                errors.append(_Problem(self, "give count= or size= (either may be a list of "
                               f"candidates)."))
             else:
                 asked = " and ".join(p for p in (
@@ -1084,7 +1156,10 @@ class Solved:
 
     @property
     def children(self):
+        """The children in the order they were added, then the floating parts."""
         return self._children
+
+    members = children
 
     @property
     def shell(self):

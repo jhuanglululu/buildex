@@ -481,6 +481,13 @@ class Box(Volume):
         _core.check_int(x, "x"), _core.check_int(y, "y"), _core.check_int(z, "z")
         return all(lo <= n <= hi for n, lo, hi in zip((x, y, z), self.min, self.max))
 
+    def overlaps(self, other):
+        """True when the two volumes share a position."""
+        if not isinstance(other, Box):
+            return super().overlaps(other)
+        (lo, hi), = other._in(self._frame)
+        return all(a <= d and c <= b for a, b, c, d in zip(self.min, self.max, lo, hi))
+
     def bounding(self, other):
         """Smallest box holding both boxes."""
         if not isinstance(other, Box):
