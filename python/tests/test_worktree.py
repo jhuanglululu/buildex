@@ -158,3 +158,30 @@ def test_remove_scratch_before_its_source(plugin, capsys):
     plugin.script("worktree_remove", {})
     assert main(["worktree", "remove", "--all", "--force"]) == 0
     assert [op["name"] for op in plugin.ops("worktree_remove")] == ["scratch-wall", "wall"]
+
+
+def test_live_diff_summary_and_script_coordinates(plugin, run, capsys):
+    change = {"at": [12, 9, -3], "before": "minecraft:stone", "after": "minecraft:air"}
+    plugin.script("worktree_diff", {"source": "roof", "total": 1, "box": change["at"] * 2,
+                                    "summary": [dict(change, count=1)], "items": [change]})
+    assert main(["worktree", "diff", "scratch"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "roof -> scratch  1 cell  box 12 9 -3 .. 12 9 -3", "1  stone -> air"]
+    assert main(["worktree", "diff", "scratch", "--blocks"]) == 0
+    assert "12 9 -3  stone -> air" in capsys.readouterr().out
+    assert run("""
+        from buildex import Block, worktree_diff
+        assert worktree_diff("scratch") == [
+            dict(x=2, y=1, z=-1, before=Block("stone"), after=Block("air"))]
+    """, "--origin", "10", "8", "-2") == 0
+
+
+def test_feedback_list_and_resolve(plugin, capsys):
+    item = {"id": 7, "branch": "scratch", "box": [0, 1, 2, 3, 4, 5],
+            "author": "A", "message": "raise this roof"}
+    plugin.script("feedback_list", {"items": [item]})
+    plugin.script("feedback_resolve", {"resolved": item})
+    assert main(["feedback", "list"]) == 0
+    assert "#7  scratch  box 0 1 2 .. 3 4 5  A  raise this roof" in capsys.readouterr().out
+    assert main(["feedback", "resolve", "7"]) == 0
+    assert plugin.ops("feedback_resolve") == [{"id": 7}]

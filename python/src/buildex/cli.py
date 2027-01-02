@@ -91,6 +91,12 @@ def _parser():
                         help="nothing but a small stone platform around 0 0 0, not flat ground")
     _server(create)
 
+    feedback = commands.add_parser("feedback", help="read and resolve simc player feedback")
+    actions = feedback.add_subparsers(dest="action", required=True)
+    actions.add_parser("list", help="list open feedback in this world")
+    resolve = actions.add_parser("resolve", help="close one feedback item")
+    resolve.add_argument("id", type=_positive, metavar="ID")
+
     worktree = commands.add_parser("worktree", help="create, list, compare and merge worktrees")
     actions = worktree.add_subparsers(dest="action", required=True, metavar="ACTION")
     actions.add_parser(
@@ -98,6 +104,10 @@ def _parser():
         description="Create empty worktrees. If one of several names is taken, none is created.",
     ).add_argument("names", nargs="+", metavar="NAME")
     actions.add_parser("list", help="list the world's worktrees")
+    changes = actions.add_parser("diff", help="compare with the source, including hand edits (simc)")
+    changes.add_argument("name", metavar="NAME")
+    changes.add_argument("--blocks", action="store_true", help="show individual changes by page")
+    _paging(changes)
     remove = actions.add_parser(
         "remove", help="delete worktrees and their history",
         usage="buildex worktree remove (NAME... | --merged | --all) [--force]",
@@ -795,8 +805,15 @@ def main(argv=None):
             if options.action == "list":
                 return _world.list_(config)
             return _world.create(config, options.name, options.void)
+        if options.command == "feedback":
+            from . import _worktree
+            if options.action == "list":
+                return _worktree.feedback_list()
+            return _worktree.feedback_resolve(options.id)
         if options.command == "worktree":
             from . import _worktree
+            if options.action == "diff":
+                return _worktree.diff(options.name, options.blocks, options.page, options.limit)
             if options.action == "create":
                 return _worktree.create(options.names)
             if options.action == "list":

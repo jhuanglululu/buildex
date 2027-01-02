@@ -108,6 +108,11 @@ def require_connection():
                            "`buildex run SCRIPT --origin X Y Z`.")
 
 
+def worktree_changes(name):
+    require_connection()
+    return _client.worktree_changes(name)
+
+
 def check_int(n, what):
     """n as an int, from any integer type (numpy's too); TypeError for anything else."""
     if type(n) is int:

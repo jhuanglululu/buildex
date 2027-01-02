@@ -208,3 +208,35 @@ def _box(box):
     if not box:
         return ""
     return f"box {' '.join(map(str, box[:3]))} .. {' '.join(map(str, box[3:]))}"
+
+
+def diff(name, blocks, page, limit):
+    result = _session(lambda client: client.worktree_diff(name, page, limit, summary=not blocks))
+    total = result["total"]
+    print(f"{result['source']} -> {name}  {_count(total, 'cell')}  {_box(result['box'])}".rstrip())
+    if blocks:
+        for item in result["items"]:
+            pos = " ".join(map(str, item["at"]))
+            print(f"{pos}  {_state(item['before'])} -> {_state(item['after'])}")
+        _page_line(page, limit, len(result["items"]), total)
+    else:
+        for item in sorted(result["summary"], key=lambda row: -row["count"]):
+            print(f"{item['count']}  {_state(item['before'])} -> {_state(item['after'])}")
+    return 0
+
+
+def feedback_list():
+    items = _session(lambda client: client.feedback_list())
+    if not items:
+        print("no open feedback")
+    for item in items:
+        status = " (closed worktree)" if item.get("detached") else ""
+        print(f"#{item['id']}  {item['branch']}{status}  {_box(item['box'])}  "
+              f"{item['author']}  {item['message']}")
+    return 0
+
+
+def feedback_resolve(id):
+    item = _session(lambda client: client.feedback_resolve(id))
+    print(f"resolved #{item['id']} on {item['branch']}")
+    return 0

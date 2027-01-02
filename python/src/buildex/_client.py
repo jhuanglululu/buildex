@@ -260,6 +260,26 @@ class Client:
     def worktree_list(self):
         return self.request("worktree_list")["items"]
 
+    def worktree_diff(self, name, page=1, limit=50, summary=False):
+        return self.request("worktree_diff", {"name": name, "page": page, "limit": limit,
+                                              "summary": summary})
+
+    def worktree_changes(self, name):
+        cursor = None
+        while True:
+            result = self.request("worktree_diff", {"name": name, "cursor": cursor,
+                                                    "limit": self.ITEMS_PER_PAGE})
+            yield from result["items"]
+            cursor = result.get("next")
+            if cursor is None:
+                return
+
+    def feedback_list(self):
+        return self._every_item("feedback_list", {})
+
+    def feedback_resolve(self, id):
+        return self.request("feedback_resolve", {"id": id})["resolved"]
+
     def worktree_remove(self, name, force=False):
         params = {"name": name}
         if force:

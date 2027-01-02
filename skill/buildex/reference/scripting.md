@@ -3,7 +3,7 @@
 The names every script uses. Docstrings carry the same rules: `help(buildex.Box)` works in the `buildex` environment.
 
 ```python
-from buildex import (get_block, get_blocks, place_block, place_blocks, fill, world_height,
+from buildex import (get_block, get_blocks, place_block, place_blocks, fill, world_height, worktree_diff,
                      Block, Box, Volume, offset, region, mask, batch,
                      mirror, symmetry, repeat, update, shifted, rotated, mirrored,
                      place_array, get_array,
@@ -20,6 +20,15 @@ Other files: [layout.md](layout.md), [terrain.md](terrain.md) (`place_array`, `g
 - The working directory is the shell's, not the script's.
 - Reads go to the branch the run is on. On a worktree, cells it changed read as its blocks and other cells as live `main`.
 - The commit checks every cell the script read. If one changed since, nothing is committed (`error world_changed`); run the script again.
+
+## Reviewing a simc worktree
+
+`worktree_diff("scratch-wall")` returns a list of dictionaries. Each has local `x`, `y`, `z` and two `Block` values, `before` and `after`, including orientation and block data in the current frame. Ordinary worktrees compare with live main. Scratches compare with their source and skip unchanged copies. The comparison includes player edits. It reads the live server in pages and excludes staged placements. For a large build, check `buildex worktree diff NAME` for the total first.
+
+```python
+for change in worktree_diff("scratch-wall"):
+    print(change["x"], change["y"], change["z"], change["before"], change["after"])
+```
 
 ## Reading and placing
 

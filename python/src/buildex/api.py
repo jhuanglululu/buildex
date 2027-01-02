@@ -32,6 +32,26 @@ def get_blocks(positions):
     return result
 
 
+def worktree_diff(name):
+    """Live changes on a simc worktree, including hand edits, in the current frame.
+
+    Returns a list of {x, y, z, before, after} records. Both values are Blocks. A scratch
+    compares with its source worktree. Staged edits in this script are not included.
+    """
+    items = _core.worktree_changes(name)
+    turns = -_core.frame()[3]
+
+    def block(item, key):
+        value = Block.parse(item[key], item.get(key + "_data"), validate=False)
+        return _core.turned_block(value, turns)
+
+    changes = []
+    for item in items:
+        x, y, z = _core.to_local(item["at"])
+        changes.append(dict(x=x, y=y, z=z, before=block(item, "before"), after=block(item, "after")))
+    return changes
+
+
 def world_height():
     """(lowest y, highest y) of the world, inclusive, in the current frame."""
     _core.require_connection()
