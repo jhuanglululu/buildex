@@ -301,6 +301,7 @@ fn selection_geometry_keeps_reversed_corners_and_rejects_empty_results() {
     }
     assert_eq!(session.selection.corners, [Some(a), Some(b)]);
     assert!(run(&mut session, "/inset 2").is_err());
+    assert!(run(&mut session, "/sel changed").is_err());
     assert_eq!(session.selection.corners, [Some(a), Some(b)]);
     run(&mut session, "/shift 1").unwrap();
     run(&mut session, "/expand vert").unwrap();

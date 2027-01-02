@@ -24,6 +24,7 @@ use crate::publish::publish;
 use crate::regions::{
     Annotation, Annotations, Draft, Regions, Source, Target, check_name, check_tag,
 };
+use crate::review::Scan;
 use crate::section::{encode, hash};
 use crate::world::{Commit, Conflict, MAIN, Restored, World, bounds, position, time};
 
@@ -121,6 +122,8 @@ impl Request {
                 | "log"
                 | "diff"
                 | "worktree_list"
+                | "worktree_diff"
+                | "feedback_list"
                 | "worktree_conflicts"
                 | "players"
                 | "region_list"
@@ -483,7 +486,7 @@ impl Page {
             )));
         }
         Ok(Page {
-            skip: (page as usize - 1) * limit as usize,
+            skip: (page as usize - 1).saturating_mul(limit as usize),
             limit: limit as usize,
         })
     }
@@ -666,6 +669,17 @@ pub fn answer(site: &mut Site, players: &mut dyn Players, request: Request) -> R
             let restored = world.redo(branch, count, flag(params, "keep")?)?;
             restored_json("redone", &restored)
         }
+        "feedback_list" => {
+            let page = Page::of(params)?;
+            let open = &world.feedback.open;
+            json!({"items":page.json(open.values(), |entry|json!(entry)),"total":open.len(),"world":world.name})
+        }
+        "feedback_resolve" => {
+            let id = u64::try_from(integer(params, "id")?)
+                .map_err(|_| Error::params("Give a positive feedback ID"))?;
+            json!({"resolved":world.feedback.resolve(id)?})
+        }
+        "worktree_diff" => worktree_diff(world, params)?,
         "worktree_create" => {
             let name = string(params, "name")?;
             world.create_worktree(name)?;
@@ -873,6 +887,65 @@ fn hello(params: &Params, worlds: &[(String, Kind)]) -> Result<Value> {
         result["world"] = json!({"name": world, "min_y": HEIGHT.0, "max_y": HEIGHT.1});
     }
     Ok(result)
+}
+
+fn worktree_diff(world: &World, params: &Params) -> Result<Value> {
+    let name = worktree_name(params)?;
+    let page = Page::of(params)?;
+    let summary = flag(params, "summary")?;
+    let cursor = params.contains_key("cursor");
+    let scan = if cursor {
+        if page.skip != 0 || summary {
+            return Err(Error::params(
+                "A cursor only works with individual changes on page 1.",
+            ));
+        }
+        let after = given(params, "cursor")
+            .map(|v| {
+                let [x, y, z] = serde_json::from_value::<[i32; 3]>(v.clone())
+                    .map_err(|_| Error::params("Expected [x,y,z] for cursor."))?;
+                Ok(BlockPos::new(x, y, z))
+            })
+            .transpose()?;
+        Scan::After(after, page.limit)
+    } else {
+        Scan::All
+    };
+    let mut counts = BTreeMap::new();
+    let mut items = Vec::new();
+    let mut total = 0;
+    let bounds = world.differences(name, scan, |pos, before, after| {
+        if summary {
+            *counts
+                .entry((before.name(), after.name()))
+                .or_insert(0usize) += 1;
+        } else if total >= page.skip && items.len() < page.limit {
+            let mut item = json!({"at":at(pos),"before":before.name(),"after":after.name()});
+            for (field, block) in [("before_data", before), ("after_data", after)] {
+                if let Some(kind) = block.data_kind() {
+                    item[field] = Value::Object(Data::json(kind, block.data.as_deref()));
+                }
+            }
+            items.push(item);
+        }
+        total += 1;
+    })?;
+    if cursor {
+        let next = if items.len() == page.limit {
+            items.last().map(|item| &item["at"])
+        } else {
+            None
+        };
+        return Ok(json!({"items":items,"next":next}));
+    }
+    let summary: Vec<_> = counts
+        .into_iter()
+        .map(|((before, after), count)| json!({"before":before,"after":after,"count":count}))
+        .collect();
+    Ok(json!({
+        "branch": name, "source": world.source(name)?, "total": total, "box": bounds,
+        "items": items, "summary": summary
+    }))
 }
 
 fn worktree_name(params: &Params) -> Result<&str> {

@@ -70,9 +70,17 @@ the server and delete its folder.
 | Wooden axe, `//sel cuboid` or `expand` | Select a box. In `cuboid`, the default, a left click sets pos1 and a right click pos2. In `expand`, a left click starts a box and right clicks make it larger. `//sel` alone selects nothing. |
 | Wooden axe with a block in the off hand | Fill the box with that block as you select it. In `cuboid`, the second of the two corners fills it and selects nothing again; a box selected before is not used. In `expand`, each right click that makes the box larger fills all of it, and it stays selected. |
 | `//pos1`, `//pos2` `[x y z]` | The same as a left and a right click, where you stand by default. |
-| `//set BLOCK`, `//replace FROM TO`, `//stack [COUNT] [DIRECTION]` | |
-| `//move [COUNT] [DIRECTION]` | Move the blocks in the box, by default one block along where you look, and leave air. The selection stays where it is. |
-| `//copy`, `//cut`, `//paste [-a]` | Around where you stand. `-a` pastes no air. |
+| `//size` | Show inclusive dimensions, volume and coordinates. Click Size, Pos1, Pos2 or Both to copy space-separated numbers. |
+| `//expand N [REVERSE] [DIRECTION]`, `//contract N [REVERSE] [DIRECTION]` | Grow or shrink along the direction you give or face. Contract east moves the west side east. Use `//expand vert` for the full height. |
+| `//outset [-h or -v] N`, `//inset [-h or -v] N`, `//shift N [DIRECTION]` | Grow or shrink on all sides, horizontally or vertically. Shift moves just the selection. |
+| `//enc [BLOCK]`, `//encapsulate [BLOCK]` | Fit the box to matching blocks inside it. Defaults to `#existing` (non-air). |
+| `//sel region NAME`, `//sel changed` | Select a named region or the box of the current worktree's live changes. |
+| `//set BLOCK`, `//replace FROM TO`, `//stack [COUNT] [DIRECTION]` | Legacy IDs work too. `//set 0` clears the box and `//set 35:14` fills it with red wool. `//replace oak_stairs[half=top] ^spruce_stairs` keeps compatible properties. Properties given on the target take precedence. |
+| `//move [-s] [COUNT] [DIRECTION]` | Move blocks and leave air. With `-s` the selection follows. |
+| `//copy`, `//cut`, `//paste` | Copy relative to your feet. `//paste -a` skips clipboard air. `//paste -s` pastes including air, then selects the destination box. Use one flag at a time. |
+| `//copy -m MASK`, `//paste -m MASK` | Match source blocks, e.g. `stone,4,oak_stairs[half=top]`. A filtered copy leaves holes that never overwrite blocks. A filtered paste keeps the clipboard intact. Include `0` to match air. |
+| `//diff` | Toggle a personal overlay in a worktree or scratch. Green means added, red removed and yellow changed. Up to 512 changes within 32 blocks are shown. |
+| `//feedback MESSAGE` | Save a note on the current selection for the agent, including your name and branch. |
 | `//rotate 90`, `//flip [DIRECTION]` | Turn the clipboard clockwise, or mirror it, by default along where you look. Stairs, doors, signs and the like turn too. |
 | `//preview` | Show the clipboard where `//paste` would put it, wherever you go, or stop that. |
 | `//undo [COUNT]`, `//redo [COUNT]` | Undo or redo building commands and axe fills on this branch. Each player keeps up to 50 steps per world and branch until the server stops. |
@@ -134,6 +142,15 @@ source worktree's own cells at creation and inherits other blocks from `main`.
 An agent can inspect the marks with, for example,
 `buildex capture marks --worktree scratch-wall --box 0 60 0 31 80 31`.
 Use `/worktree leave` to leave the view without closing the scratch. It survives a restart.
+
+Use `buildex worktree diff scratch-wall` to count changes by block state, or add
+`--blocks` for coordinates. Ordinary worktrees compare against live `main`. A scratch
+compares against its source, excluding unchanged copies. The overlay and `//sel changed`
+use the same comparison. These include hand edits and Axiom edits outside checkpoints.
+
+`buildex feedback list` shows open notes for the connected world. Run
+`buildex feedback resolve 7` to close note 7. Notes survive restarts and stay marked
+as detached if their worktree closes. Published maps contain no feedback.
 
 Inside the scratch, `//undo` affects its own commands. Running `//scratch` again discards
 the worktree for everyone. Discard cannot be undone. With `//scratch apply`, only changed

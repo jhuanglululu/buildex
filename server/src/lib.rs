@@ -23,6 +23,7 @@ pub mod player;
 pub mod protocol;
 pub mod publish;
 pub mod regions;
+pub mod review;
 pub mod saving;
 pub mod section;
 pub mod selection;

@@ -103,6 +103,7 @@ impl Setting {
 
 /// A worktree that a player sees, and where the player was before.
 pub struct View {
+    pub diff: bool,
     pub worktree: String,
     pub from: (Vec3, Rotation),
 }

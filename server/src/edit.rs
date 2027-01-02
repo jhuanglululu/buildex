@@ -32,6 +32,7 @@ pub enum Command {
         extends: bool,
     },
     Deselect,
+    SelectChanged,
     Set(Block),
     Replace(Mask, Block, Option<Vec<String>>),
     Adjust(Adjust, String),
@@ -69,6 +70,7 @@ impl Command {
         match self {
             Command::Corner { .. }
             | Command::Select { .. }
+            | Command::SelectChanged
             | Command::Deselect => "//sel",
             Command::Adjust(op, _) => op.name(),
             Command::Encapsulate(_) => "//enc",
@@ -375,6 +377,15 @@ impl Session {
                 } else {
                     "Axe: left is pos1, right is pos2".into()
                 })
+            }
+            Command::SelectChanged => {
+                let bounds = place
+                    .world
+                    .differences(place.branch, crate::review::Scan::All, |_, _, _| {})
+                    .map_err(told)?
+                    .ok_or("No changes")?;
+                self.selection.select(bounds);
+                Ok("Selected changed blocks".into())
             }
             Command::Deselect => {
                 self.selection.corners = [None; 2];

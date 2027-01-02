@@ -873,6 +873,16 @@ impl Scene {
                     } else {
                         selection.corners
                     },
+                    changes: player
+                        .view
+                        .as_ref()
+                        .filter(|v| v.diff)
+                        .and_then(|v| {
+                            world
+                                .nearby_changes(&v.worktree, player.eye().block_pos())
+                                .ok()
+                        })
+                        .unwrap_or_default(),
                     boxes: selected.into_iter().chain(pasted).collect(),
                 }
             })
@@ -1064,6 +1074,36 @@ fn run(
         ..
     } = of;
     match command {
+        Command::ToggleDiff => {
+            let Some(view) = player.view.as_mut() else {
+                return player.say(chat::failed("View a worktree or scratch first"));
+            };
+            view.diff = !view.diff;
+            let on = view.diff;
+            let message = if on {
+                chat::done(text!(
+                    "Diff on • <green>added</green> <red>removed</red> <yellow>changed</yellow> (nearest 512 within 32 blocks)"
+                ))
+            } else {
+                chat::done("Diff off")
+            };
+            player.say(message)
+        }
+        Command::Feedback(message) => {
+            let Some(bounds) = sessions.entry(id).or_default().selection.bounds() else {
+                return player.say(chat::failed("Select a box first"));
+            };
+            let result = site.world.feedback.add(
+                player.name(),
+                player.branch(),
+                crate::selection::corners(bounds),
+                &message,
+            );
+            player.say(match result {
+                Ok(id) => chat::done(format!("Saved feedback #{id}")),
+                Err(error) => chat::refused(&error),
+            })
+        }
         Command::Size => player.say(chat::selection_size(
             sessions.entry(id).or_default().selection,
         )),
@@ -1113,6 +1153,7 @@ fn run(
             let from = player.view.take().map(|view| view.from);
             let from = from.unwrap_or((player.position(), player.rotation()));
             player.view = Some(View {
+                diff: false,
                 worktree: name,
                 from,
             });

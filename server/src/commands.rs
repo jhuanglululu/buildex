@@ -83,6 +83,8 @@ impl Names {
 pub enum Command {
     Edit(Edit),
     Size,
+    ToggleDiff,
+    Feedback(String),
     SelectRegion(String),
     View(String),
     Leave,
@@ -589,6 +591,11 @@ fn edits(commands: &mut Dispatcher, registries: &Arc<Registries>) {
         c.literal(name).executes(run).then(count)
     };
     let mut all = vec![
+        c.literal("/diff").executes(|_| Ok(Command::ToggleDiff)),
+        c.literal("/feedback").then(
+            c.argument(REST, greedy_string())
+                .executes(|ctx| Ok(Command::Feedback(ctx.get(REST)))),
+        ),
         c.literal("/size").executes(|_| Ok(Command::Size)),
         corner("/pos1", false),
         corner("/pos2", true),
@@ -613,6 +620,10 @@ fn edits(commands: &mut Dispatcher, registries: &Arc<Registries>) {
                         })
                         .executes(|context| Ok(Command::SelectRegion(context.get(NAME)))),
                 ),
+            )
+            .then(
+                c.literal("changed")
+                    .executes(|_| Ok(Command::Edit(Edit::SelectChanged))),
             )
             .then(c.literal("cuboid").executes(select(false)))
             .then(c.literal("expand").executes(select(true))),

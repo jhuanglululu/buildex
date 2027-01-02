@@ -368,3 +368,104 @@ fn the_agent_can_find_and_capture_a_scratch_without_seeing_its_marks_on_main() {
     assert!(source["states"].get("minecraft:gold_block").is_none());
     assert_ne!(marks["sections"], source["sections"]);
 }
+
+#[test]
+fn scratch_reviews_match_the_source_and_ignore_untouched_parent_cells() {
+    let folder = Folder::new();
+    let (registries, _) = RegistriesBuilder::vanilla().build();
+    let (world, regions, _) = Saves::open(&folder.0, WORLD)
+        .unwrap()
+        .load(registries)
+        .unwrap();
+    let mut site = Site {
+        world,
+        regions,
+        annotations: Annotations::default(),
+    };
+    site.world.create_worktree("roof").unwrap();
+    let pos = |x| BlockPos::new(x, 10, 0);
+    let change = |site: &mut Site, name: &str, steps: &[(i32, BlockState)]| {
+        let mut patch = simc::world::Patch::new();
+        for &(x, state) in steps {
+            patch.set(pos(x), Block::from(state));
+        }
+        site.world.change(name, patch).unwrap();
+    };
+    let stone = BlockState::STONE;
+    let glass = BlockState::GLASS;
+    change(&mut site, "roof", &[(0, stone), (1, stone), (2, stone)]);
+    let name = site.world.open_scratch("roof").unwrap();
+    change(&mut site, "roof", &[(0, glass)]);
+    change(
+        &mut site,
+        &name,
+        &[(1, glass), (2, BlockState::AIR), (3, glass), (90, glass)],
+    );
+    let diff = ask(
+        &mut site,
+        "worktree_diff",
+        json!({"name":name,"page":2,"limit":1}),
+    )
+    .result;
+    assert_eq!(diff["source"], "roof");
+    assert_eq!(diff["total"], 4);
+    assert_eq!(diff["box"], json!([1, 10, 0, 90, 10, 0]));
+    assert_eq!(
+        diff["items"],
+        json!([{"at":[2,10,0],"before":"minecraft:stone","after":"minecraft:air"}])
+    );
+    let summary = ask(
+        &mut site,
+        "worktree_diff",
+        json!({"name":name,"summary":true}),
+    )
+    .result;
+    assert_eq!(
+        summary["summary"][0],
+        json!({"before":"minecraft:air","after":"minecraft:glass","count":2})
+    );
+    let mut cursor = Value::Null;
+    let mut coordinates = Vec::new();
+    loop {
+        let batch = ask(
+            &mut site,
+            "worktree_diff",
+            json!({"name":name,"cursor":cursor,"limit":2}),
+        )
+        .result;
+        coordinates.extend(
+            batch["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v["at"][0].as_i64().unwrap()),
+        );
+        cursor = batch["next"].clone();
+        if cursor.is_null() {
+            break;
+        }
+        assert!(coordinates.len() <= 4);
+    }
+    assert_eq!(coordinates, [1, 2, 3, 90]);
+    let mut nearby = site.world.nearby_changes(&name, pos(2)).unwrap();
+    nearby.sort_by_key(|(p, _)| p.x);
+    assert_eq!(
+        nearby,
+        vec![(pos(1), "yellow"), (pos(2), "red"), (pos(3), "lime")]
+    );
+    let id = site
+        .world
+        .feedback
+        .add("Player", &name, [1, 10, 0, 2, 10, 0], "raise roof")
+        .unwrap();
+    site.world.remove_worktree(&name, true).unwrap();
+    let feedback = ask(&mut site, "feedback_list", json!({})).result;
+    assert_eq!(feedback["items"][0]["branch"], name);
+    assert_eq!(feedback["items"][0]["detached"], true);
+    let resolved = ask(&mut site, "feedback_resolve", json!({"id":id})).result;
+    assert_eq!(resolved["resolved"]["message"], "raise roof");
+    assert_eq!(
+        ask(&mut site, "feedback_list", json!({})).result["total"],
+        0
+    );
+}

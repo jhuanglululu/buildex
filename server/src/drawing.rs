@@ -49,6 +49,10 @@ enum Part {
     },
     /// By the position of an annotation in the list.
     Annotation(usize),
+    Change {
+        at: BlockPos,
+        color: &'static str,
+    },
     /// A corner of a selection.
     Corner {
         second: bool,
@@ -79,6 +83,7 @@ pub struct Viewer<'a> {
     /// The first and the second corner, to mark.
     pub corners: [Option<BlockPos>; 2],
     /// Boxes that only this player sees, with their colors.
+    pub changes: Vec<(BlockPos, &'static str)>,
     pub boxes: Vec<([i32; 6], &'static str)>,
 }
 
@@ -112,6 +117,14 @@ impl Drawing {
             shown.for_each(|region| parts(region, viewer.eye, &mut near));
             for (bounds, color) in &viewer.boxes {
                 edges(*bounds, color, viewer.eye, &mut near);
+            }
+            for &(at, color) in &viewer.changes {
+                add_near(
+                    center(at),
+                    Part::Change { at, color },
+                    viewer.eye,
+                    &mut near,
+                );
             }
             near.sort_by(|(a, _), (b, _)| a.total_cmp(b));
             near.truncate(MOST);
@@ -251,6 +264,14 @@ fn display(part: &Part, annotations: &[Annotation], id: EntityId) -> Result<Disp
             // It reaches a bit further, so that edges close the corners.
             scale[*axis] = length as f32 + THICKNESS;
             bar(id, position, color, Quat::IDENTITY, scale)
+        }
+        Part::Change { at, color } => {
+            let glass = match *color {
+                "lime" => BlockState::LIME_STAINED_GLASS,
+                "red" => BlockState::RED_STAINED_GLASS,
+                _ => BlockState::YELLOW_STAINED_GLASS,
+            };
+            cuboid(id, center(*at), glass, color, Quat::IDENTITY, [1.025; 3])
         }
         Part::Corner { second, at } => {
             let (_, color) = CORNERS[usize::from(*second)];

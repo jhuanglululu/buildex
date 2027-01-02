@@ -43,6 +43,7 @@ pub struct World {
     pub registries: Arc<Registries>,
     pub main: Main,
     pub history: History,
+    pub feedback: crate::review::FeedbackBook,
     pub worktrees: BTreeMap<String, Worktree>,
     /// Worktrees that are gone, until the game loop took their viewers back to `main`.
     pub removed: Vec<(String, Worktree)>,
@@ -301,6 +302,7 @@ impl World {
             registries,
             main: Tracked::new(FlatStore::start(height(), kind)),
             history: History::default(),
+            feedback: Default::default(),
             worktrees: BTreeMap::new(),
             removed: Vec::new(),
             time: NOON,
@@ -1024,6 +1026,7 @@ impl World {
                 ),
             ));
         }
+        self.feedback.detach(name);
         self.removed.extend(self.worktrees.remove_entry(name));
         Ok(())
     }

@@ -132,6 +132,10 @@ fn a_scratch_reopens_over_its_original_worktree() {
     set(&mut world, "build", BlockState::STONE);
     let name = world.open_scratch("build").unwrap();
     set(&mut world, &name, BlockState::GLASS);
+    let message = world
+        .feedback
+        .add("Player", &name, [24, 10, 30, 24, 10, 30], "use glass")
+        .unwrap();
     let site = Site {
         world,
         regions: Regions::default(),
@@ -144,6 +148,16 @@ fn a_scratch_reopens_over_its_original_worktree() {
     let (mut loaded, _) = load_all(data, &registries).unwrap();
     let world = &mut loaded[0].0;
     assert_eq!(world.open_scratch("build").unwrap(), name);
+    let feedback = world.feedback.resolve(message).unwrap();
+    assert_eq!(feedback.message, "use glass");
+    assert_eq!(feedback.branch, name);
+    assert!(
+        world
+            .feedback
+            .add("Player", &name, feedback.bounds, "more")
+            .unwrap()
+            > message
+    );
     let (parent, changes) = world.scratch_patch(&name).unwrap();
     assert_eq!(parent, "build");
     assert_eq!(changes.get(at).unwrap().state, BlockState::GLASS);
