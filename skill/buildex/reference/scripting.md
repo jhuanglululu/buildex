@@ -32,6 +32,8 @@ for change in worktree_diff("scratch-wall"):
 
 ## Reading and placing
 
+Use [catalog variants](catalog.md#material-and-shape) to swap materials without losing a stair's orientation or a slab's position. `catalog.variant_like("stone", get_block(x, y, z))` returns a placeable `Block` or `None`.
+
 A record is a dict `{"x": int, "y": int, "z": int, "state": str}`, with a `"data"` key for the five kinds of block that carry data.
 
 | Signature | Behaviour |

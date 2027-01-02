@@ -111,6 +111,7 @@ $ buildex run room.py --origin 120 64 -30 -- --width 7
 - Placements are staged and committed as one checkpoint when the script ends without an exception. An exception commits nothing, so a failed run needs no undo.
 - Arguments after `--` are the script's `sys.argv[1:]`. The script's folder is on `sys.path`, so helpers can live in modules next to it.
 - `Block(...)` validates against the server's block list and fills default properties; a mistake raises `BlockError` naming the valid values.
+- For a material swap, use `catalog.variant_like("stone", old_block)` to keep the old shape and compatible properties. Skip the placement if it returns `None`. Use `catalog.variants(material)` to see available shapes or `catalog.variant(material, "stairs")` for a default stair. See [reference/catalog.md](reference/catalog.md).
 - Without `with update():`, blocks are placed exactly as written: fences do not connect and stairs do not form corners.
 - `offset(x, y, z, turns=1)` moves and turns everything placed inside it, so a piece of furniture is written once and placed facing any side.
 - `region(...)` keeps placements inside the planned box or volume; `mask(...)` avoids overwriting what should stay.
@@ -240,7 +241,7 @@ Each entry says what the file holds that you cannot get from `--help`, a docstri
 | [reference/layout.md](reference/layout.md) | when planning a build with more than one room or floor, walls that line up, or L-shaped and jutting parts | How `buildex.layout` sizes and positions a tree of parts, floating parts and the rules that place them, functions for doors and stairs, and how to read boxes, shells and gaps from the solved plan. |
 | [reference/terrain.md](reference/terrain.md) | when building land or any large shape computed cell by cell | `place_array` and `get_array` for whole boxes as numpy arrays, `noise` (value, perlin, simplex, voronoi, fBm), and a worked island. |
 | [reference/data-blocks.md](reference/data-blocks.md) | when placing a banner, head, shelf, chiseled bookshelf or sign | The constructor arguments of `Banner`, `Head`, `Shelf`, `Bookshelf`, `Sign` and what each reads back. |
-| [reference/catalog.md](reference/catalog.md) | when choosing blocks by name, tag, property or color | `catalog.get` and `catalog.query`, the shape of an entry, and how color search scores. |
+| [reference/catalog.md](reference/catalog.md) | when changing materials, finding shapes or choosing blocks by name, tag, property or color | Variant lookup, compatible states, metadata and color search. |
 | [reference/schematics.md](reference/schematics.md) | when saving, loading or placing `.schem` files | `schematics.load`/`save` in scripts, `buildex schematic` on the command line, and what data survives a file. |
 | [reference/worktrees.md](reference/worktrees.md) | before merging or when branches conflict | What counts as a conflict, the three ways to resolve one (yield, edit, sync), and how to read the conflict table. |
 | [reference/cli.md](reference/cli.md) | when a command's output or side effect is unclear | How to read the output of `run`, `log`, `undo`, `check`, `walk`, `players` and others, and rules `--help` leaves out (what makes a checkpoint, name rules, region tags and visibility, annotation and `tell` limits, in-game commands), and how the simc server differs. |

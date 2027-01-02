@@ -1,6 +1,50 @@
 # catalog
 
-The server's block registry. Results are metadata, never placements.
+## Material and shape
+
+Use `from buildex import catalog`. The three variant functions accept a name, a block state string or a `Block`. The `minecraft:` prefix is optional. They return blocks you can place. They never change the world themselves.
+
+| Call | Result |
+| --- | --- |
+| `catalog.variants(material)` | A dictionary of available shapes and their default `Block` values. An unknown family gives `{}`. |
+| `catalog.variant(material, shape)` | The default `Block` of that shape, or `None` if unavailable. |
+| `catalog.variant_like(material, template)` | The first block's material with the second block's shape and compatible properties, or `None` if unavailable. |
+
+```python
+from buildex import Block, catalog
+
+catalog.variants("cobblestone").keys()  # block, slab, stairs, wall
+catalog.variant("stone_bricks", "stairs")  # stone_brick_stairs
+catalog.variant("oak_stairs", "block")  # oak_planks
+catalog.variant("stone", "wall")  # None
+
+old = Block("cobblestone_stairs", facing="east", half="top")
+catalog.variant_like("stone", old)       # east-facing top stone stairs
+catalog.variant_like("stone_slab", old)  # same result
+```
+
+For a material change in an existing build, pass the current block as the **second** argument. Filter the source materials first to preserve unrelated details.
+
+```python
+from buildex import Box, catalog, get_block, place_block
+
+wall = Box(0, 0, 0, 9, 4, 0)
+replace = {b.id for b in catalog.variants("cobblestone").values()}
+for x, y, z in wall:
+    old = get_block(x, y, z)
+    if old.id in replace:
+        new = catalog.variant_like("stone_bricks", old)
+        if new is not None:
+            place_block(x, y, z, new)
+```
+
+- `block` means the family's full block, including planks. Other shape keys are `stairs`, `slab`, `wall`, `fence`, `fence_gate`, `door`, `trapdoor`, `button`, `pressure_plate`, `pane`, `bars`, `pillar` and `carpet`. Only available shapes appear. Cut copper and uncut copper are separate materials.
+- `variant_like` copies properties that the target accepts, including facing, half, stair shape and waterlogging. Other properties use target defaults. Block entity data is excluded.
+- During `buildex run`, the connected server determines which vanilla blocks and properties exist. Standalone Python uses vanilla 26.4.1 names and omits unspecified state defaults. Custom namespaces are excluded.
+
+## Metadata and search
+
+`get` and `query` return metadata from the server's block registry.
 
 `catalog.get(name) -> dict`: one block's entry, or `BlockError("Unknown block id: ...")`.
 
