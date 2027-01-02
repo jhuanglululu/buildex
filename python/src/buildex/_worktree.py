@@ -32,9 +32,12 @@ def list_():
     rows = []
     for worktree in items:
         merged = worktree.get("merged_at")
+        status = f"merged at main {merged}" if merged else ""
+        if parent := worktree.get("scratch_of"):
+            status = f"scratch of {parent}"
         rows.append([worktree["name"], _count(worktree.get("checkpoints", 0), "checkpoint"),
                      _count(worktree.get("cells", 0), "cell"), _box(worktree.get("box")),
-                     f"merged at main {merged}" if merged else ""])
+                     status])
     for line in _columns(rows):
         print(line)
     return 0
@@ -46,8 +49,10 @@ def remove(names, force, merged=False, every=False):
     unmerged worktree without force removes nothing."""
     def run(client):
         items = client.worktree_list()
+        parents = {w["scratch_of"]: w["name"] for w in items if w.get("scratch_of")}
         if merged or every:
-            targets = [w for w in items if every or not _unmerged(w)]
+            targets = [w for w in items if every or (
+                not w.get("scratch_of") and w["name"] not in parents and not _unmerged(w))]
             if not targets:
                 print("no merged worktrees" if merged and items else "no worktrees")
                 return 0
@@ -57,6 +62,11 @@ def remove(names, force, merged=False, every=False):
                 known = ", ".join(w["name"] for w in items) or "none"
                 return _refuse("worktree_not_found",
                                f"{_nothing_named(missing, 'worktree')}; worktrees: {known}.")
+        names_to_remove = {w["name"] for w in targets}
+        for parent, scratch in parents.items():
+            if parent in names_to_remove and scratch not in names_to_remove:
+                return _refuse("scratch_open", f"Close {scratch} before removing {parent}.")
+        targets.sort(key=lambda w: w["name"] in parents)
         unmerged = [] if force else [w for w in targets if _unmerged(w)]
         if unmerged:
             listed = ", ".join(f"{w['name']} ({_count(w['cells'], 'cell')})" for w in unmerged)

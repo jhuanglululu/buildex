@@ -44,7 +44,7 @@ A world is flat, or `void`: air, but for a stone platform of 5 × 5 blocks aroun
 there, until the server stops.
 
 Worktrees, the history, regions and which of them you see, annotations, `//undo`, scratches,
-selections, light and the time belong to a world. The clipboard, `//preview`, `//freeze` and `//force`
+selections, light and the time belong to a world. The clipboard and `//preview`
 come along, so you can copy in one world and paste in another. Players see only those in the same
 world, in the tab list too. `buildex players`, `tell` and captures are about the world that `connect`
 picked.
@@ -75,23 +75,21 @@ the server and delete its folder.
 | `//copy`, `//cut`, `//paste [-a]` | Around where you stand. `-a` pastes no air. |
 | `//rotate 90`, `//flip [DIRECTION]` | Turn the clipboard clockwise, or mirror it, by default along where you look. Stairs, doors, signs and the like turn too. |
 | `//preview` | Show the clipboard where `//paste` would put it, wherever you go, or stop that. |
-| `//undo [COUNT]`, `//redo [COUNT]` | Your own edits on the branch you see, also after you left and came back. They are not in Buildex's log. |
-| `//scratch` | Start marking things: the second time, every block that any player changed on this branch in between is put back. Every command here works in it. |
-| `//scratch apply` | Close the scratch and keep its blocks on this branch. `//undo` still takes back the commands in it one by one. |
-| `//freeze` | What you place or break by hand leaves the blocks beside it as they are, or stop that. The block itself still takes its shape: a fence joins what is there, but nothing joins it. Of a door or a bed, only the half you break goes. |
-| `//force` | Place blocks by hand where they have no support, such as a torch on a slab, or stop that. There must still be room for them. |
+| `//undo [COUNT]`, `//redo [COUNT]` | Undo or redo building commands and axe fills on this branch. Each player keeps up to 50 steps per world and branch until the server stops. |
+| `//scratch` | Enter the temporary worktree for this branch. Inside it, discard it and return to the source. Every command here works in it. |
+| `//scratch apply` | Apply the scratch to its source as one undoable command, then return there. |
 | `/tp X Y Z`, `/tp @s X Y Z` | Go there, without a line in the chat. `/tp ^ ^ ^20` is 20 blocks ahead, and you keep your speed. |
-| `/jump` | Go to the side you see of the block you look at, up to 256 blocks away: onto a floor, in front of a wall, under a ceiling. |
 | `/time`, `/time set TIME`, `/time add TIME` | The time of day, for everybody in this world: `day`, `noon`, `night`, `midnight`, or a number of ticks. It stands still, at noon in a new world. |
 | `/gm` | Switch between creative and spectator mode, which flies through blocks. The other players, captures and `buildex players` don't see a spectator. |
 | `/memory` | How much memory the server and its largest parts use. |
 
-Edits are made at once. The selection and the preview are display entities that only you see. A
-preview draws up to 8,000 blocks, those that can be seen from outside; a larger clipboard shows its
-box.
+WorldEdit CUI displays your selection when installed. It follows the axe, `//pos1`, `//pos2`
+and `//sel`, including expanding boxes. Without CUI the server draws the selection for you.
+The server draws clipboard previews separately, showing up to 8,000 exposed blocks or the
+bounding box of a larger clipboard.
 
 A block without support stays when something beside it changes, whoever placed it, until somebody
-breaks it. One that loses its support breaks as in vanilla, but not with `//freeze`.
+breaks it. Use Axiom’s No Updates to suppress neighbor updates and Force Place to bypass placement restrictions.
 
 Light is vanilla's: a room without a lamp is dark, and so is the night. Each worktree has its own.
 Pictures are lit by `buildex picture --time` instead. Large edits are written and lit on all cores.
@@ -101,20 +99,24 @@ Pictures are lit by `buildex picture --time` instead. Large edits are written an
 The server supports Axiom's block editing tools, builder mode, local blueprints, flying speed,
 teleports and time. It edits the worktree you see.
 
-`//undo` and `//redo` share one history for Axiom tool edits and building commands. Each player has
-up to 50 steps per world and branch until the server stops. Consecutive batches of one Axiom
-operation count as one step. Individual clicks and Buildex checkpoints stay out of this history.
+Use Axiom's Jump To Block key binding to teleport and No Clip to fly through blocks.
 
-Axiom's own undo sends the previous blocks as another edit. The server compares those blocks
-with your most recent Axiom operation on each branch in this world. A match on your current branch
-can undo that operation even if you ran a command since. For example, after painting a wall and
-using `//set` on the floor, `//undo` restores the floor first, while Axiom's undo restores the wall.
-Use `//undo` in reverse order if the edits overlap. Restoring the wall can overwrite later changes
-to the same blocks. Axiom's redo is recognized in the same way on your current branch.
+Axiom shortcuts, `//undo` and `buildex undo` each have their own history. For example, after
+`//set` on a floor and painting a wall in Axiom, `//undo` restores the floor and Axiom's undo
+restores the wall. An Axiom edit leaves command redo available. Undoing overlapping edits on
+the same branch can overwrite later changes. Individual block clicks stay out of these histories.
 
-If the server recognizes an undo from another branch or a repeated undo after `//undo` and it
-would change blocks, it holds the edit for confirmation in chat (`/axiom apply`). An unrecognized
-edit is an ordinary write. The comparison uses block states and does not check other worlds.
+Axiom sends an ordinary block write for undo and redo. For each player and world, the server
+remembers up to 50 recent Axiom tool operations across all worktrees, grouping consecutive
+buffers by operation UUID. It compares incoming block states with the before and after patches
+at the undo and redo positions. A match on another branch requires **Confirm** in chat.
+The button works once, from the view that received it, until the next Axiom operation.
+Only the original branch receives the edit. If the worktree was removed or the affected blocks
+changed, the server refuses the write. Changes to `main` remain visible through inherited cells.
+
+Matching is approximate. A manual edit can resemble an undo, and an unrecognized write goes to
+the current branch. The server cannot move the client's history cursor or recover these records
+after a restart.
 
 Axiom sees a [custom block](#custom-blocks) as what it looks like, so it copies only the look. A custom
 block stays when an edit writes its look over it, and the undo above brings it back.
@@ -124,9 +126,21 @@ modes are creative and spectator mode.
 
 ## Scratches
 
-What `//scratch` puts back can be brought back with `//undo`, by who cleared it. Blocks that an agent
-wrote over since stay. An open scratch survives a restart, and a worktree with scratch blocks can't
-be merged.
+Each source branch has one shared temporary worktree. Run `//scratch` to enter it and check
+the name in chat or `buildex worktree list`. On `main` the default name is `scratch`. From
+`wall` it is `scratch-wall`. A numeric suffix avoids existing names. A scratch copies its
+source worktree's own cells at creation and inherits other blocks from `main`.
+
+An agent can inspect the marks with, for example,
+`buildex capture marks --worktree scratch-wall --box 0 60 0 31 80 31`.
+Use `/worktree leave` to leave the view without closing the scratch. It survives a restart.
+
+Inside the scratch, `//undo` affects its own commands. Running `//scratch` again discards
+the worktree for everyone. Discard cannot be undone. With `//scratch apply`, only changed
+blocks go to the source, including edits from other players or scripts. A conflicting source
+edit stops the whole operation and leaves the scratch open. After applying, the player who
+applied it can undo the result with one `//undo` on the source. Close the scratch before
+removing its source. Scratch worktrees cannot be merged, synced or yielded directly.
 
 ## Custom blocks
 
@@ -164,7 +178,7 @@ replace it in the world.
 `memory.csv` in the data folder has a line for each operation that took 1 MiB of memory or 50 ms:
 its time, what it kept, the most it had at once, and what the whole server had afterwards. Once a
 minute, if they changed, it also has the sizes of the parts: the blocks and the history of `main` and
-each worktree, scratches, and what players can undo. In other worlds than `world` a name starts with
+each worktree (including scratches), and what players can undo. In other worlds than `world` a name starts with
 the world's: `sky/main`. The file of the run before is `memory.old.csv`.
 
 ## Publish

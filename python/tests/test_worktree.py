@@ -136,3 +136,25 @@ def test_merge_conflict_lists_cells_and_applies_nothing(plugin, capsys):
         "+2 more",
         "nothing applied",
     ]
+
+
+def test_scratch_is_listed_and_survives_merged_cleanup(plugin, capsys):
+    items = [{"name": "roof", "cells": 0}, {"name": "scratch-roof", "scratch_of": "roof", "cells": 0}]
+    plugin.script("worktree_list", {"items": items})
+    assert main(["worktree", "list"]) == 0
+    assert "scratch of roof" in capsys.readouterr().out
+    plugin.script("worktree_list", {"items": items})
+    assert main(["worktree", "remove", "--merged"]) == 0
+    assert not plugin.ops("worktree_remove")
+
+
+def test_remove_scratch_before_its_source(plugin, capsys):
+    items = [{"name": "wall", "cells": 0}, {"name": "scratch-wall", "scratch_of": "wall", "cells": 2}]
+    plugin.script("worktree_list", {"items": items})
+    assert main(["worktree", "remove", "wall", "--force"]) == 1
+    assert "scratch_open" in capsys.readouterr().err
+    assert not plugin.ops("worktree_remove")
+    plugin.script("worktree_list", {"items": items})
+    plugin.script("worktree_remove", {})
+    assert main(["worktree", "remove", "--all", "--force"]) == 0
+    assert [op["name"] for op in plugin.ops("worktree_remove")] == ["scratch-wall", "wall"]
