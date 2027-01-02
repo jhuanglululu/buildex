@@ -632,6 +632,6 @@ fn filled(bounds: BlockBounds, block: &Block) -> Patch<Block> {
     Patch::from_sections(sections)
 }
 
-fn volume(bounds: BlockBounds) -> u64 {
+pub(crate) fn volume(bounds: BlockBounds) -> u64 {
     bounds.size().into_iter().fold(1, u64::saturating_mul)
 }

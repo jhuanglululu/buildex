@@ -5,6 +5,7 @@ pub mod block;
 pub mod block_argument;
 pub mod chat;
 pub mod commands;
+pub mod cui;
 pub mod custom;
 pub mod data;
 pub mod drawing;

@@ -35,6 +35,9 @@ tokio-tungstenite = "0.29"
 uuid = { version = "1", features = ["serde", "v4"] }
 zstd = { version = "0.14.5", default-features = false }
 
+[dev-dependencies]
+simc-test-client = { path = "../../simc/crates/simc-test-client" }
+
 [profile.dev]
 opt-level = 1
 

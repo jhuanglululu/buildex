@@ -597,7 +597,15 @@ impl Scene {
             self.unload_light();
         }
         records.during("//preview", &name, || self.show_pastes(&shared.ids));
-        let selected = self.selections();
+        let mut selected = self.selections();
+        self.crowd.each(|id, player| {
+            if let Some(selection) = selected.get(id)
+                && player.cui.show(*selection, &mut player.link.conn)?
+            {
+                selected.remove(id);
+            }
+            Ok(())
+        });
         if ticks.is_multiple_of(DRAWN_EVERY) || selected != self.selected {
             self.selected = selected;
             self.draw(&shared.ids);

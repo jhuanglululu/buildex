@@ -29,6 +29,7 @@ use simc::world::{Layer, Patch, WorldHeight};
 use crate::axiom;
 use crate::block::Block;
 use crate::chat;
+use crate::cui;
 use crate::data::Stack;
 use crate::edit::{From, Place, Session};
 use crate::force;
@@ -135,6 +136,7 @@ pub struct Player {
     /// The packets about commands since the last tick.
     pub typed: Vec<Serverbound>,
     pub axiom: axiom::Link,
+    pub cui: cui::Link,
     /// The sections that the client may show wrong, to send again.
     pub wrong: BTreeSet<SectionPos>,
     info: ClientInfo,
@@ -166,10 +168,12 @@ impl Player {
             commands: CommandTreeView::new(),
             typed: Vec::new(),
             axiom: axiom::Link::default(),
+            cui: cui::Link::default(),
             wrong: BTreeSet::new(),
             joined: Instant::now(),
         };
         player.join_world(&login, start, Rotation::ZERO)?;
+        cui::register(&mut player.link.conn)?;
         Ok(player)
     }
 
@@ -200,6 +204,7 @@ impl Player {
         let respawn = world.dimension().respawn(entity.game_mode(), keep);
         let distance = setting.login.view_distance as u32;
         self.enter_world(&respawn, position, rotation, distance)?;
+        self.cui.entered_world();
         self.axiom.entered_world(&mut self.link.conn)
     }
 
@@ -277,7 +282,9 @@ impl Player {
                 }
                 Event::Other(packet) => match *packet {
                     Serverbound::CustomPayload(payload) => {
-                        if let Some(message) = self.axiom.read(&payload, &mut self.link.conn)? {
+                        if !self.cui.read(&payload)
+                            && let Some(message) = self.axiom.read(&payload, &mut self.link.conn)?
+                        {
                             changed |= self.use_axiom(message, world, session, setting)?;
                         }
                     }
