@@ -46,7 +46,7 @@ impl Player {
             }
             Message::Place(placed) => {
                 let branch = self.branch();
-                let changed = place(&placed, Place { world, branch }, session.freezes, setting);
+                let changed = place(&placed, Place { world, branch }, setting);
                 let click = UseItem {
                     hand: Hand::MainHand,
                     sequence: placed.sequence,
@@ -113,12 +113,7 @@ fn over(before: Option<&Block>, state: BlockState, data: Option<Data>) -> Block 
 }
 
 /// Places blocks in exactly the states that the client chose. Returns whether it did.
-fn place(
-    placed: &axiom::Place,
-    Place { world, branch }: Place,
-    freezes: bool,
-    setting: &mut Setting,
-) -> bool {
+fn place(placed: &axiom::Place, Place { world, branch }: Place, setting: &mut Setting) -> bool {
     let Ok(view) = world.view(branch) else {
         return false;
     };
@@ -130,7 +125,7 @@ fn place(
             written.insert(position);
         }
     }
-    if let Some(except) = placed.reacts_except.as_ref().filter(|_| !freezes) {
+    if let Some(except) = &placed.reacts_except {
         let except: HashSet<&BlockPos> = except.iter().collect();
         let (mut random, mut ticks) = (OsRng, Vec::new());
         let env = &mut Env::new(&mut random, &mut ticks);

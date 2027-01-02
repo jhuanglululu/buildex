@@ -92,8 +92,6 @@ pub enum Command {
     Fly(Vec3),
     /// Go from creative to spectator mode, or back.
     SwitchMode,
-    /// Go to the side of the block looked at that is seen.
-    Jump,
     /// Open a scratch, or close it and take back what is in it.
     Scratch,
     /// Close the scratch and keep what is in it.
@@ -414,7 +412,6 @@ pub fn dispatcher(registries: &Arc<Registries>) -> Dispatcher {
     let mode = c.literal("gm").executes(|_| Ok(Command::SwitchMode));
     let apply = c.literal("apply");
     let axiom = (c.literal("axiom")).then(apply.executes(|_| Ok(Command::Edit(Edit::ApplyHeld))));
-    let jump = c.literal("jump").executes(|_| Ok(Command::Jump));
     let memory = c.literal("memory").executes(|_| Ok(Command::Memory));
     let ticks = |run: fn(i32) -> Time| {
         c.argument(TIME, time(0, i32::MAX))
@@ -435,7 +432,6 @@ pub fn dispatcher(registries: &Arc<Registries>) -> Dispatcher {
 
     commands.register(fly);
     commands.register(mode);
-    commands.register(jump);
     commands.register(axiom);
     commands.register(memory);
     commands.register(time);
@@ -553,8 +549,6 @@ fn edits(commands: &mut Dispatcher, registries: &Arc<Registries>) {
         ("/copy", Edit::Copy),
         ("/cut", Edit::Cut),
         ("/preview", Edit::TogglePreview),
-        ("/freeze", Edit::ToggleFreeze),
-        ("/force", Edit::ToggleForce),
     ];
     for (name, edit) in simple {
         all.push(

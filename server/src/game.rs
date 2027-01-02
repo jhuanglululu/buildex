@@ -1059,7 +1059,6 @@ fn run(
         | Command::World(_)
         | Command::Memory => Ok(()),
         Command::Fly(to) => player.fly(to),
-        Command::Jump => player.jump(&site.world),
         Command::SwitchMode => player.switch_mode(),
         Command::View(name) => {
             let Some(worktree) = site.world.worktrees.get(&name) else {

@@ -9,7 +9,7 @@ use simc::blocks::{BlockBehavior, BlockUse, Click, Env, pick};
 use simc::commands::CommandTreeView;
 use simc::data::{Aabb, BlockHit, Direction, EquipmentSlot, Item, SectionPos};
 use simc::entity::{Avatar, Pose};
-use simc::physics::{Clip, ClipFluid, CollisionContext, clip, no_collision};
+use simc::physics::{Clip, ClipFluid, CollisionContext, clip};
 use simc::prelude::*;
 use simc::proto::packets::play::clientbound::SystemChat;
 use simc::proto::packets::play::serverbound::Serverbound;
@@ -45,8 +45,6 @@ const LOWEST_Y: f64 = -80.0;
 const GAME_MODE: GameMode = GameMode::Creative;
 /// How far a player's view is followed to the block it is on.
 const TARGET_DISTANCE: f64 = 128.0;
-/// How far away the block can be that a player jumps to.
-const JUMP_DISTANCE: f64 = 256.0;
 /// A standing player's eyes above its feet.
 pub const EYE_HEIGHT: f64 = 1.62;
 
@@ -68,13 +66,10 @@ impl Setting {
     /// Makes the changes of a use or a break on a branch, and what they lead to. Returns the positions
     /// that changed, or `None` if the world has no place for all of it and nothing happened.
     ///
-    /// With `freezes`, only the blocks written react to what is beside them. A block without support
-    /// stays as it is until somebody breaks it, or what `//force` placed would be gone at once.
     fn edit(
         &mut self,
         Place { world, branch }: Place,
         writes: &[(BlockPos, BlockState)],
-        freezes: bool,
     ) -> Option<Vec<BlockPos>> {
         let mut edit = Patch::new();
         for &(position, state) in writes {
@@ -96,7 +91,7 @@ impl Setting {
             } else if asked.get(position).is_some() {
                 !force::is_loose(&self.rules, &edited, position)
             } else {
-                !freezes && !force::is_loose(&self.rules, &view, position)
+                !force::is_loose(&self.rules, &view, position)
             }
         };
         let settled = (self.rules).settle(&view, &mut edit, may_change, env);
@@ -402,40 +397,6 @@ impl Player {
         self.teleport(Vec3::new(x, feet(y), z), rotation)
     }
 
-    /// Takes the player to the side it sees of the block it looks at: onto a floor, in front of a
-    /// wall, or under a ceiling.
-    pub fn jump(&mut self, world: &World) -> Result<(), ConnError> {
-        let Some(hit) = self.target(world, JUMP_DISTANCE) else {
-            return self.say(chat::failed("No block in sight"));
-        };
-        let Ok(view) = world.view(self.branch()) else {
-            return Ok(());
-        };
-        let beside = hit.pos.relative(hit.face);
-        let below = beside.relative(Direction::Down);
-        // The blocks to stand on or in, the best first.
-        let places = match hit.face {
-            Direction::Up => vec![hit.pos],
-            Direction::Down => vec![below],
-            _ => vec![beside, below],
-        };
-        let mut feet = places.into_iter().map(|pos| {
-            let shape = view.peek(pos).map(|block| block.state.collision_shape());
-            let top = shape.and_then(|shape| shape.bounds());
-            let top = top.map_or(0.0, |bounds| bounds.max().y);
-            let middle = |side: i32| f64::from(side) + 0.5;
-            Vec3::new(middle(pos.x), f64::from(pos.y) + top, middle(pos.z))
-        });
-        let fits = |feet: &Vec3| {
-            let body = Aabb::entity(*feet, 0.6, 1.8);
-            no_collision(&view, &body, &CollisionContext::default())
-        };
-        match feet.find(fits) {
-            Some(feet) => self.teleport(feet, self.rotation()),
-            None => self.say(chat::failed("No room there")),
-        }
-    }
-
     fn reaches(&self, position: BlockPos) -> bool {
         let Avatar { entity, look, .. } = &self.avatar;
         (entity.body).within_block_interaction_range(look.pose, position, 1.0)
@@ -499,18 +460,13 @@ impl Player {
             return Ok(false);
         };
         // In creative mode the other half of a door goes too.
-        let mode = if session.freezes {
-            GameMode::Survival
-        } else {
-            GAME_MODE
-        };
-        let mut broken = setting.rules.destroy(&view, dig.pos, mode);
+        let mut broken = setting.rules.destroy(&view, dig.pos, GAME_MODE);
         if writes_custom(&view, &broken.writes) {
             // It may look like half a door, but it goes alone and stays when another goes.
             broken = (setting.rules).destroy(&view, dig.pos, GameMode::Survival);
         }
         let place = Place { world, branch };
-        let Some(changed) = setting.edit(place, &broken.writes, session.freezes) else {
+        let Some(changed) = setting.edit(place, &broken.writes) else {
             return Ok(false);
         };
         (self.user()).finish_break(&broken, changed, &mut OsRng)?;
@@ -555,16 +511,7 @@ impl Player {
             context.secondary_use = true;
         }
         let rules = &setting.rules;
-        let forced = if session.forces && rules.use_block(&view, &context, env).is_none() {
-            force::place(rules, world, branch, &context, env)
-        } else {
-            None
-        };
-        let click = match forced {
-            Some(placed) => Click::Item(placed.used),
-            None => rules.use_item_on(&view, &[], &context, env),
-        };
-        let used = match click {
+        let used = match rules.use_item_on(&view, &[], &context, env) {
             Click::Block(BlockUse::Changed(used)) | Click::Item(used) => used,
             // This world has no ticking entities, so leave TNT in place.
             Click::Block(BlockUse::Primed(_)) => return self.refuse(placement, world, setting),
@@ -575,7 +522,7 @@ impl Player {
             return self.refuse(placement, world, setting);
         }
         let place = Place { world, branch };
-        let Some(changed) = setting.edit(place, &used.writes, session.freezes) else {
+        let Some(changed) = setting.edit(place, &used.writes) else {
             return self.refuse(placement, world, setting);
         };
         // Nothing lies on the ground here, so what blocks drop is gone.
