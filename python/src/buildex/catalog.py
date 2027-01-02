@@ -1,9 +1,9 @@
-"""Neutral block registry retrieval; results are metadata, never placements."""
+"""Block metadata and building material variants."""
 import copy
 import math
 
-from . import _core
-from .blocks import _namespaced, _value_text
+from . import _core, _variants
+from .blocks import Block, _namespaced, _value_text
 from .errors import BlockError, BuildexError
 
 
@@ -14,6 +14,62 @@ def get(name):
     if entry is None:
         raise BlockError(f"Unknown block id: {id}")
     return copy.deepcopy(entry)
+
+
+def _families():
+    registry = _core.catalog
+    if not registry["present"]:
+        return _variants.offline()
+    if "variants" not in registry:
+        names = {id.removeprefix("minecraft:") for id in registry["blocks"]
+                 if id.startswith("minecraft:")}
+        registry["variants"] = _variants.index(names)
+    return registry["variants"]
+
+
+def _member(value):
+    """Return the parsed block, its shape and its family, or an empty family."""
+    if isinstance(value, Block):
+        name = value.name
+    elif isinstance(value, str):
+        name = value.partition("[")[0].strip().removeprefix("minecraft:")
+    else:
+        raise TypeError("Expected a block name, block state or Block")
+    entry = _families().get(name)
+    if entry is None:
+        return None, None, {}
+    shape, family = entry
+    return Block.parse(value), shape, family
+
+
+def variants(material):
+    """Return {shape: default Block} for a family. 'block' is the full block, including planks."""
+    _, _, family = _member(material)
+    return {shape: Block(name) for shape, name in sorted(family.items())}
+
+
+def variant(material, shape):
+    """Return the material's default Block of this shape, or None if unavailable."""
+    _, _, family = _member(material)
+    name = family.get(shape)
+    return Block(name) if name else None
+
+
+def variant_like(material, template):
+    """Take the first block's material and the second's shape and compatible properties."""
+    _, _, family = _member(material)
+    block, shape, _ = _member(template)
+    name = family.get(shape)
+    if name is None:
+        return None
+    props = block.props
+    if _core.catalog["present"]:
+        allowed = _core.catalog["blocks"]["minecraft:" + name]["properties"]
+        props = {k: v for k, v in props.items() if v in allowed.get(k, ())}
+    elif shape == "carpet" and name != "pale_moss_carpet":
+        # Only pale moss carpets have directional connections.
+        props = {}
+    return Block(name, **props)
 
 
 def query(name=None, *, tags=(), properties=None, color=None, face="all", limit=20):

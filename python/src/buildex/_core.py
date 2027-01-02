@@ -66,6 +66,7 @@ def start(client, branch, origin, world, blocks, banner_patterns=None):
     ORIGIN = tuple(origin)
     MIN_Y = int(world["min_y"])
     MAX_Y = int(world["max_y"]) + 1
+    catalog.pop("variants", None)
     catalog["blocks"] = {entry["id"]: entry for entry in blocks}
     from .blocks import _namespaced
     # Patterns are compared as namespaced ids, whichever form the catalog lists them in.
@@ -98,6 +99,7 @@ def finish():
     named_regions = None
     script_name = None
     regions_off = False
+    catalog.pop("variants", None)
     catalog.update(blocks={}, banner_patterns=None, present=False)
 
 
