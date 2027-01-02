@@ -36,9 +36,9 @@ pub fn failed(line: impl Into<Text>) -> Text {
 }
 
 /// Why an edit with Axiom wasn't written, with a button to write it.
-pub fn held(line: &str) -> Text {
-    let hint = "Write these blocks into what you see now";
-    let apply = button("Write it anyway", hint, "/axiom apply".to_owned());
+pub fn held(line: &str, token: uuid::Uuid) -> Text {
+    let hint = "Apply this change on the original branch";
+    let apply = button("Confirm", hint, format!("/axiom apply {token}"));
     notice(text!("{line} {apply}"))
 }
 
@@ -175,6 +175,9 @@ pub fn worktrees(world: &World) -> Text {
         let cells = crate::error::count(worktree.size(), "changed cell", "changed cells");
         let name = text!("<aqua>{name}").on_hover(text!("<gray>{cells}"));
         lines = text!("{lines}<newline>  {name} {view}");
+        if let Some(parent) = &worktree.scratch_of {
+            lines = text!("{lines} <gray>scratch of {parent}</gray>");
+        }
     }
     lines
 }

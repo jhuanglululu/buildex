@@ -411,7 +411,10 @@ pub fn dispatcher(registries: &Arc<Registries>) -> Dispatcher {
     let fly = (c.literal("tp").then(fly())).then(c.literal("@s").then(fly()));
     let mode = c.literal("gm").executes(|_| Ok(Command::SwitchMode));
     let apply = c.literal("apply");
-    let axiom = (c.literal("axiom")).then(apply.executes(|_| Ok(Command::Edit(Edit::ApplyHeld))));
+    let token = c
+        .argument(NAME, word())
+        .executes(|context| Ok(Command::Edit(Edit::ApplyHeld(context.get(NAME)))));
+    let axiom = c.literal("axiom").then(apply.then(token));
     let memory = c.literal("memory").executes(|_| Ok(Command::Memory));
     let ticks = |run: fn(i32) -> Time| {
         c.argument(TIME, time(0, i32::MAX))

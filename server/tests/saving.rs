@@ -114,3 +114,99 @@ fn a_region_that_an_earlier_version_saved_on_a_worktree_gets_its_full_name() {
     let gate = Target::Name("gate+other".into());
     assert_eq!(regions.find(world, &[gate]).unwrap().len(), 1);
 }
+
+#[test]
+fn a_scratch_reopens_over_its_original_worktree() {
+    let folder =
+        Folder(std::env::temp_dir().join(format!("buildex-scratch-{}", std::process::id())));
+    let data = &folder.0;
+    let (registries, _) = RegistriesBuilder::vanilla().build();
+    let mut world = World::new(WORLD, Kind::Flat, registries.clone());
+    world.create_worktree("build").unwrap();
+    let at = BlockPos::new(24, 10, 30);
+    let set = |world: &mut World, name: &str, state: BlockState| {
+        let mut patch = Patch::new();
+        patch.set(at, Block::from(state));
+        world.change(name, patch).unwrap();
+    };
+    set(&mut world, "build", BlockState::STONE);
+    let name = world.open_scratch("build").unwrap();
+    set(&mut world, &name, BlockState::GLASS);
+    let site = Site {
+        world,
+        regions: Regions::default(),
+        annotations: Default::default(),
+    };
+    let writer = Writer::new(data.clone(), Vec::new(), Records::create(data).unwrap());
+    writer
+        .finish([(&site, &AllRules::new())].into_iter())
+        .unwrap();
+    let (mut loaded, _) = load_all(data, &registries).unwrap();
+    let world = &mut loaded[0].0;
+    assert_eq!(world.open_scratch("build").unwrap(), name);
+    let (parent, changes) = world.scratch_patch(&name).unwrap();
+    assert_eq!(parent, "build");
+    assert_eq!(changes.get(at).unwrap().state, BlockState::GLASS);
+    assert_eq!(
+        world.view("build").unwrap().peek(at).unwrap().state,
+        BlockState::STONE
+    );
+}
+
+#[test]
+fn legacy_marks_move_off_main_but_later_script_edits_stay() {
+    use buildex_server::{saving::COMPRESSION, world::height};
+    use simc::save::{snapshot_patch, write};
+    let folder =
+        Folder(std::env::temp_dir().join(format!("buildex-old-marks-{}", std::process::id())));
+    let data = &folder.0;
+    let (registries, _) = RegistriesBuilder::vanilla().build();
+    let mut world = World::new(WORLD, Kind::Flat, registries.clone());
+    let mark = BlockPos::new(5, 16, 0);
+    let script = BlockPos::new(6, 16, 0);
+    let mut left = Patch::new();
+    left.set(mark, BlockState::STONE.into());
+    left.set(script, BlockState::STONE.into());
+    let (before, _) = world.change(MAIN, left.clone()).unwrap();
+    let mut later = Patch::new();
+    later.set(script, BlockState::GLASS.into());
+    world.change(MAIN, later).unwrap();
+    let site = Site {
+        world,
+        regions: Regions::default(),
+        annotations: Default::default(),
+    };
+    let writer = Writer::new(data.clone(), Vec::new(), Records::create(data).unwrap());
+    writer
+        .finish([(&site, &AllRules::new())].into_iter())
+        .unwrap();
+
+    let dir = std::fs::read_dir(data.join("saves"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|dir| dir.join("state.json").exists())
+        .unwrap();
+    let path = dir.join("state.json");
+    let mut state: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    state["scratches"] = json!([MAIN]);
+    std::fs::write(path, state.to_string()).unwrap();
+    for (name, patch) in [
+        ("shown", before.shown),
+        ("layer", before.layer),
+        ("base", before.base),
+        ("left", left),
+    ] {
+        let encoded = snapshot_patch(&patch, height())
+            .encode(&registries, COMPRESSION)
+            .unwrap();
+        write(&dir.join(format!("scratch-{name}-main.simc")), &encoded).unwrap();
+    }
+    let (mut loaded, _) = load_all(data, &registries).unwrap();
+    let world = &mut loaded[0].0;
+    assert_eq!(world.main.peek(mark).unwrap().state, BlockState::AIR);
+    assert_eq!(world.main.peek(script).unwrap().state, BlockState::GLASS);
+    let scratch = world.open_scratch(MAIN).unwrap();
+    let view = world.view(&scratch).unwrap();
+    assert_eq!(view.peek(mark).unwrap().state, BlockState::STONE);
+    assert_eq!(view.peek(script).unwrap().state, BlockState::GLASS);
+}

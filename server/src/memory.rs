@@ -168,7 +168,7 @@ impl Records {
 
 /// How much a part of the server holds.
 pub struct Part {
-    /// `blocks`, `history`, `scratch` or `edits`.
+    /// `blocks`, `history` or `edits`.
     pub what: &'static str,
     /// The branch or the player.
     pub name: String,
@@ -198,11 +198,6 @@ pub fn parts<'a>(
         let bases = patch(&worktree.base) + patch(&worktree.original);
         add("blocks", name, layer.map(chunk).sum::<usize>() + bases);
         add("history", name, history(&worktree.history));
-    }
-    for (name, scratch) in &world.scratches {
-        let before = &scratch.before;
-        let patches = [&before.shown, &before.layer, &before.base, &scratch.left];
-        add("scratch", name, patches.map(patch).iter().sum());
     }
     for (name, session) in sessions {
         add("edits", name, session.patches().map(patch).sum());

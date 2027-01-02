@@ -29,7 +29,7 @@ use crate::history::{CellStep, Checkpoint, Edit, History, Record, Step};
 use crate::memory::Records;
 use crate::protocol::Site;
 use crate::regions::{Regions, Rules};
-use crate::world::{NOON, Scratch, WORLD, Way, Worktree, World, check_world_name, height};
+use crate::world::{NOON, WORLD, Way, Worktree, World, check_world_name, height};
 
 /// zstd's level, which `simc::save` advises for a server that runs.
 pub const COMPRESSION: i32 = 3;
@@ -56,6 +56,8 @@ struct Log {
 
 #[derive(Serialize, Deserialize)]
 struct WorktreeState {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    scratch_of: Option<String>,
     merged_at: Option<String>,
     undone_merge: Option<String>,
     #[serde(flatten)]
@@ -72,8 +74,8 @@ struct State {
     worktrees: BTreeMap<String, WorktreeState>,
     regions: Regions,
     rules: AllRules,
-    /// The branches with an open scratch.
-    #[serde(default)]
+    /// Inline scratches from older saves.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     scratches: Vec<String>,
     #[serde(default = "noon")]
     time: i64,
@@ -139,25 +141,12 @@ pub fn copy(world: &World, regions: &Regions, rules: &AllRules) -> Copy {
             snapshot_patch(&worktree.original, height),
         ));
         let state = WorktreeState {
+            scratch_of: worktree.scratch_of.clone(),
             merged_at: worktree.merged_at.clone(),
             undone_merge: worktree.undone_merge.clone(),
             history: entries(&worktree.history),
         };
         worktrees.insert(name.clone(), state);
-    }
-    for (branch, scratch) in &world.scratches {
-        let Scratch { before, left } = scratch;
-        for (part, patch) in [
-            ("shown", &before.shown),
-            ("layer", &before.layer),
-            ("base", &before.base),
-            ("left", left),
-        ] {
-            files.push((
-                format!("scratch-{part}-{branch}"),
-                snapshot_patch(patch, height),
-            ));
-        }
     }
     let main = entries(&world.history);
     Copy {
@@ -172,7 +161,7 @@ pub fn copy(world: &World, regions: &Regions, rules: &AllRules) -> Copy {
             worktrees,
             regions: regions.clone(),
             rules: rules.clone(),
-            scratches: world.scratches.keys().cloned().collect(),
+            scratches: Vec::new(),
             time: world.time,
         },
     }
@@ -254,11 +243,21 @@ impl Saves {
                 worktree.original = read_patch(&original, &registries)?;
             }
             worktree.history = self.history(saved.history, &registries)?;
+            worktree.scratch_of = saved.scratch_of;
             worktree.merged_at = saved.merged_at;
             worktree.undone_merge = saved.undone_merge;
             worktrees.insert(name, worktree);
         }
-        let mut scratches = BTreeMap::new();
+        let mut world = World {
+            name: self.world.clone(),
+            main: Tracked::new(main),
+            history: self.history(state.main, &registries)?,
+            worktrees,
+            removed: Vec::new(),
+            time: state.time,
+            last_checkpoint: state.last_checkpoint,
+            registries: registries.clone(),
+        };
         for branch in state.scratches {
             let part = |part: &str| {
                 read_patch(
@@ -272,19 +271,10 @@ impl Saves {
                 base: part("base")?,
             };
             let left = part("left")?;
-            scratches.insert(branch, Scratch { before, left });
+            world
+                .migrate_scratch(&branch, before, left)
+                .map_err(|e| e.message)?;
         }
-        let world = World {
-            name: self.world.clone(),
-            main: Tracked::new(main),
-            history: self.history(state.main, &registries)?,
-            worktrees,
-            removed: Vec::new(),
-            scratches,
-            time: state.time,
-            last_checkpoint: state.last_checkpoint,
-            registries,
-        };
         Ok((world, state.regions, state.rules))
     }
 

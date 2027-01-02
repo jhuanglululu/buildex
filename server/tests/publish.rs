@@ -333,3 +333,38 @@ fn a_worktree_has_its_own_region_of_a_name() {
     ask(&mut site, "worktree_remove", json!({"name": "other"}));
     assert_eq!(listed(&mut site), main);
 }
+
+#[test]
+fn the_agent_can_find_and_capture_a_scratch_without_seeing_its_marks_on_main() {
+    let folder = Folder::new();
+    let (registries, _) = RegistriesBuilder::vanilla().build();
+    let saves = Saves::open(&folder.0, WORLD).unwrap();
+    let (world, regions, _) = saves.load(registries).unwrap();
+    let mut site = Site {
+        world,
+        regions,
+        annotations: Annotations::default(),
+    };
+    let name = site.world.open_scratch("main").unwrap();
+    let mut marks = simc::world::Patch::new();
+    marks.set(BlockPos::new(0, 16, 0), Block::from(BlockState::GOLD_BLOCK));
+    site.world.change(&name, marks).unwrap();
+    let list = ask(&mut site, "worktree_list", json!({})).result;
+    let scratch = &list["items"][0];
+    assert_eq!(scratch["scratch_of"], "main");
+    let mut capture = |branch: &str| {
+        ask(
+            &mut site,
+            "capture",
+            json!({
+                "branch": branch, "box": [0,16,0,0,16,0], "have": []
+            }),
+        )
+        .result
+    };
+    let marks = capture(scratch["name"].as_str().unwrap());
+    let source = capture("main");
+    assert!(marks["states"].get("minecraft:gold_block").is_some());
+    assert!(source["states"].get("minecraft:gold_block").is_none());
+    assert_ne!(marks["sections"], source["sections"]);
+}

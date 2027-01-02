@@ -12,8 +12,8 @@ use crate::axiom::Drawn;
 use crate::block::Block;
 use crate::error::Error;
 use crate::turn::Turn;
-use crate::undo::{Edits, Repeats};
-use crate::world::{Way, World};
+use crate::undo::{AxiomHistory, Change, Edits};
+use crate::world::World;
 
 /// The most blocks one command writes or copies.
 const MOST: u64 = 2_000_000;
@@ -52,7 +52,7 @@ pub enum Command {
     Flip(Option<Direction>),
     Undo(i32),
     /// Writes the edit with Axiom that was held back.
-    ApplyHeld,
+    ApplyHeld(String),
     Redo(i32),
     /// Whether the clipboard is shown where a paste would put it.
     TogglePreview,
@@ -73,7 +73,7 @@ impl Command {
             Command::Rotate(_) => "//rotate",
             Command::Flip(_) => "//flip",
             Command::Undo(_) => "//undo",
-            Command::ApplyHeld => "/axiom apply",
+            Command::ApplyHeld(_) => "/axiom apply",
             Command::Redo(_) => "//redo",
             Command::TogglePreview => "//preview",
         }
@@ -140,19 +140,13 @@ impl Selection {
     }
 }
 
-/// An edit with Axiom that wasn't written, as it looks like its undo of something else.
-struct Held {
-    branch: String,
-    operation: Uuid,
-    patches: Vec<Patch<Block>>,
-}
-
 /// What became of a part of an edit with Axiom.
 pub enum Drew {
     /// Whether it changed anything.
     Written(bool),
-    /// It wasn't written. With its first part, a line that says why.
-    Held(Option<String>),
+    /// Wait for more sections or offer a one-use confirmation in chat.
+    Held(Option<(String, Uuid)>),
+    Refused(String),
 }
 
 /// What the commands of one player remember in one world. It stays while the player is away.
@@ -165,9 +159,7 @@ pub struct Session {
     clipboard: Option<Arc<Clipboard>>,
     previews: bool,
     edits: HashMap<String, Edits>,
-    /// The edits from before a scratch was opened, by its branch.
-    before_scratch: HashMap<String, Edits>,
-    held: Option<Held>,
+    axiom: AxiomHistory,
 }
 
 type Outcome = Result<String, String>;
@@ -373,7 +365,7 @@ impl Session {
                 "Flipped the clipboard",
             ),
             Command::Undo(count) => self.travel(count, place, true),
-            Command::ApplyHeld => self.write_held(place),
+            Command::ApplyHeld(token) => self.axiom.confirm(place.world, place.branch, &token),
             Command::Redo(count) => self.travel(count, place, false),
             Command::TogglePreview => {
                 self.previews = !self.previews;
@@ -409,8 +401,8 @@ impl Session {
     }
 
     fn write(&mut self, patch: Patch<Block>, Place { world, branch }: Place) -> Outcome {
-        let (way, outside) = world.change(branch, patch).map_err(told)?;
-        let count = way.shown.blocks().count();
+        let (change, outside) = Change::write(world, branch, patch).map_err(told)?;
+        let count = change.count();
         let outside = if outside {
             "; the rest is outside the world"
         } else {
@@ -420,81 +412,18 @@ impl Session {
             return Err(format!("Nothing changed{outside}"));
         }
         let edits = self.edits.entry(branch.to_owned()).or_default();
-        edits.add(way, None);
+        edits.add(change);
         Ok(format!("Changed {}{outside}", blocks(count)))
     }
 
-    /// Writes a part of an edit with Axiom, which is undone as a whole. Axiom's own undo of the last edit
-    /// is an undo here too.
+    /// Axiom keeps a single client history across worktree switches.
     pub fn draw(
         &mut self,
         patch: Patch<Block>,
         drawn: &Drawn,
         Place { world, branch }: Place,
     ) -> Result<Drew, String> {
-        if let Some(held) = &mut self.held
-            && held.operation == drawn.operation
-            && held.branch == branch
-        {
-            held.patches.push(patch);
-            return Ok(Drew::Held(None));
-        }
-        let view = world.view(branch).map_err(told)?;
-        let recognized = |(on, edits): (&String, &Edits)| {
-            let of = world.view(on).ok()?;
-            Some((on.clone(), edits.recognize(drawn, &of)?))
-        };
-        let here = self.edits.get_key_value(branch).and_then(recognized);
-        let found = here.or_else(|| {
-            let others = self.edits.iter().filter(|(on, _)| *on != branch);
-            // Who undid an edit there may well make it again here.
-            let mut undone = (others.filter_map(recognized)).filter(|(_, is)| *is != Repeats::Redo);
-            undone.next()
-        });
-        if let Some((on, repeats @ (Repeats::Undo | Repeats::Redo))) = &found
-            && on == branch
-        {
-            let edits = self.edits.entry(branch.to_owned()).or_default();
-            let undoes = *repeats == Repeats::Undo;
-            let changed = edits.follow(drawn, world, branch, undoes).map_err(told)?;
-            return Ok(Drew::Written(changed));
-        }
-        let mut reader = SectionReader::new(&view);
-        let changes = |patch: &Patch<Block>| {
-            let mut blocks = patch.blocks();
-            blocks.any(|(at, block)| reader.peek(at).is_some_and(|there| there != block))
-        };
-        if let Some((on, _)) = found
-            && Some(&patch).is_some_and(changes)
-        {
-            self.held = Some(Held {
-                branch: branch.to_owned(),
-                operation: drawn.operation,
-                patches: vec![patch],
-            });
-            return Ok(Drew::Held(Some(if on == branch {
-                "Axiom's undo is of an edit that //undo took back already. Nothing was written"
-                    .to_owned()
-            } else {
-                format!("Axiom's undo is of an edit in {on}. Nothing was written here")
-            })));
-        }
-        self.held = None;
-        let (way, _) = world.change(branch, patch).map_err(told)?;
-        let changed = way.shown.blocks().next().is_some();
-        if changed {
-            let edits = self.edits.entry(branch.to_owned()).or_default();
-            edits.add(way, Some(drawn.operation));
-        }
-        Ok(Drew::Written(changed))
-    }
-
-    /// Writes the edit with Axiom that was held back.
-    fn write_held(&mut self, place: Place) -> Outcome {
-        let held = self.held.take_if(|held| held.branch == place.branch);
-        let held = held.ok_or("No edit with Axiom was held back here")?;
-        let patches = held.patches.into_iter();
-        self.write(patches.fold(Patch::new(), Patch::then), place)
+        self.axiom.draw(world, branch, drawn, patch).map_err(told)
     }
 
     /// Takes edits back, or makes them again.
@@ -516,39 +445,29 @@ impl Session {
         }
     }
 
-    /// Remembers what can be undone now, for when the scratch that opens on the branch is closed.
-    pub fn open_scratch(&mut self, branch: &str) {
-        let edits = self.edits.get(branch).cloned().unwrap_or_default();
-        self.before_scratch.insert(branch.to_owned(), edits);
-    }
-
-    /// Forgets the edits made since the scratch on the branch was opened: they are taken back. The
-    /// player who closed it can undo that, by `way`.
-    pub fn close_scratch(&mut self, branch: &str, way: Option<Way>) {
-        let mut edits = self.before_scratch.remove(branch).unwrap_or_default();
-        if let Some(way) = way {
-            edits.add(way, None);
+    /// Apply the scratch as one command on its source. Its own history stays on the scratch.
+    pub fn apply_scratch(&mut self, world: &mut World, name: &str) -> crate::error::Result<usize> {
+        let (parent, patch) = world.scratch_patch(name)?;
+        let (change, _) = Change::write(world, &parent, patch)?;
+        let count = change.count();
+        if count > 0 {
+            self.edits.entry(parent).or_default().add(change);
         }
-        self.edits.insert(branch.to_owned(), edits);
-    }
-
-    /// Keeps the edits made since the scratch on the branch was opened, which can be undone still.
-    pub fn apply_scratch(&mut self, branch: &str) {
-        self.before_scratch.remove(branch);
+        world.remove_worktree(name, true)?;
+        Ok(count)
     }
 
     /// Forgets the edits of a worktree that is gone.
     pub fn branch_removed(&mut self, branch: &str) {
+        self.axiom.removed(branch);
         self.edits.remove(branch);
-        self.before_scratch.remove(branch);
     }
 
-    /// The patches this holds, but for those that only an open scratch still needs.
+    /// All patches held by this player.
     pub fn patches(&self) -> impl Iterator<Item = &Patch<Block>> {
         let patches = self.edits.values().flat_map(Edits::patches);
-        let held = self.held.iter().flat_map(|held| &held.patches);
         patches
-            .chain(held)
+            .chain(self.axiom.patches())
             .chain(self.clipboard.iter().map(|clipboard| &clipboard.blocks))
     }
 }

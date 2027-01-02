@@ -5,9 +5,6 @@
 //! nothing itself. What `main` held under each of those cells when the worktree first wrote it, or
 //! what the last merge left there, is a patch, the base, and the cells where `main` moved on since
 //! are the changes that patch would make.
-//!
-//! Players change a branch without a checkpoint. While a scratch is open on it, what they wrote over
-//! is kept, to take all of it back at once.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -49,8 +46,6 @@ pub struct World {
     pub worktrees: BTreeMap<String, Worktree>,
     /// Worktrees that are gone, until the game loop took their viewers back to `main`.
     pub removed: Vec<(String, Worktree)>,
-    /// The scratches that are open, by branch.
-    pub scratches: BTreeMap<String, Scratch>,
     /// The time of day that every player in it sees, in ticks. It stands still.
     pub time: i64,
     /// The number of the last checkpoint made. They are shared by all branches.
@@ -58,6 +53,8 @@ pub struct World {
 }
 
 pub struct Worktree {
+    /// Temporary worktrees apply to this branch. Their base holds the source blocks.
+    pub scratch_of: Option<String>,
     /// The worktree's own cells, and holes.
     pub layer: Tracked<SparseStore<Block>>,
     /// What `main` held at each of those cells when the worktree took it, or after the last merge.
@@ -80,15 +77,6 @@ pub struct Way {
     /// In a worktree: its own cells before, holes too, and their bases.
     pub layer: Patch<Block>,
     pub base: Patch<Block>,
-}
-
-/// What players did to a branch since the scratch was opened.
-#[derive(Clone, Debug, Default)]
-pub struct Scratch {
-    /// What was there before.
-    pub before: Way,
-    /// What they left. Where something else is now, somebody else wrote it, and it stays.
-    pub left: Patch<Block>,
 }
 
 /// An edit to make, already checked for everything that needs no world.
@@ -126,6 +114,7 @@ pub struct Restored {
 impl Worktree {
     pub fn new(height: WorldHeight) -> Worktree {
         Worktree {
+            scratch_of: None,
             layer: Tracked::new(SparseStore::new(height)),
             base: Patch::new(),
             original: Patch::new(),
@@ -314,7 +303,6 @@ impl World {
             history: History::default(),
             worktrees: BTreeMap::new(),
             removed: Vec::new(),
-            scratches: BTreeMap::new(),
             time: NOON,
             last_checkpoint: 0,
         }
@@ -690,7 +678,7 @@ impl World {
                 restored.overridden.push((pos, now));
             }
         }
-        let back = self.go(branch, &to)?;
+        let back = self.go_back(branch, &to)?;
         restored.cells = std::mem::take(&mut restored.cells).then(to.shown);
         Ok(Went { back, overridden })
     }
@@ -717,18 +705,11 @@ impl World {
             };
             (way, outside)
         };
-        self.note_scratch(branch, &way)?;
         Ok((way, outside))
     }
 
     /// Takes a player's edit back, and returns the way to it again.
     pub fn go_back(&mut self, branch: &str, way: &Way) -> Result<Way> {
-        let back = self.go(branch, way)?;
-        self.note_scratch(branch, &back)?;
-        Ok(back)
-    }
-
-    fn go(&mut self, branch: &str, way: &Way) -> Result<Way> {
         if branch == MAIN {
             let shown = self.main.apply_with_undo(way.shown.clone()).undo;
             return Ok(Way {
@@ -750,62 +731,6 @@ impl World {
             layer: found.layer.undo,
             base: found.base.undo,
         })
-    }
-
-    /// Remembers what a player's edit wrote over, if a scratch is open on the branch.
-    fn note_scratch(&mut self, branch: &str, way: &Way) -> Result<()> {
-        let Some(mut scratch) = self.scratches.remove(branch) else {
-            return Ok(());
-        };
-        let Scratch { before, left } = &mut scratch;
-        // Where a player changes what a player left, the earlier block is known already.
-        let is_known = |left: &Patch<Block>, pos| {
-            (left.get(pos)).is_some_and(|left| way.shown.get(pos) == Some(left))
-        };
-        for (known, own) in [
-            (&mut before.layer, &way.layer),
-            (&mut before.base, &way.base),
-        ] {
-            for (pos, cell) in cells(own) {
-                match cell {
-                    _ if is_known(left, pos) => {}
-                    Some(block) => known.set(pos, block.clone()),
-                    None => known.unset(pos),
-                }
-            }
-        }
-        let view = self.view(branch)?;
-        let mut reader = SectionReader::new(&view);
-        for (pos, block) in way.shown.blocks() {
-            if !is_known(left, pos) {
-                before.shown.set(pos, block.clone());
-            }
-            left.set(pos, reader.peek(pos).cloned().unwrap_or(Block::AIR));
-        }
-        self.scratches.insert(branch.to_owned(), scratch);
-        Ok(())
-    }
-
-    /// Closes the scratch of a branch: takes back what players changed since it was opened, but for
-    /// blocks that somebody else wrote over. Returns the way back to before and how many blocks
-    /// changed, or `None` if no scratch was open.
-    pub fn close_scratch(&mut self, branch: &str) -> Result<Option<(Way, usize)>> {
-        let Some(Scratch { mut before, left }) = self.scratches.remove(branch) else {
-            return Ok(None);
-        };
-        let view = self.view(branch)?;
-        let mut reader = SectionReader::new(&view);
-        let mut count = 0;
-        for (pos, left) in left.blocks() {
-            if reader.peek(pos).unwrap_or(&Block::AIR) != left {
-                before.shown.revert(pos);
-                before.layer.revert(pos);
-                before.base.revert(pos);
-            } else {
-                count += usize::from(before.shown.get(pos).is_some_and(|before| *before != *left));
-            }
-        }
-        Ok(Some((self.go(branch, &before)?, count)))
     }
 
     fn history_mut(&mut self, branch: &str) -> Result<&mut History> {
@@ -885,6 +810,7 @@ impl World {
         within: Option<BlockBounds>,
         request_id: String,
     ) -> Result<(usize, Option<Checkpoint>)> {
+        self.require_regular(name)?;
         let mut conflicts = self.conflicts(name, to)?;
         conflicts.retain(|conflict| within.is_none_or(|bounds| bounds.contains(conflict.pos)));
         if conflicts.is_empty() {
@@ -912,6 +838,7 @@ impl World {
 
     /// Takes what `main` holds now as the base of every cell in conflict with it.
     pub fn sync(&mut self, name: &str) -> Result<usize> {
+        self.require_regular(name)?;
         let conflicts = self.conflicts(name, MAIN)?;
         let worktree = self.worktree_mut(name)?;
         for conflict in &conflicts {
@@ -929,17 +856,7 @@ impl World {
         if let Some(made) = self.history.by_request(&request_id) {
             return Ok(Ok(made.clone()));
         }
-        let scratch = self.scratches.get(name);
-        if scratch.is_some_and(|scratch| !scratch.left.is_empty()) {
-            return Err(Error::new(
-                "scratch_open",
-                format!(
-                    "Worktree \"{name}\" has scratch blocks that a player put there to take back; \
-                     merge after somebody viewing it in the game ran //scratch, or //scratch apply \
-                     to keep them."
-                ),
-            ));
-        }
+        self.require_regular(name)?;
         let conflicts = self.conflicts(name, MAIN)?;
         if !conflicts.is_empty() {
             return Ok(Err(conflicts));
@@ -963,6 +880,115 @@ impl World {
         Ok(Ok(made))
     }
 
+    fn require_regular(&self, name: &str) -> Result<()> {
+        if let Some(parent) = &self.worktree(name)?.scratch_of {
+            return Err(Error::new(
+                "scratch_open",
+                format!(
+                    "Worktree {name} is a scratch. Use //scratch apply in it to apply changes to {parent}."
+                ),
+            ));
+        }
+        Ok(())
+    }
+
+    fn scratch_for(&self, parent: &str) -> Option<&str> {
+        self.worktrees
+            .iter()
+            .find(|(_, tree)| tree.scratch_of.as_deref() == Some(parent))
+            .map(|(name, _)| name.as_str())
+    }
+
+    /// Share one named scratch per source. Copy only the source's own cells.
+    /// Unowned cells continue to inherit from main, like a regular worktree.
+    pub fn open_scratch(&mut self, parent: &str) -> Result<String> {
+        if let Some(name) = self.scratch_for(parent) {
+            return Ok(name.to_owned());
+        }
+        let mut tree = Worktree::new(self.main.height());
+        if parent != MAIN {
+            self.require_regular(parent)?;
+            tree.base = self.worktree(parent)?.as_patch();
+            tree.fill(tree.base.clone());
+        }
+        tree.scratch_of = Some(parent.to_owned());
+        let stem = if parent == MAIN {
+            "scratch".to_owned()
+        } else {
+            format!("scratch-{parent}")
+        };
+        let name = (1..)
+            .map(|n| {
+                let suffix = if n == 1 {
+                    String::new()
+                } else {
+                    format!("-{n}")
+                };
+                format!("{}{}", &stem[..stem.len().min(32 - suffix.len())], suffix)
+            })
+            .find(|name| {
+                !self.worktrees.contains_key(name)
+                    && !self.removed.iter().any(|(gone, _)| gone == name)
+            })
+            .unwrap();
+        self.worktrees.insert(name.clone(), tree);
+        Ok(name)
+    }
+
+    /// Compare the entire delta before writing anything, including edits by another player.
+    pub fn scratch_patch(&self, name: &str) -> Result<(String, Patch<Block>)> {
+        let tree = self.worktree(name)?;
+        let parent = tree
+            .scratch_of
+            .as_ref()
+            .ok_or_else(|| Error::new("not_scratch", "View a scratch first"))?;
+        let view = self.view(parent)?;
+        let mut reader = SectionReader::new(&view);
+        let mut patch = Patch::new();
+        for (pos, block) in tree.as_patch().blocks() {
+            let base = tree.base.get(pos);
+            if base.as_deref() == Some(block) || reader.peek(pos) == Some(block) {
+                continue;
+            }
+            if reader.peek(pos) != base.as_deref() {
+                return Err(Error::new(
+                    "scratch_conflict",
+                    format!(
+                        "{parent} changed at {}. Nothing applied. {name} is still open.",
+                        position(pos)
+                    ),
+                ));
+            }
+            patch.set(pos, block.clone());
+        }
+        Ok((parent.clone(), patch))
+    }
+
+    /// Move marks from older saves into a named worktree. Keep subsequent script edits.
+    pub(crate) fn migrate_scratch(
+        &mut self,
+        branch: &str,
+        mut before: Way,
+        left: Patch<Block>,
+    ) -> Result<()> {
+        let view = self.view(branch)?;
+        let mut reader = SectionReader::new(&view);
+        let mut marks = Patch::new();
+        for (pos, block) in left.blocks() {
+            if reader.peek(pos) == Some(block) {
+                marks.set(pos, block.clone());
+            } else {
+                before.shown.revert(pos);
+                before.layer.revert(pos);
+                before.base.revert(pos);
+            }
+        }
+        self.go_back(branch, &before)?;
+        let name = self.open_scratch(branch)?;
+        self.change(&name, marks)?;
+        Ok(())
+    }
+
     pub fn create_worktree(&mut self, name: &str) -> Result<()> {
         check_worktree_name(name)?;
         if self.worktrees.contains_key(name) {
@@ -981,6 +1007,12 @@ impl World {
 
     pub fn remove_worktree(&mut self, name: &str, force: bool) -> Result<()> {
         let worktree = self.worktree(name)?;
+        if let Some(scratch) = self.scratch_for(name) {
+            return Err(Error::new(
+                "scratch_open",
+                format!("Close {scratch} before removing {name}."),
+            ));
+        }
         let size = worktree.size();
         if !force && size > 0 && worktree.merged_at.is_none() {
             return Err(Error::new(
@@ -993,7 +1025,6 @@ impl World {
             ));
         }
         self.removed.extend(self.worktrees.remove_entry(name));
-        self.scratches.remove(name);
         Ok(())
     }
 }

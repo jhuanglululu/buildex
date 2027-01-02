@@ -1,10 +1,7 @@
-//! What a player can undo and redo on a branch.
-//!
-//! Axiom has an undo of its own. It keeps blocks and not what they belong to, and sends its undo as an
-//! edit like any other, so [`Edits::recognize`] compares what comes with the last edits.
+//! The player's command history is local to a branch. Axiom has one client-side history
+//! across branches and sends its reversals as ordinary block writes.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
 
 use simc::data::{BlockState, SectionPos};
 use simc::world::{
@@ -15,197 +12,337 @@ use uuid::Uuid;
 
 use crate::axiom::{Drawn, KEEP};
 use crate::block::Block;
+use crate::edit::Drew;
 use crate::error::Result;
 use crate::world::{Way, World, Worlds};
 
-/// How many edits can be undone.
 const KEPT: usize = 50;
 
-/// What one undo takes back, or one redo makes again.
-#[derive(Clone, Default)]
-pub struct Step {
-    /// The operation of Axiom that made it.
-    operation: Option<Uuid>,
-    /// The operation of Axiom that took it back or made it again, which may go on.
-    moved_by: Option<Uuid>,
-    /// The ways back from its parts, in the order they were made.
-    ways: Vec<Arc<Way>>,
-    /// The ways that took it back, if Axiom made it: its own undo may still send them.
-    taken: Vec<Arc<Way>>,
+/// Keep the actual result of a write. An intervening edit from another tool
+/// must not become the command's redo.
+pub struct Change {
+    before: Way,
+    after: Patch<Block>,
 }
 
-/// What a player can undo and redo on one branch, the last at the end.
-#[derive(Clone, Default)]
+impl Change {
+    pub fn write(world: &mut World, branch: &str, patch: Patch<Block>) -> Result<(Self, bool)> {
+        let (before, outside) = world.change(branch, patch)?;
+        let view = world.view(branch)?;
+        let mut reader = SectionReader::new(&view);
+        let mut after = Patch::new();
+        for (pos, _) in before.shown.blocks() {
+            after.set(pos, reader.peek(pos).cloned().unwrap_or(Block::AIR));
+        }
+        Ok((Self { before, after }, outside))
+    }
+
+    fn patches(&self) -> [&Patch<Block>; 4] {
+        [
+            &self.before.shown,
+            &self.before.layer,
+            &self.before.base,
+            &self.after,
+        ]
+    }
+
+    pub fn count(&self) -> usize {
+        self.before.shown.blocks().count()
+    }
+
+    fn apply(&self, world: &mut World, branch: &str, undo: bool) -> Result<Way> {
+        if undo {
+            world.go_back(branch, &self.before)
+        } else {
+            Ok(world.change(branch, self.after.clone())?.0)
+        }
+    }
+}
+
+#[derive(Default)]
 pub struct Edits {
-    undo: Vec<Step>,
-    redo: Vec<Step>,
-}
-
-/// What an edit with Axiom repeats.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Repeats {
-    Undo,
-    Redo,
-    /// The undo of an edit that `//undo` took back before.
-    Undone,
+    undo: Vec<Change>,
+    redo: Vec<Change>,
 }
 
 impl Edits {
-    /// Adds an edit, or a part of the last one if both are of one operation.
-    pub fn add(&mut self, way: Way, operation: Option<Uuid>) {
+    pub fn add(&mut self, change: Change) {
         self.redo.clear();
-        let way = Arc::new(way);
-        if let Some(last) = self.undo.last_mut()
-            && operation.is_some()
-            && last.operation == operation
-        {
-            last.ways.push(way);
-            return;
-        }
-        self.undo.push(Step {
-            operation,
-            ways: vec![way],
-            ..Step::default()
-        });
+        self.undo.push(change);
         if self.undo.len() > KEPT {
             self.undo.remove(0);
         }
     }
 
-    /// Takes the last edit back, or makes it again. Returns how many blocks changed, or `None` when
-    /// there is no edit.
     pub fn travel(
         &mut self,
         world: &mut World,
         branch: &str,
         undoes: bool,
     ) -> Result<Option<usize>> {
-        let (from, to) = self.sides(undoes);
-        let Some(step) = from.pop() else {
-            return Ok(None);
-        };
-        let (step, changed) = step.go(world, branch, undoes)?;
-        to.push(step);
-        Ok(Some(changed))
-    }
-
-    fn sides(&mut self, undoes: bool) -> (&mut Vec<Step>, &mut Vec<Step>) {
-        if undoes {
+        let (from, to) = if undoes {
             (&mut self.undo, &mut self.redo)
         } else {
             (&mut self.redo, &mut self.undo)
-        }
-    }
-
-    /// Whether Axiom's edit writes what its own undo of an edit here would, or its redo. `view` is what
-    /// this branch shows.
-    pub fn recognize(&self, drawn: &Drawn, view: &Worlds) -> Option<Repeats> {
-        let of_axiom = |step: &&Step| step.operation.is_some();
-        let undo = self.undo.iter().rfind(of_axiom);
-        // An operation can go over its own blocks again.
-        let undo = undo.filter(|step| step.operation != Some(drawn.operation));
-        let redo = self.redo.iter().rfind(of_axiom);
-        let candidates = [
-            (Repeats::Undo, undo.map(|step| &step.ways)),
-            (Repeats::Redo, redo.map(|step| &step.ways)),
-            (Repeats::Undone, redo.map(|step| &step.taken)),
-        ];
-        let found = candidates.into_iter().find(|(_, ways)| {
-            let ways = ways.map(Vec::as_slice).unwrap_or_default();
-            writes_as(ways, drawn, view)
-        });
-        found.map(|(repeats, _)| repeats)
-    }
-
-    /// Takes the last edit of Axiom back, or makes it again, in the sections that `drawn` names. Another
-    /// part of the same operation of Axiom goes on with it. Returns whether blocks changed.
-    pub fn follow(
-        &mut self,
-        drawn: &Drawn,
-        world: &mut World,
-        branch: &str,
-        undoes: bool,
-    ) -> Result<bool> {
-        let (from, to) = self.sides(undoes);
-        let Some(index) = from.iter().rposition(|step| step.operation.is_some()) else {
-            return Ok(false);
         };
-        let at = drawn.sections.iter().map(|section| section.at).collect();
-        let part = from[index].split_off(&at);
-        if from[index].ways.is_empty() {
-            from.remove(index);
-        }
-        let (mut part, changed) = part.go(world, branch, undoes)?;
-        part.moved_by = Some(drawn.operation);
-        match to.last_mut() {
-            Some(last) if last.moved_by == part.moved_by && last.operation == part.operation => {
-                last.ways.extend(part.ways);
-                last.taken.extend(part.taken);
-            }
-            _ => to.push(part),
-        }
-        Ok(changed > 0)
+        let Some(step) = from.last() else {
+            return Ok(None);
+        };
+        let back = step.apply(world, branch, undoes)?;
+        to.push(from.pop().unwrap());
+        Ok(Some(back.shown.blocks().count()))
     }
 
     pub fn patches(&self) -> impl Iterator<Item = &Patch<Block>> {
-        let steps = self.undo.iter().chain(&self.redo);
-        let ways = steps.flat_map(|step| step.ways.iter().chain(&step.taken));
-        ways.flat_map(|way| [&way.shown, &way.layer, &way.base])
+        self.undo.iter().chain(&self.redo).flat_map(Change::patches)
     }
 }
 
+struct Step {
+    operation: Uuid,
+    branch: String,
+    change: Change,
+    removed: bool,
+    // The client moves its cursor even if the player never confirms a reversal.
+    applied: bool,
+}
+
 impl Step {
-    /// Goes its ways back, the last first. Returns the step that leads here again, and how many blocks
-    /// changed.
-    fn go(self, world: &mut World, branch: &str, undoes: bool) -> Result<(Step, usize)> {
-        let (mut ways, mut changed) = (Vec::with_capacity(self.ways.len()), 0);
-        for way in self.ways.iter().rev() {
-            let back = world.go_back(branch, way)?;
-            changed += back.shown.blocks().count();
-            ways.push(Arc::new(back));
+    fn target(&self, undo: bool) -> &Patch<Block> {
+        if undo {
+            &self.change.before.shown
+        } else {
+            &self.change.after
         }
-        let keeps = undoes && self.operation.is_some();
-        let step = Step {
-            operation: self.operation,
-            moved_by: None,
-            ways,
-            taken: if keeps { self.ways } else { Vec::new() },
-        };
-        Ok((step, changed))
     }
 
-    /// Takes out what is in these sections.
-    fn split_off(&mut self, at: &HashSet<SectionPos>) -> Step {
-        let (mut taken, mut left) = (Vec::new(), Vec::new());
-        for way in self.ways.drain(..) {
-            let is_in = |section: &SectionPos| at.contains(section);
-            let sections = || way.shown.sections().chain(way.layer.sections());
-            if sections().all(|section| is_in(&section)) {
-                taken.push(way);
-            } else if !sections().any(|section| is_in(&section)) {
-                left.push(way);
-            } else {
-                let part = |keeps: bool| {
-                    let part = |patch: &Patch<Block>| {
-                        let sections = patch.entries().filter(|(at, _)| is_in(at) == keeps);
-                        Patch::from_sections(sections.map(|(at, section)| (at, section.clone())))
-                    };
-                    Arc::new(Way {
-                        shown: part(&way.shown),
-                        layer: part(&way.layer),
-                        base: part(&way.base),
-                    })
-                };
-                taken.push(part(true));
-                left.push(part(false));
+    fn extend(&mut self, Change { before, after }: Change) {
+        // A brush can go over its own blocks. Keep the first before and the last after.
+        self.change.before.shown = before
+            .shown
+            .then(std::mem::take(&mut self.change.before.shown));
+        self.change.before.layer = before
+            .layer
+            .then(std::mem::take(&mut self.change.before.layer));
+        self.change.before.base = before
+            .base
+            .then(std::mem::take(&mut self.change.before.base));
+        self.change.after = std::mem::take(&mut self.change.after).then(after);
+    }
+
+    fn apply(&mut self, world: &mut World, undo: bool) -> Result<bool> {
+        let changed = self.change.apply(world, &self.branch, undo)?;
+        self.applied = !undo;
+        Ok(!changed.shown.is_empty())
+    }
+}
+
+/// A reversal may arrive in several buffers with one new UUID. Wait until every section
+/// has been matched before offering a button or changing any blocks.
+struct Reversal {
+    operation: Uuid,
+    undo: bool,
+    viewing: String,
+    remaining: HashSet<SectionPos>,
+    token: Option<Uuid>,
+}
+
+#[derive(Default)]
+pub struct AxiomHistory {
+    undo: Vec<Step>,
+    redo: Vec<Step>,
+    reversal: Option<Reversal>,
+}
+
+impl AxiomHistory {
+    fn top(&self, undo: bool) -> Option<&Step> {
+        if undo {
+            self.undo.last()
+        } else {
+            self.redo.last()
+        }
+    }
+
+    fn write(
+        &mut self,
+        world: &mut World,
+        branch: &str,
+        operation: Uuid,
+        patch: Patch<Block>,
+    ) -> Result<Drew> {
+        if let Some(step) = self.undo.last()
+            && step.operation == operation
+            && (step.removed || step.branch != branch)
+        {
+            return Ok(Drew::Refused(format!(
+                "Axiom edit started on {}. Remaining blocks skipped",
+                step.branch
+            )));
+        }
+        let (change, _) = Change::write(world, branch, patch)?;
+        if change.before.shown.is_empty() {
+            return Ok(Drew::Written(false));
+        }
+        self.redo.clear();
+        if let Some(last) = self.undo.last_mut()
+            && last.operation == operation
+            && last.branch == branch
+            && !last.removed
+        {
+            last.extend(change);
+        } else {
+            self.undo.push(Step {
+                operation,
+                branch: branch.to_owned(),
+                change,
+                removed: false,
+                applied: true,
+            });
+            if self.undo.len() > KEPT {
+                self.undo.remove(0);
             }
         }
-        self.ways = left;
-        Step {
-            operation: self.operation,
-            ways: taken,
-            ..Step::default()
+        Ok(Drew::Written(true))
+    }
+
+    pub fn draw(
+        &mut self,
+        world: &mut World,
+        branch: &str,
+        drawn: &Drawn,
+        patch: Patch<Block>,
+    ) -> Result<Drew> {
+        let operation = drawn.operation;
+        let view = world.view(branch)?;
+        let matches = |step: &Step, undo| {
+            let target = step.target(undo);
+            writes_as(target, drawn, &view)
+                || (step.branch != branch
+                    && world
+                        .view(&step.branch)
+                        .is_ok_and(|origin| writes_as(target, drawn, &origin)))
+        };
+        let ongoing = self.reversal.take().filter(|r| r.operation == operation);
+        let mut reversal = if let Some(r) = ongoing {
+            if r.remaining.is_empty()
+                || r.viewing != branch
+                || !self.top(r.undo).is_some_and(|step| matches(step, r.undo))
+            {
+                self.reversal = Some(r);
+                return Ok(Drew::Held(None));
+            }
+            r
+        } else {
+            // When both are plausible, never silently prefer the local write.
+            let candidate = [true, false]
+                .into_iter()
+                .filter_map(|undo| {
+                    let step = self.top(undo)?;
+                    (step.operation != operation && matches(step, undo)).then_some((undo, step))
+                })
+                .min_by_key(|(_, step)| step.branch == branch && !step.removed);
+            let Some((undo, step)) = candidate else {
+                return self.write(world, branch, operation, patch);
+            };
+            Reversal {
+                operation,
+                undo,
+                viewing: branch.to_owned(),
+                remaining: step.target(undo).sections().collect(),
+                token: None,
+            }
+        };
+        let undo = reversal.undo;
+        for section in &drawn.sections {
+            reversal.remaining.remove(&section.at);
         }
+        if !reversal.remaining.is_empty() {
+            self.reversal = Some(reversal);
+            return Ok(Drew::Held(None));
+        }
+
+        let (from, to) = if undo {
+            (&mut self.undo, &mut self.redo)
+        } else {
+            (&mut self.redo, &mut self.undo)
+        };
+        let mut step = from.pop().unwrap();
+        let action = if undo { "undo" } else { "redo" };
+        let on = &step.branch;
+        let outcome = if step.removed {
+            Drew::Refused(format!("Axiom {action} skipped. Worktree {on} was removed"))
+        } else if step.applied != undo {
+            Drew::Refused(format!(
+                "Axiom {action} skipped on {on}. This step is already in that state"
+            ))
+        } else if on == branch {
+            Drew::Written(step.apply(world, undo)?)
+        } else if world.view(on).is_err() {
+            Drew::Refused(format!("Axiom {action} skipped. Worktree {on} was removed"))
+        } else {
+            let token = Uuid::new_v4();
+            reversal.token = Some(token);
+            Drew::Held(Some((format!("Apply Axiom {action} on {on}?"), token)))
+        };
+        to.push(step);
+        self.reversal = Some(reversal);
+        Ok(outcome)
+    }
+
+    pub fn confirm(
+        &mut self,
+        world: &mut World,
+        branch: &str,
+        token: &str,
+    ) -> std::result::Result<String, String> {
+        let pending = self
+            .reversal
+            .as_mut()
+            .filter(|r| r.viewing == branch && r.token.is_some_and(|id| id.to_string() == token))
+            .ok_or("This Axiom confirmation is no longer available here")?;
+        pending.token = None;
+        let undo = pending.undo;
+        let steps = if undo { &mut self.redo } else { &mut self.undo };
+        let step = steps.last_mut().unwrap();
+        if step.removed {
+            return Err("The worktree was removed".into());
+        }
+        let view = world.view(&step.branch).map_err(|error| error.message)?;
+        let mut reader = SectionReader::new(&view);
+        if step
+            .target(!undo)
+            .blocks()
+            .any(|(at, expected)| reader.peek(at) != Some(expected))
+        {
+            return Err(format!(
+                "Blocks on {} changed. Nothing was written",
+                step.branch
+            ));
+        }
+        step.apply(world, undo).map_err(|error| error.message)?;
+        let action = if undo { "Undid" } else { "Redid" };
+        Ok(format!("{action} Axiom edit on {}", step.branch))
+    }
+
+    pub fn removed(&mut self, branch: &str) {
+        for step in self
+            .undo
+            .iter_mut()
+            .chain(&mut self.redo)
+            .filter(|s| s.branch == branch)
+        {
+            step.removed = true;
+        }
+        if self.reversal.as_ref().is_some_and(|r| r.viewing == branch) {
+            self.reversal = None;
+        }
+    }
+
+    pub fn patches(&self) -> impl Iterator<Item = &Patch<Block>> {
+        self.undo
+            .iter()
+            .chain(&self.redo)
+            .flat_map(|step| step.change.patches())
     }
 }
 
@@ -224,29 +361,24 @@ fn written(section: &PatchSection<Block>, index: usize) -> Option<BlockState> {
     }
 }
 
-/// Whether an edit writes what these ways lead back to, in the sections it has. What it writes beside
-/// that must be there already: a client may send whole sections, or only what changes.
-fn writes_as(ways: &[Arc<Way>], drawn: &Drawn, view: &Worlds) -> bool {
-    let at: HashSet<SectionPos> = drawn.sections.iter().map(|section| section.at).collect();
-    let mut led: HashMap<SectionPos, Vec<Option<BlockState>>> = HashMap::new();
-    // The first way leads to what was there before all of them.
-    for way in ways.iter().rev() {
-        for (pos, section) in way.shown.entries().filter(|(pos, _)| at.contains(pos)) {
-            let states = led
-                .entry(pos)
-                .or_insert_with(|| vec![None; BlockLayout::ENTRIES]);
-            for (index, state) in states.iter_mut().enumerate() {
-                *state = written(section, index).or(*state);
-            }
-        }
+/// Axiom can send whole sections. Allow unchanged padding and omitted cells already
+/// at the target, but require at least one explicit matching write.
+fn writes_as(target: &Patch<Block>, drawn: &Drawn, view: &Worlds) -> bool {
+    let at: HashSet<_> = drawn.sections.iter().map(|section| section.at).collect();
+    let sections: HashMap<_, _> = target
+        .entries()
+        .filter(|(pos, _)| at.contains(pos))
+        .collect();
+    if sections.is_empty() {
+        return false;
     }
     let mut reader = SectionReader::new(view);
     let mut writes = false;
     drawn.sections.iter().all(|section| {
-        let led = led.get(&section.at);
+        let target = sections.get(&section.at);
         (0..BlockLayout::ENTRIES).all(|index| {
             let drawn = *section.states.get(index);
-            let led = led.and_then(|states| states[index]);
+            let led = target.and_then(|section| written(section, index));
             if drawn != KEEP && led == Some(drawn) {
                 writes = true;
                 return true;
@@ -254,8 +386,9 @@ fn writes_as(ways: &[Arc<Way>], drawn: &Drawn, view: &Worlds) -> bool {
             if drawn == KEEP && led.is_none() {
                 return true;
             }
-            let there = reader.peek(section.at.block(index));
-            let there = there.map_or(BlockState::AIR, |block| block.state);
+            let there = reader
+                .peek(section.at.block(index))
+                .map_or(BlockState::AIR, |b| b.state);
             match led {
                 Some(led) => drawn == KEEP && led == there,
                 None => drawn == there,

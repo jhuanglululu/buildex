@@ -39,7 +39,7 @@ use crate::protocol::{
 use crate::regions::{Annotations, Draft, Region, Regions, Source, Target};
 use crate::saving::{AllRules, Saved, Writer};
 use crate::socket::Call;
-use crate::world::{MAIN, Scratch, WORLD, World, Worlds, check_world_name};
+use crate::world::{MAIN, WORLD, World, Worlds, check_world_name};
 
 const TICK: Duration = Duration::from_millis(50);
 /// How often what is drawn is brought to the regions there are and to where the players are.
@@ -573,7 +573,7 @@ impl Scene {
                 )
             })
             .collect();
-        self.leave_removed();
+        self.leave_removed(0);
         let (world, setting) = (&mut self.site.world, &mut shared.setting);
         let unsaved = &mut self.unsaved;
         let name = world.name.clone();
@@ -587,7 +587,10 @@ impl Scene {
             Ok(())
         });
         self.crowd.sessions = sessions;
+        let removed = self.site.world.removed.len();
         let asked = self.run_commands(shared);
+        // A scratch can close in a command. Move its other viewers before sending changes.
+        self.leave_removed(removed);
         let mut sky = Sky::stopped(self.site.world.time);
         sky.game_time = ticks as i64;
         self.crowd
@@ -691,30 +694,45 @@ impl Scene {
         asked
     }
 
-    /// Takes the viewers of worktrees that are gone back to `main`.
-    fn leave_removed(&mut self) {
-        let removed = &self.site.world.removed;
-        for (name, _) in removed {
-            let sessions = self.crowd.sessions.values_mut();
-            sessions.for_each(|session| session.branch_removed(name));
-        }
+    /// Return scratch viewers to the source. Removing a regular worktree takes them to main.
+    fn leave_removed(&mut self, start: usize) {
+        let world = &self.site.world;
+        let removed = &world.removed[start..];
         if removed.is_empty() {
             return;
         }
-        let gone = |view: &mut View| removed.iter().any(|(name, _)| *name == view.worktree);
+        for (name, _) in removed {
+            for session in self.crowd.sessions.values_mut() {
+                session.branch_removed(name);
+            }
+        }
+        let leave = |view: &mut Option<View>| {
+            let current = view.as_mut()?;
+            let (_, tree) = removed.iter().find(|(name, _)| name == &current.worktree)?;
+            if let Some(parent) = &tree.scratch_of {
+                if world.worktrees.contains_key(parent) {
+                    current.worktree.clone_from(parent);
+                } else {
+                    *view = None;
+                }
+                return Some(None);
+            }
+            view.take().map(|v| Some(v.from))
+        };
         for spot in self.crowd.spots.values_mut() {
-            if let Some(view) = spot.view.take_if(gone) {
-                (spot.position, spot.rotation) = view.from;
+            if let Some(Some(from)) = leave(&mut spot.view) {
+                (spot.position, spot.rotation) = from;
             }
         }
         self.crowd.each(|_, player| {
-            if let Some(View {
-                from: (position, rotation),
-                ..
-            }) = player.view.take_if(gone)
-            {
-                player.teleport(position, rotation)?;
-                player.say(chat::notice("Worktree removed; back on main"))?;
+            if let Some(from) = leave(&mut player.view) {
+                if let Some((position, rotation)) = from {
+                    player.teleport(position, rotation)?;
+                }
+                player.say(chat::notice(format!(
+                    "Worktree closed. Back on {}",
+                    player.branch()
+                )))?;
             }
             Ok(())
         });
@@ -906,18 +924,18 @@ fn named(request: &Request) -> (String, String) {
     }
 }
 
-/// Says that a scratch is open where the player is: what it builds there is taken back too.
 fn warn_of_scratch(player: &mut Player, world: &World) -> std::result::Result<(), ConnError> {
-    if world.scratches.contains_key(player.branch()) {
-        return player.say(chat::notice(scratch_line("A scratch is open here")));
+    if let Some(parent) = world
+        .worktrees
+        .get(player.branch())
+        .and_then(|tree| tree.scratch_of.as_ref())
+    {
+        player.say(chat::notice(format!(
+            "Temporary worktree {}. //scratch discards it, //scratch apply writes to {parent}",
+            player.branch()
+        )))?;
     }
     Ok(())
-}
-
-fn scratch_line(line: &str) -> Text {
-    Text::from(line.to_owned()).on_hover(text!(
-        "<gray>//scratch takes back every block that<newline>players changed here since it was opened;<newline>//scratch apply keeps them"
-    ))
 }
 
 /// What a command can change beside its player.
@@ -956,50 +974,59 @@ fn run_typed(
     Ok(None)
 }
 
-/// Opens a scratch on the player's branch, or closes the one that is open.
-fn scratch(player: &mut Player, id: Uuid, of: &mut Of) -> std::result::Result<(), ConnError> {
+/// Enter a shared scratch, or finish the one being viewed.
+fn scratch(
+    player: &mut Player,
+    id: Uuid,
+    of: &mut Of,
+    apply: bool,
+) -> std::result::Result<(), ConnError> {
     let branch = player.branch().to_owned();
-    let (world, name) = (&mut of.site.world, player.name().to_owned());
-    if !world.scratches.contains_key(&branch) {
-        world.scratches.insert(branch.clone(), Scratch::default());
-        let sessions = of.sessions.values_mut();
-        sessions.for_each(|session| session.open_scratch(&branch));
-        let line = format!("{name} opened a scratch on {branch}");
-        of.news.push(chat::notice(scratch_line(&line)));
-        return player.say(chat::done(scratch_line(
-            "Scratch open; //scratch clears it",
-        )));
-    }
-    let label = world.label(&branch);
-    let closed = (of.records).during("//scratch", &label, || world.close_scratch(&branch));
-    match closed {
-        Ok(closed) => {
-            let (way, count) = closed.unwrap_or_default();
-            let mut way = (count > 0).then_some(way);
-            for (other, session) in of.sessions.iter_mut() {
-                let way = if *other == id { way.take() } else { None };
-                session.close_scratch(&branch, way);
-            }
-            of.news
-                .push(chat::notice(format!("{name} cleared the scratch")));
-            let blocks = self::count(count, "block", "blocks");
-            player.say(chat::done(format!("Scratch cleared, {blocks}")))
+    let world = &mut of.site.world;
+    let parent = world
+        .worktrees
+        .get(&branch)
+        .and_then(|tree| tree.scratch_of.clone());
+    let Some(parent) = parent else {
+        if apply {
+            return player.say(chat::failed("View a scratch first"));
         }
-        Err(error) => player.say(chat::refused(&error)),
+        let name = match world.open_scratch(&branch) {
+            Ok(name) => name,
+            Err(error) => return player.say(chat::refused(&error)),
+        };
+        of.news.push(chat::notice(format!(
+            "{} is viewing {name} from {branch}",
+            player.name()
+        )));
+        return run(Command::View(name), id, player, of);
+    };
+    let outcome = if apply {
+        let session = of.sessions.entry(id).or_default();
+        session.apply_scratch(world, &branch).map(|changed| {
+            format!(
+                "Applied {branch} to {parent}, {}",
+                count(changed, "block", "blocks")
+            )
+        })
+    } else {
+        world
+            .remove_worktree(&branch, true)
+            .map(|()| format!("Discarded {branch}. Back on {parent}"))
+    };
+    let line = match outcome {
+        Ok(line) => line,
+        Err(error) => return player.say(chat::refused(&error)),
+    };
+    of.site.regions.branch_removed(&branch);
+    if parent == MAIN {
+        player.view = None;
+    } else if let Some(view) = &mut player.view {
+        view.worktree = parent;
     }
-}
-
-/// Closes the scratch that is open on the player's branch, and keeps what players built in it.
-fn apply_scratch(player: &mut Player, of: &mut Of) -> std::result::Result<(), ConnError> {
-    let branch = player.branch().to_owned();
-    if of.site.world.scratches.remove(&branch).is_none() {
-        return player.say(chat::failed("No scratch is open here"));
-    }
-    let sessions = of.sessions.values_mut();
-    sessions.for_each(|session| session.apply_scratch(&branch));
-    let line = format!("{} applied the scratch", player.name());
-    of.news.push(chat::notice(line));
-    player.say(chat::done("Scratch applied, its blocks stay"))
+    of.news
+        .push(chat::notice(format!("{} closed {branch}", player.name())));
+    player.say(chat::done(line))
 }
 
 /// Says the time of day, or changes it for everybody in the world.
@@ -1024,8 +1051,8 @@ fn run(
     of: &mut Of,
 ) -> std::result::Result<(), ConnError> {
     match command {
-        Command::Scratch => return scratch(player, id, of),
-        Command::ApplyScratch => return apply_scratch(player, of),
+        Command::Scratch => return scratch(player, id, of, false),
+        Command::ApplyScratch => return scratch(player, id, of, true),
         Command::Time(time) => return on_time(time, player, of),
         _ => {}
     }

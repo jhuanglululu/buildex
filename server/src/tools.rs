@@ -74,11 +74,15 @@ impl Player {
                         // The client may show it already.
                         let sections = drawn.sections.iter().map(|section| section.at);
                         self.wrong.extend(sections);
-                        if let Some(line) = line {
-                            self.say(chat::held(&line))?;
+                        if let Some((line, token)) = line {
+                            self.say(chat::held(&line, token))?;
                         }
                     }
-                    Err(problem) => self.say(chat::failed(problem))?,
+                    Ok(Drew::Refused(problem)) | Err(problem) => {
+                        self.wrong
+                            .extend(drawn.sections.iter().map(|section| section.at));
+                        self.say(chat::failed(problem))?;
+                    }
                 }
             }
             Message::Request(request) => {

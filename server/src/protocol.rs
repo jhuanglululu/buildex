@@ -893,6 +893,7 @@ fn worktree(world: &World, name: &str) -> Result<Value> {
         "cells": worktree.size(),
         "box": worktree.bounds(),
         "merged_at": worktree.merged_at,
+        "scratch_of": worktree.scratch_of,
     }))
 }
 
