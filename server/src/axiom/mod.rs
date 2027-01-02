@@ -262,7 +262,8 @@ impl Link {
         allow(conn, SECTIONS_PER_SECOND)?;
         let mut restrictions = Writer::default();
         restrictions
-            .strings(&["axiom.default"])
+            // Axiom 6.2.1 encodes the axiom.default permission as axiom.* on the wire.
+            .strings(&["axiom.*"])
             .strings(&DENIED)
             // Reach has no limit, and there are no plots.
             .i32(-1)

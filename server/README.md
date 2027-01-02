@@ -98,16 +98,23 @@ Pictures are lit by `buildex picture --time` instead. Large edits are written an
 
 ## Axiom
 
-The client mod Axiom works here as it does with AxiomPaper: its editor, tools, builder mode,
-blueprints from your own computer, flying speed, teleports and time. It edits the worktree that you
-see. `//undo` takes back an operation of a tool as a whole.
+The server supports Axiom's block editing tools, builder mode, local blueprints, flying speed,
+teleports and time. It edits the worktree you see.
 
-Axiom has its own undo too, which knows neither worktrees nor `//undo`: it sends the blocks from before
-as another edit. The server compares each edit with your last ones. The undo of your last operation on
-the worktree you see is the same as `//undo`, and Axiom's redo as `//redo`. If it is the undo of one on
-another worktree, or of one that `//undo` took back before and blocks changed since, nothing is written,
-and the chat has a button to write it anyway (`/axiom apply`). Blocks placed one by one aren't compared,
-nor are edits in another world.
+`//undo` and `//redo` share one history for Axiom tool edits and building commands. Each player has
+up to 50 steps per world and branch until the server stops. Consecutive batches of one Axiom
+operation count as one step. Individual clicks and Buildex checkpoints stay out of this history.
+
+Axiom's own undo sends the previous blocks as another edit. The server compares those blocks
+with your most recent Axiom operation on each branch in this world. A match on your current branch
+can undo that operation even if you ran a command since. For example, after painting a wall and
+using `//set` on the floor, `//undo` restores the floor first, while Axiom's undo restores the wall.
+Use `//undo` in reverse order if the edits overlap. Restoring the wall can overwrite later changes
+to the same blocks. Axiom's redo is recognized in the same way on your current branch.
+
+If the server recognizes an undo from another branch or a repeated undo after `//undo` and it
+would change blocks, it holds the edit for confirmation in chat (`/axiom apply`). An unrecognized
+edit is an ordinary write. The comparison uses block states and does not check other worlds.
 
 Axiom sees a [custom block](#custom-blocks) as what it looks like, so it copies only the look. A custom
 block stays when an edit writes its look over it, and the undo above brings it back.
