@@ -1,7 +1,7 @@
 //! Blocks turned and mirrored together with a building.
 
 use simc::data::{Block as Kind, BlockPos, BlockState, Direction, Mirror, Turn as Rotation, props};
-use simc::world::{Patch, TurnBlock};
+use simc::world::{BlockBounds, Patch, TurnBlock};
 
 use crate::block::Block;
 
@@ -48,6 +48,24 @@ impl Turn {
                     flipped.set(BlockPos::new(pos.x, -pos.y, pos.z), block.clone());
                 }
                 flipped
+            }
+        }
+    }
+
+    /// Apply the same origin correction as for a patch, including empty margins.
+    pub fn bounds(self, bounds: BlockBounds) -> BlockBounds {
+        match self {
+            Self::Rotate(turn) => {
+                let origin = BlockPos::default().turn(turn);
+                bounds.turn(turn).offset(-origin.x, 0, -origin.z)
+            }
+            Self::Mirror(by) => {
+                let origin = BlockPos::default().mirror(by);
+                bounds.mirror(by).offset(-origin.x, 0, -origin.z)
+            }
+            Self::FlipY => {
+                let flip = |p: BlockPos| BlockPos::new(p.x, -p.y, p.z);
+                BlockBounds::new(flip(bounds.min()), flip(bounds.max()))
             }
         }
     }

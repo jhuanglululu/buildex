@@ -223,3 +223,27 @@ pub fn memory(parts: &[Part]) -> Text {
     }
     lines
 }
+
+/// Dimensions and original corner order are independently useful in commands and scripts.
+pub fn selection_size(selection: crate::edit::Selection) -> Text {
+    let [Some(a), Some(b)] = selection.corners else {
+        return failed("Select a box first");
+    };
+    let bounds = simc::world::BlockBounds::new(a, b);
+    let [x, y, z] = bounds.size();
+    let volume = crate::edit::volume(bounds);
+    let copy = |label: &str, value: String| {
+        text!("<aqua>[{label}]</aqua>")
+            .on_hover(text!("Copy {value}"))
+            .on_click(ClickEvent::copy_to_clipboard(value))
+    };
+    let size = copy("Size", format!("{x} {y} {z}"));
+    let first = format!("{} {} {}", a.x, a.y, a.z);
+    let second = format!("{} {} {}", b.x, b.y, b.z);
+    let pair = copy("Both", format!("{first} {second}"));
+    let pos1 = copy("Pos1", first.clone());
+    let pos2 = copy("Pos2", second.clone());
+    notice(text!(
+        "{size} {x} × {y} × {z} ({volume} blocks)<newline>{pos1} {first}  {pos2} {second}  {pair}"
+    ))
+}

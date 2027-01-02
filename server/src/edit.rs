@@ -11,6 +11,7 @@ use uuid::Uuid;
 use crate::axiom::Drawn;
 use crate::block::Block;
 use crate::error::Error;
+use crate::selection::{Adjust, corners};
 use crate::turn::Turn;
 use crate::undo::{AxiomHistory, Change, Edits};
 use crate::world::World;
@@ -32,20 +33,24 @@ pub enum Command {
     },
     Deselect,
     Set(Block),
-    Replace(Mask, Block),
+    Replace(Mask, Block, Option<Vec<String>>),
+    Adjust(Adjust, String),
+    Encapsulate(Mask),
     Stack {
         count: i32,
         direction: Option<Direction>,
     },
-    /// Moves the selected blocks, and leaves air. The selection stays.
+    /// Moves the selected blocks, and leaves air.
     Move {
+        select: bool,
         count: i32,
         direction: Option<Direction>,
     },
-    Copy,
+    Copy(Option<Mask>),
     Cut,
     Paste {
-        skips_air: bool,
+        select: bool,
+        mask: Option<Mask>,
     },
     /// Quarters clockwise.
     Rotate(i32),
@@ -62,12 +67,16 @@ impl Command {
     /// What it is called where it is written down.
     pub fn name(&self) -> &'static str {
         match self {
-            Command::Corner { .. } | Command::Select { .. } | Command::Deselect => "//sel",
+            Command::Corner { .. }
+            | Command::Select { .. }
+            | Command::Deselect => "//sel",
+            Command::Adjust(op, _) => op.name(),
+            Command::Encapsulate(_) => "//enc",
             Command::Set(_) => "//set",
             Command::Replace(..) => "//replace",
             Command::Stack { .. } => "//stack",
             Command::Move { .. } => "//move",
-            Command::Copy => "//copy",
+            Command::Copy(_) => "//copy",
             Command::Cut => "//cut",
             Command::Paste { .. } => "//paste",
             Command::Rotate(_) => "//rotate",
@@ -80,32 +89,117 @@ impl Command {
     }
 }
 
-/// What `//replace` takes out: a state, or every state of a block when no property was named.
+/// A bare name matches any state. Unspecified properties are wildcards.
 #[derive(Clone)]
 pub enum Mask {
-    State(Block),
-    Kind(Block),
+    Any(Vec<Mask>),
+    Existing,
+    Block(Block, Vec<String>),
+}
+
+pub fn property_names(text: &str) -> Vec<String> {
+    let text = if text.contains(':') {
+        crate::block_argument::legacy(text).unwrap_or(text)
+    } else {
+        text
+    };
+    text.split_once('[')
+        .into_iter()
+        .flat_map(|(_, tail)| tail.split(','))
+        .filter_map(|prop| prop.split_once('=').map(|(key, _)| key.to_owned()))
+        .collect()
 }
 
 impl Mask {
+    /// Split between blocks, never between properties of the same block.
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let mut inside = false;
+        let mut masks = Vec::new();
+        for name in text.split(|c| {
+            match c {
+                '[' => inside = true,
+                ']' => inside = false,
+                _ => {}
+            }
+            c == ',' && !inside
+        }) {
+            let name = name.trim();
+            if name == "#existing" {
+                masks.push(Self::Existing);
+                continue;
+            }
+            let state = crate::block_argument::legacy(name).unwrap_or(name);
+            let full = if state.contains(':') {
+                state.to_owned()
+            } else {
+                format!("minecraft:{state}")
+            };
+            let block =
+                Block::parse(&full).ok_or_else(|| format!("Unknown mask block '{name}'"))?;
+            masks.push(Self::Block(block, property_names(name)));
+        }
+        Ok(Self::Any(masks))
+    }
+
     fn matches(&self, block: &Block) -> bool {
         match self {
-            Mask::State(wanted) => (block.state, block.custom) == (wanted.state, wanted.custom),
-            Mask::Kind(wanted) => block.is_same_kind(wanted),
+            Mask::Any(masks) => masks.iter().any(|m| m.matches(block)),
+            Mask::Existing => !block.is_air(),
+            Mask::Block(wanted, keys) => {
+                block.is_same_kind(wanted)
+                    && keys.iter().all(|key| match (block.custom, wanted.custom) {
+                        (Some(a), Some(b)) => {
+                            let value = |state: crate::custom::CustomState| {
+                                state
+                                    .properties()
+                                    .find(|p| p.split_once('=').is_some_and(|(k, _)| k == key))
+                            };
+                            value(a) == value(b)
+                        }
+                        _ => block.state.get(key) == wanted.state.get(key),
+                    })
+            }
         }
     }
 }
 
+fn replaced(old: &Block, target: &Block, explicit: Option<&[String]>) -> Block {
+    let Some(keys) = explicit else {
+        return target.clone();
+    };
+    let mut block = target.clone();
+    if old.custom.is_none() && target.custom.is_none() {
+        for (k, v) in old.state.properties() {
+            if !keys.iter().any(|key| key == k)
+                && let Some(state) = block.state.with(k, v)
+            {
+                block.state = state;
+            }
+        }
+        if old.data_kind() == block.data_kind() {
+            block.data.clone_from(&old.data);
+        }
+    }
+    block
+}
+
 /// What was copied, around the player who copied it.
 pub struct Clipboard {
+    /// Original box relative to the player. Masked-out cells still count for //paste -s.
+    bounds: BlockBounds,
     pub blocks: Patch<Block>,
     count: usize,
 }
 
 impl Clipboard {
-    fn new(blocks: Patch<Block>) -> Clipboard {
+    fn new(blocks: Patch<Block>, bounds: BlockBounds, origin: BlockPos) -> Clipboard {
+        let bounds = bounds.offset(-origin.x, -origin.y, -origin.z);
         let count = blocks.blocks().count();
-        Clipboard { blocks, count }
+        Clipboard {
+            blocks,
+            count,
+            bounds,
+        }
     }
 }
 
@@ -290,15 +384,30 @@ impl Session {
                 let bounds = self.selected()?;
                 self.write(filled(bounds, &block), place)
             }
-            Command::Replace(mask, block) => {
+            Command::Adjust(op, args) => {
+                self.selection.adjust(op, &args, from.facing, place.world)?;
+                Ok("Selection adjusted".into())
+            }
+            Command::Encapsulate(mask) => {
+                let bounds = self.selected()?;
+                let view = place.world.view(place.branch).map_err(told)?;
+                let mut reader = SectionReader::new(&view);
+                let matching = bounds
+                    .positions()
+                    .filter(|p| reader.peek(*p).is_some_and(|b| mask.matches(b)));
+                self.selection
+                    .select(crate::world::bounds(matching).ok_or("No matching blocks")?);
+                Ok("Selection fitted to blocks".into())
+            }
+            Command::Replace(mask, block, explicit) => {
                 let bounds = self.selected()?;
                 let view = place.world.view(place.branch).map_err(told)?;
                 let mut reader = SectionReader::new(&view);
                 let mut patch = Patch::new();
                 for position in bounds.positions() {
                     let found = reader.peek(position);
-                    if found.is_some_and(|found| mask.matches(found)) {
-                        patch.set(position, block.clone());
+                    if let Some(found) = found.filter(|b| mask.matches(b)) {
+                        patch.set(position, replaced(found, &block, explicit.as_deref()));
                     }
                 }
                 self.write(patch, place)
@@ -316,40 +425,79 @@ impl Session {
                     step.y * (high.y - low.y + 1),
                     step.z * (high.z - low.z + 1),
                 );
-                let one = copy(&place, bounds, BlockPos::new(0, 0, 0))?;
+                let one = copy(&place, bounds, BlockPos::new(0, 0, 0), None)?;
                 let mut patch = Patch::new();
                 for i in 1..=count {
                     patch = patch.then(one.clone().offset(x * i, y * i, z * i));
                 }
                 self.write(patch, place)
             }
-            Command::Move { count, direction } => {
+            Command::Move {
+                count,
+                direction,
+                select,
+            } => {
                 let bounds = self.selected()?;
-                let by = BlockPos::default().relative_by(direction.unwrap_or(from.facing), count);
-                let blocks = copy(&place, bounds, BlockPos::new(0, 0, 0))?;
+                let direction = direction.unwrap_or(from.facing);
+                let by = BlockPos::default().relative_by(direction, count);
+                let mut moved_selection = self.selection;
+                if select {
+                    moved_selection.adjust(
+                        Adjust::Shift,
+                        &count.to_string(),
+                        direction,
+                        place.world,
+                    )?;
+                }
+                let blocks = copy(&place, bounds, BlockPos::new(0, 0, 0), None)?;
                 let moved = blocks.offset(by.x, by.y, by.z);
-                self.write(filled(bounds, &Block::AIR).then(moved), place)
+                let result = self.write(filled(bounds, &Block::AIR).then(moved), place)?;
+                self.selection = moved_selection;
+                Ok(result)
             }
-            Command::Copy => {
-                let copied = Clipboard::new(copy(&place, self.selected()?, from.at)?);
+            Command::Copy(mask) => {
+                let bounds = self.selected()?;
+                let copied = Clipboard::new(
+                    copy(&place, bounds, from.at, mask.as_ref())?,
+                    bounds,
+                    from.at,
+                );
+                if copied.count == 0 {
+                    return Err("No matching blocks".into());
+                }
                 let count = copied.count;
                 self.clipboard = Some(Arc::new(copied));
                 Ok(format!("Copied {}", blocks(count)))
             }
             Command::Cut => {
                 let bounds = self.selected()?;
-                let copied = Clipboard::new(copy(&place, bounds, from.at)?);
+                let copied = Clipboard::new(copy(&place, bounds, from.at, None)?, bounds, from.at);
                 let count = copied.count;
                 self.write(filled(bounds, &Block::AIR), place)?;
                 self.clipboard = Some(Arc::new(copied));
                 Ok(format!("Cut {}", blocks(count)))
             }
-            Command::Paste { skips_air } => {
-                let copied = &self.copied()?.blocks;
-                let patch = if skips_air {
+            Command::Paste { mask, select } => {
+                let clipboard = self.copied()?;
+                let copied = &clipboard.blocks;
+                let target = if select {
+                    let at = from.at;
+                    let bounds = clipboard.bounds.offset(at.x, at.y, at.z);
+                    let height = simc::world::ChunkStore::height(&place.world.main);
+                    if ![bounds.min(), bounds.max()].iter().all(|p| {
+                        crate::flat::chunks().contains(p.chunk())
+                            && (height.min_y()..=height.max_y()).contains(&p.y)
+                    }) {
+                        return Err("Paste selection would be outside the world".into());
+                    }
+                    Some(bounds)
+                } else {
+                    None
+                };
+                let patch = if let Some(mask) = mask {
                     let mut solid = Patch::new();
                     for (position, block) in copied.blocks() {
-                        if !block.is_air() {
+                        if mask.matches(block) {
                             solid.set(position, block.clone());
                         }
                     }
@@ -357,7 +505,13 @@ impl Session {
                 } else {
                     copied.clone()
                 };
-                self.write(patch.offset(from.at.x, from.at.y, from.at.z), place)
+                let result =
+                    self.write_inner(patch.offset(from.at.x, from.at.y, from.at.z), place, select)?;
+                if let Some(bounds) = target {
+                    self.selection.extends = false;
+                    self.selection.select(corners(bounds));
+                }
+                Ok(result)
             }
             Command::Rotate(quarters) => self.turn(Turn::rotate(quarters), "Turned the clipboard"),
             Command::Flip(direction) => self.turn(
@@ -385,6 +539,7 @@ impl Session {
     fn turn(&mut self, turn: Turn, line: &str) -> Outcome {
         let copied = self.copied()?;
         self.clipboard = Some(Arc::new(Clipboard {
+            bounds: turn.bounds(copied.bounds),
             blocks: turn.patch(&copied.blocks),
             count: copied.count,
         }));
@@ -400,7 +555,16 @@ impl Session {
         Ok(bounds)
     }
 
-    fn write(&mut self, patch: Patch<Block>, Place { world, branch }: Place) -> Outcome {
+    fn write(&mut self, patch: Patch<Block>, place: Place) -> Outcome {
+        self.write_inner(patch, place, false)
+    }
+
+    fn write_inner(
+        &mut self,
+        patch: Patch<Block>,
+        Place { world, branch }: Place,
+        select: bool,
+    ) -> Outcome {
         let (change, outside) = Change::write(world, branch, patch).map_err(told)?;
         let count = change.count();
         let outside = if outside {
@@ -409,6 +573,9 @@ impl Session {
             ""
         };
         if count == 0 {
+            if select {
+                return Ok("Selected the pasted area. No blocks changed".into());
+            }
             return Err(format!("Nothing changed{outside}"));
         }
         let edits = self.edits.entry(branch.to_owned()).or_default();
@@ -478,12 +645,20 @@ fn told(error: Error) -> String {
 }
 
 /// The blocks of a box, moved so that `origin` is at 0, 0, 0.
-fn copy(place: &Place, bounds: BlockBounds, origin: BlockPos) -> Result<Patch<Block>, String> {
+fn copy(
+    place: &Place,
+    bounds: BlockBounds,
+    origin: BlockPos,
+    mask: Option<&Mask>,
+) -> Result<Patch<Block>, String> {
     let view = place.world.view(place.branch).map_err(told)?;
     let mut patch = Patch::new();
     let mut reader = SectionReader::new(&view);
     for position in bounds.positions() {
-        if let Some(block) = reader.peek(position) {
+        if let Some(block) = reader
+            .peek(position)
+            .filter(|b| mask.is_none_or(|m| m.matches(b)))
+        {
             patch.set(position, block.clone());
         }
     }

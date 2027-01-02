@@ -16,10 +16,11 @@ use simc::proto::{ArgumentParser, Registries};
 use crate::block::Block;
 use crate::block_argument::any_block;
 use crate::data::DYES;
-use crate::edit::{Command as Edit, Mask};
+use crate::edit::{Command as Edit, Mask, property_names};
 use crate::flat::Kind;
 use crate::protocol::{Site, Teleport};
 use crate::regions::Target;
+use crate::selection::Adjust;
 
 /// What a command reads while it is typed.
 #[derive(Clone)]
@@ -81,6 +82,8 @@ impl Names {
 #[derive(Clone)]
 pub enum Command {
     Edit(Edit),
+    Size,
+    SelectRegion(String),
     View(String),
     Leave,
     Worktrees,
@@ -461,21 +464,48 @@ fn edits(commands: &mut Dispatcher, registries: &Arc<Registries>) {
     };
     let to_block = || c.argument(BLOCK, any_block(registries));
     let set = to_block().executes(|context| Ok(Command::Edit(Edit::Set(context.get(BLOCK)))));
-    let replace = c
-        .argument(FROM, any_block(registries))
-        .then(to_block().executes(|context| {
-            let from = context.get(FROM);
-            let named = context.nodes()[1]
-                .range()
-                .get(context.input())
-                .contains('[');
-            let mask = if named {
-                Mask::State(from)
-            } else {
-                Mask::Kind(from)
-            };
-            Ok(Command::Edit(Edit::Replace(mask, context.get(BLOCK))))
-        }));
+    let replace = c.argument(FROM, any_block(registries)).then(
+        c.argument(BLOCK, any_block(registries).replacement())
+            .executes(|context| {
+                let raw = |i: usize| context.nodes()[i].range().get(context.input());
+                let mask = Mask::Block(context.get(FROM), property_names(raw(1)));
+                let keep = raw(2).strip_prefix('^').map(property_names);
+                Ok(Command::Edit(Edit::Replace(mask, context.get(BLOCK), keep)))
+            }),
+    );
+    let mut extra = Vec::new();
+    let enc = || Ok(Command::Edit(Edit::Encapsulate(Mask::Existing)));
+    for name in ["/enc", "/encapsulate"] {
+        extra.push(
+            c.literal(name)
+                .executes(move |_| enc())
+                .then(c.literal("#existing").executes(move |_| enc()))
+                .then(to_block().executes(|context| {
+                    let keys = property_names(context.nodes()[1].range().get(context.input()));
+                    Ok(Command::Edit(Edit::Encapsulate(Mask::Block(
+                        context.get(BLOCK),
+                        keys,
+                    ))))
+                })),
+        );
+    }
+    for op in [
+        Adjust::Expand,
+        Adjust::Contract,
+        Adjust::Outset,
+        Adjust::Inset,
+        Adjust::Shift,
+    ] {
+        extra.push(
+            c.literal(&op.name()[1..]).then(
+                c.argument(REST, greedy_string())
+                    .suggests(|_, builder| last_word(builder, DIRECTIONS))
+                    .executes(move |context| {
+                        Ok(Command::Edit(Edit::Adjust(op, context.get(REST))))
+                    }),
+            ),
+        );
+    }
     let given_direction = |context: &Context| match context.try_get(DIRECTION) {
         None => Ok(None),
         Some(name) => match Direction::from_name(&name) {
@@ -495,7 +525,23 @@ fn edits(commands: &mut Dispatcher, registries: &Arc<Registries>) {
         };
         let count = c.argument(COUNT, integer(1, 1000)).executes(run);
         let count = count.then(direction().executes(run));
-        c.literal(name).executes(run).then(count)
+        let cmd = c.literal(name).executes(run).then(count);
+        if name != "/move" {
+            return cmd;
+        }
+        let shifted = move |context: &Context| {
+            Ok(Command::Edit(Edit::Move {
+                count: context.try_get(COUNT).unwrap_or(1),
+                direction: given_direction(context)?,
+                select: true,
+            }))
+        };
+        let by = c.argument(COUNT, integer(1, 1000)).executes(shifted);
+        cmd.then(
+            c.literal("-s")
+                .executes(shifted)
+                .then(by.then(direction().executes(shifted))),
+        )
     };
     let flip = move |context: &Context| {
         let direction = given_direction(context)?;
@@ -511,7 +557,28 @@ fn edits(commands: &mut Dispatcher, registries: &Arc<Registries>) {
             }
             Ok(Command::Edit(Edit::Rotate(degrees / 90)))
         });
-    let paste = |skips_air: bool| move |_: &Context| Ok(Command::Edit(Edit::Paste { skips_air }));
+    let paste = |skips_air: bool, select: bool| {
+        move |_: &Context| {
+            Ok(Command::Edit(Edit::Paste {
+                mask: skips_air.then_some(Mask::Existing),
+                select,
+            }))
+        }
+    };
+    let masked = |copy: bool| {
+        c.literal("-m")
+            .then(c.argument(REST, greedy_string()).executes(move |context| {
+                let mask = Some(Mask::parse(&context.get(REST)).map_err(CommandError::custom)?);
+                Ok(Command::Edit(if copy {
+                    Edit::Copy(mask)
+                } else {
+                    Edit::Paste {
+                        mask,
+                        select: false,
+                    }
+                }))
+            }))
+    };
     let select = |extends: bool| move |_: &Context| Ok(Command::Edit(Edit::Select { extends }));
     let steps = |name: &'static str, edit: fn(i32) -> Edit| {
         let run = move |context: &Context| {
@@ -522,6 +589,7 @@ fn edits(commands: &mut Dispatcher, registries: &Arc<Registries>) {
         c.literal(name).executes(run).then(count)
     };
     let mut all = vec![
+        c.literal("/size").executes(|_| Ok(Command::Size)),
         corner("/pos1", false),
         corner("/pos2", true),
         c.literal("/set").then(set),
@@ -530,14 +598,32 @@ fn edits(commands: &mut Dispatcher, registries: &Arc<Registries>) {
             count,
             direction,
         }),
-        along("/move", |count, direction| Edit::Move { count, direction }),
+        along("/move", |count, direction| Edit::Move {
+            count,
+            direction,
+            select: false,
+        }),
         c.literal("/sel")
             .executes(|_| Ok(Command::Edit(Edit::Deselect)))
+            .then(
+                c.literal("region").then(
+                    c.argument(NAME, RegionName)
+                        .suggests(|context, builder| {
+                            suggest(&context.source().names.regions, builder)
+                        })
+                        .executes(|context| Ok(Command::SelectRegion(context.get(NAME)))),
+                ),
+            )
             .then(c.literal("cuboid").executes(select(false)))
             .then(c.literal("expand").executes(select(true))),
+        c.literal("/copy")
+            .executes(|_| Ok(Command::Edit(Edit::Copy(None))))
+            .then(masked(true)),
         c.literal("/paste")
-            .executes(paste(false))
-            .then(c.literal("-a").executes(paste(true))),
+            .then(masked(false))
+            .executes(paste(false, false))
+            .then(c.literal("-a").executes(paste(true, false)))
+            .then(c.literal("-s").executes(paste(false, true))),
         c.literal("/rotate").then(rotate),
         c.literal("/flip")
             .executes(flip)
@@ -548,18 +634,14 @@ fn edits(commands: &mut Dispatcher, registries: &Arc<Registries>) {
             .executes(|_| Ok(Command::Scratch))
             .then(c.literal("apply").executes(|_| Ok(Command::ApplyScratch))),
     ];
-    let simple = [
-        ("/copy", Edit::Copy),
-        ("/cut", Edit::Cut),
-        ("/preview", Edit::TogglePreview),
-    ];
+    let simple = [("/cut", Edit::Cut), ("/preview", Edit::TogglePreview)];
     for (name, edit) in simple {
         all.push(
             c.literal(name)
                 .executes(move |_| Ok(Command::Edit(edit.clone()))),
         );
     }
-    for command in all {
+    for command in all.into_iter().chain(extra) {
         commands.register(command);
     }
 }

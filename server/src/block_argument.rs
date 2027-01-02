@@ -1,6 +1,7 @@
 //! The block of a command: simc's argument, which knows vanilla's, with the custom blocks.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, LazyLock};
 
 use simc::commands::arguments::{
     ArgumentType, BlockStateArgument, block, suggest_into, suggest_resource,
@@ -12,11 +13,56 @@ use simc::proto::{ArgumentParser, Registries};
 use crate::block::Block;
 use crate::custom::{CustomBlock, CustomState, custom_blocks};
 
-pub struct BlockArgument(BlockStateArgument<Block>);
+// Numeric IDs and metadata from FAWE 2.16.1's block registry, with current state names.
+// These are pre-flattening IDs, unrelated to the current protocol's state numbers.
+static LEGACY: LazyLock<HashMap<&'static str, &'static str>> = LazyLock::new(|| {
+    include_str!("legacy.tsv")
+        .lines()
+        .map(|line| line.split_once('\t').unwrap())
+        .collect()
+});
+
+pub fn legacy(text: &str) -> Option<&'static str> {
+    if let Some((id, meta)) = text.split_once(':') {
+        if meta.parse::<u8>().ok()? > 15 {
+            return None;
+        }
+        id.parse::<u8>().ok()?;
+        return LEGACY.get(text).copied();
+    }
+    let id = text.parse::<u8>().ok()?;
+    LEGACY
+        .get(format!("{id}:0").as_str())
+        .copied()
+        .or(match id {
+            50 => Some("torch"),
+            54 => Some("chest"),
+            61 => Some("furnace"),
+            62 => Some("furnace[lit=true]"),
+            65 => Some("ladder"),
+            68 => Some("oak_wall_sign"),
+            75 => Some("redstone_torch[lit=false]"),
+            76 => Some("redstone_torch"),
+            90 => Some("nether_portal"),
+            130 => Some("ender_chest"),
+            146 => Some("trapped_chest"),
+            177 => Some("white_wall_banner"),
+            _ => None,
+        })
+}
+
+pub struct BlockArgument(BlockStateArgument<Block>, bool);
+
+impl BlockArgument {
+    pub fn replacement(mut self) -> Self {
+        self.1 = true;
+        self
+    }
+}
 
 /// A block by its name, with a part of its properties or without.
 pub fn any_block(registries: &Arc<Registries>) -> BlockArgument {
-    BlockArgument(block(registries.clone()))
+    BlockArgument(block(registries.clone()), false)
 }
 
 /// The custom block that a text starts with, and whether its properties follow.
@@ -31,11 +77,20 @@ impl<S> ArgumentType<S> for BlockArgument {
     type Value = Block;
 
     fn can_merge(&self, other: &Self) -> bool {
-        ArgumentType::<S>::can_merge(&self.0, &other.0)
+        self.1 == other.1 && ArgumentType::<S>::can_merge(&self.0, &other.0)
     }
 
     fn parse(&self, reader: &mut StringReader) -> Result<Block, CommandError> {
+        if self.1 && reader.remaining().starts_with('^') {
+            reader.set_cursor(reader.cursor() + 1);
+        }
         let text = reader.remaining().split(' ').next().unwrap_or_default();
+        if let Some(name) = legacy(text) {
+            let block = Block::parse(&format!("minecraft:{name}"))
+                .ok_or_else(|| CommandError::custom(format!("Unknown block {text}")))?;
+            reader.set_cursor(reader.cursor() + text.len());
+            return Ok(block);
+        }
         let Some((block, _)) = custom(text) else {
             return ArgumentType::<S>::parse(&self.0, reader);
         };
@@ -74,10 +129,7 @@ impl<S> ArgumentType<S> for BlockArgument {
     }
 
     fn parser(&self) -> ArgumentParser {
-        if custom_blocks().is_empty() {
-            return ArgumentType::<S>::parser(&self.0);
-        }
-        // The client reads only vanilla's blocks. This one takes any text up to a space.
+        // Vanilla's block parser rejects numeric IDs and the ^ prefix before sending.
         ArgumentParser::Raw {
             kind: CommandArgumentType::SCORE_HOLDER,
             properties: vec![0],
@@ -85,6 +137,6 @@ impl<S> ArgumentType<S> for BlockArgument {
     }
 
     fn asks_server(&self) -> bool {
-        !custom_blocks().is_empty()
+        true
     }
 }

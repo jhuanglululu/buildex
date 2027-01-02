@@ -168,9 +168,12 @@ fn rotating_a_clipboard_needs_only_the_final_custom_state() {
     // South can turn to east, but there is no west-facing furnace for the first clockwise step.
     for command in [
         Command::Set(block("rpg:machine[facing=south,charge=1]")),
-        Command::Copy,
+        Command::Copy(None),
         Command::Rotate(-1),
-        Command::Paste { skips_air: false },
+        Command::Paste {
+            mask: None,
+            select: false,
+        },
     ] {
         session
             .run(

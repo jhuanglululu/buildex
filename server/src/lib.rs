@@ -25,6 +25,7 @@ pub mod publish;
 pub mod regions;
 pub mod saving;
 pub mod section;
+pub mod selection;
 pub mod socket;
 pub mod tools;
 pub mod turn;

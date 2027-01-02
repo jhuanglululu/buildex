@@ -1064,6 +1064,18 @@ fn run(
         ..
     } = of;
     match command {
+        Command::Size => player.say(chat::selection_size(
+            sessions.entry(id).or_default().selection,
+        )),
+        Command::SelectRegion(name) => {
+            let selection = &mut sessions.entry(id).or_default().selection;
+            player.say(
+                match selection.region(&site.world, player.branch(), &site.regions, &name) {
+                    Ok(()) => chat::selection_size(*selection),
+                    Err(error) => chat::failed(error),
+                },
+            )
+        }
         Command::Edit(edit) => {
             let from = player.stands();
             let session = sessions.entry(id).or_default();
